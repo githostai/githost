@@ -812,7 +812,7 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
   readonly withMe?: ListingWithMe | undefined;
   /**
    * Of one stopped with its goal not done (`held.idleSince`), whether any agent below it is at work, and it needs nobody
-   * meanwhile (githost#1130). Null where that can't be told. Said beside `withMe`, of the first TEAMS_LISTED on a page; absent otherwise.
+   * meanwhile (githost#1130). Null where that can't be told. Said beside `withMe`, of the first TEAMS_LISTED on a page with anybody under them, and false for one with nobody; absent otherwise.
    */
   readonly teamWorks?: boolean | null | undefined;
   /**

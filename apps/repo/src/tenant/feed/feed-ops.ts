@@ -574,13 +574,21 @@ function briefly(text: string): {
 }
 
 const standsFor = (
-  { is, since, cause, who }: Stands<number>,
+  s: Stands<number>,
   reader: number | null,
-): Feed.AgentsNowAnswer["agents"][number]["stands"] => ({
-  is,
-  since,
-  cause,
-  forYou: reader !== null && who === reader,
+  creatorId: number | null,
+): Feed.StandsSaid => ({
+  // Each by name: what somebody adds to how an agent stands goes to a reader only once it's chosen here.
+  is: s.is,
+  since: s.since,
+  need: s.need,
+  cause: s.cause,
+  until: s.until,
+  teamWorks: s.teamWorks,
+  unread: s.unread,
+  waits: s.waits === null ? null : { started: s.waits.started, on: s.waits.on },
+  forYou: reader !== null && s.who === reader,
+  madeByYou: reader !== null && creatorId === reader,
 });
 
 /**
@@ -593,13 +601,31 @@ function agentNow(
   reader: number | null,
   /** Whether the reader's token reads what an agent says, and what it was set to do (StatusOps.lacksForWords). */
   words: boolean,
+  /** Whether any agent below one that stopped with its goal not done is at work (ListingOps.teamsLooked, one for the answer). */
+  teamWorksOf: ReturnType<typeof ListingOps.teamsLooked>,
 ): Feed.AgentsNowAnswer["agents"][number] {
   const { sql, entity } = context;
   const listed = ListingSql.selectActed(sql, agentId);
   const row = listed?.row;
   const status = row?.status ?? null;
   const held = row?.held ?? null;
-  const stands = row === undefined ? null : Standing.ofRow(row, Date.now());
+  const teamWorks =
+    words && row !== undefined && typeof held?.idleSince === "number"
+      ? teamWorksOf(row)
+      : undefined;
+  const stands =
+    row === undefined
+      ? null
+      : Standing.ofRow(
+          // As a list reads for them (listedOf): what isn't told is not known, and never none.
+          {
+            ...row,
+            held: words ? row.held : null,
+            spendWithheld: !words,
+            teamWorks,
+          },
+          Date.now(),
+        );
   return {
     agentId,
     now: TimelineSql.selectAgentNow(sql, agentId, row?.run),
@@ -613,7 +639,10 @@ function agentNow(
       // What it was asked isn't said here, to anybody.
       false,
     ),
-    stands: stands === null ? null : standsFor(stands, reader),
+    stands:
+      row === undefined || stands === null
+        ? null
+        : standsFor(stands, reader, row.creatorId),
     said:
       status === null || !words
         ? null

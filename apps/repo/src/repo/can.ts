@@ -573,7 +573,7 @@ async function requireSetGoing(
  * then finishes too, such as the release its last merge started; nothing it does while it saves its
  * work sets going a run that writes. A schedule on the default branch is finished work too, and the
  * repository's: its runs go on after the agent retires, with what they had before, the repository's own
- * token and secrets and nothing of the agent's. That's `schedule` alone. One suspended or revoked
+ * token and secrets and nothing of the agent's. That's `schedule` alone, and the runs its own start. One suspended or revoked
  * before it retired, or revoked since, has no `retiredAt`, so its schedules stop. A person's run isn't
  * asked about; an agent's home is (1), and this throws when it can't say.
  */
@@ -589,7 +589,7 @@ async function cutOffAgent(
   const now =
     retiredAt === null
       ? cutOff(held)
-      : live.event !== "schedule" && live.setGoingAt >= retiredAt;
+      : !live.scheduled && live.setGoingAt >= retiredAt;
   if (!now && !isBefore(live.setGoingAt, resumedAt)) return undefined;
   if (stopped !== null)
     return stopped.by + " stopped the agent that started this run";

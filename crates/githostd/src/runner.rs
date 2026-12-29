@@ -457,6 +457,10 @@ pub struct EndedFolder {
     /// The clone its last session began in (`Session::begins_in`), where a resume goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begins_in: Option<PathBuf>,
+    /// Its codespace's disk went back since its last session was told so (`Session::went_back`): that one ended with
+    /// nobody waking it, so a session that goes on with its conversation is told instead (githost#1189).
+    #[serde(default)]
+    pub went_back: bool,
 }
 
 impl EndedFolder {
@@ -1741,37 +1745,31 @@ const LARGE_COMING: &str = "keeps large files in Git LFS. githost-runner is brin
      one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
      .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
 
-/// What an agent is told of the image its repository's file at `path` asks for, where githost doesn't have it: what
-/// isn't here, and how to have it.
-fn image_missing_note(path: &str, asked: &ImageAsked) -> String {
-    const INSTALL: &str = "sudo works here without a password: run sudo apt-get update, then sudo apt-get install -y with what you need";
-    let (asks, here) = match asked {
-        ImageAsked::Image { image } => (
-            format!("the image {image}, which githost doesn't have"),
-            format!(
-                "a tool that image has may be missing. If your work needs one, install it. {INSTALL}."
-            ),
-        ),
-        ImageAsked::Build => (
-            "an image built from a Dockerfile, which githost doesn't build".into(),
-            format!(
-                "what the Dockerfile installs and sets isn't here. Read it, and add what your work needs. {INSTALL}."
-            ),
-        ),
+/// What an agent is told where its repository's file at `path` asks for an image githost doesn't have: that machine
+/// is here to be started, in Docker, and how. Nothing of the file runs on githost's own image, which it wasn't written
+/// for, so the agent starts it when its work needs it, and pays for it in no other wake.
+fn image_missing_note(workspace: &Path, path: &str, asked: &ImageAsked) -> String {
+    let (asks, also) = match asked {
+        ImageAsked::Image { image } => (format!("runs on the image {image}"), ""),
+        ImageAsked::Build => ("is built from a Dockerfile".into(), ""),
         ImageAsked::Compose => (
-            "containers from a Compose file, which githost doesn't start".into(),
-            format!(
-                "its services, such as a database, aren't running, and the variables it sets are unset. Read it, and \
-                 have what your work needs: often it's enough to install a service and run it here. {INSTALL}. Or run \
-                 the file itself with Docker, which works here: install docker.io and docker-compose, start sudo \
-                 dockerd in the background, and use sudo docker-compose. A service's name is then known only inside \
-                 the file's containers."
-            ),
+            "is made of containers from a Compose file".into(),
+            " Its other services, such as a database, are started with it, and are known by their names inside.",
         ),
     };
+    let which = crate::devcontainer::up_args(workspace, path);
     format!(
-        "\n\nThis repository's {path} asks for {asks}. This machine runs on githost's own image, so {here} What you \
-         install outside your folder is gone after a long sleep."
+        "\n\nThis repository describes the machine it's worked on in {path}: one that {asks}. Nothing starts it \
+         for you, and nothing in that file has been run: this machine is githost's own image. Once the repository is cloned, start \
+         it here, in Docker, when your work needs it, such as to build or test:\n\
+         - devcontainer up {which}\n\
+         - devcontainer exec {which} <command> runs a command in it.\n\
+         The first time on a machine takes a few minutes, since it installs Docker, gets or builds the image, and runs the \
+         file's own commands: run it in the background.{also} The clone's files are the same ones inside and out. Commit \
+         and push from here, since git is signed in here and not inside. After a long sleep that machine is gone, with whatever its \
+         database held: run devcontainer up again.\n\
+         Those files can do anything on this machine as they're built and started. So start them from the repository's own \
+         branches, and from somebody else's pull request only once you've read what it changes in them."
     )
 }
 
@@ -2890,7 +2888,8 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
      things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
 /// What a session is told, once, that was between turns when its codespace's machine died: nothing of it was cut
-/// off, but the disk it wakes on may be older than what it did last.
+/// off, but the disk it wakes on may be older than what it did last. One that's restarted on it is told the same
+/// (`resume`), cut off or not: it has words of its own to go on with.
 const WENT_BACK: &str = "The codespace you work in stopped without warning since your last turn, and its disk came \
      back as it was last saved, which can be up to half an hour before that. If you changed files or made \
      commits shortly before it stopped and didn't push them, check that they're still there.";
@@ -6904,6 +6903,9 @@ impl Runner {
         if self.cfg.container.is_some() && Path::new("/usr/local/bin/gh").exists() {
             p += GH_LINE;
         }
+        if self.cfg.container.is_some() && Path::new("/usr/local/bin/docker").exists() {
+            p += DOCKER_LINE;
+        }
         // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
         // person can allow it only if they hear which one.
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \
@@ -8036,6 +8038,7 @@ impl Runner {
                             retired: false,
                             begins_in: None,
                             newest: None,
+                            went_back: false,
                         }),
                     );
                 });
@@ -8274,20 +8277,21 @@ impl Runner {
             if let Some(cs) = self.codespace(&s.agent.login)
                 && let Some(asked) = &cs.config.image_missing
             {
-                note += &image_missing_note(&cs.config.path, asked);
-            }
-            note += &format!(
-                "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
+                note += &image_missing_note(&cs.workspace, &cs.config.path, asked);
+            } else {
+                note += &format!(
+                    "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
                  says is in {}. Its environment, PATH included, is in {}: source it in a shell that \
                  needs what its features installed.",
-                crate::devcontainer::CREATION_LOG,
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_default()
-                    .join(".githost/devcontainer.sh")
-                    .display()
-            );
+                    crate::devcontainer::CREATION_LOG,
+                    std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .unwrap_or_default()
+                        .join(".githost/devcontainer.sh")
+                        .display()
+                );
+            }
         }
         if !clones.is_empty() {
             note += "\n\ngithost-runner is cloning these for you now, in the background, so you can begin \
@@ -9972,7 +9976,7 @@ impl Runner {
         }
         self.at_capacity()?;
         self.check_disk()?;
-        let (files_of, ran_on, began_in, had) = self
+        let (files_of, ran_on, began_in, had, went_back) = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -9984,6 +9988,7 @@ impl Runner {
                     (e.model.clone(), e.effort.clone()),
                     e.begins_in.clone(),
                     e.newest.clone(),
+                    e.went_back,
                 )
             })
             .unwrap_or_default();
@@ -10088,7 +10093,11 @@ impl Runner {
             };
             let begins = begins + &self.catch_up(&mut s, job, true);
             let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
-            let note = begins + &note;
+            let mut note = begins + &note;
+            if went_back {
+                note += "\n\n";
+                note += WENT_BACK;
+            }
             let (wiki, beside) = self.wiki_beside(&s, job, false);
             behind.clones.extend(wiki);
             let mut l = self.launch(
@@ -11603,6 +11612,7 @@ impl Runner {
                     retired: false,
                     begins_in: s.begins_in.clone(),
                     newest: s.newest.clone(),
+                    went_back: s.went_back,
                 },
             );
         });
@@ -14810,6 +14820,11 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
 /// the file.
 const PLAYWRIGHT: &str = "/opt/githost/browsers/node_modules/playwright-core/index.mjs";
 
+/// Said because `docker` is a script there until it's used (docker.sh), so nothing else shows that it works.
+const DOCKER_LINE: &str = "\nDocker works on this machine, `docker compose` too, such as for a database a project's \
+     tests need. The first `docker` command installs it, which takes about a minute. What it holds is gone after a long \
+     sleep.";
+
 /// An agent with a script to write looked for a token in its environment before it tried `gh` (githost#914).
 const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can call githost's API with `gh api` and \
                        needs no token.";
@@ -16120,6 +16135,28 @@ mod tests {
                 Some(json!({ "image": asked }))
             );
         }
+    }
+
+    #[test]
+    fn an_agent_is_told_how_to_start_its_repositorys_own_machine() {
+        let w = Path::new("/srv/work/shop");
+        let note = image_missing_note(
+            w,
+            ".devcontainer/api/devcontainer.json",
+            &ImageAsked::Compose,
+        );
+        for has in [
+            "containers from a Compose file",
+            "devcontainer up --workspace-folder '/srv/work/shop' --config '/srv/work/shop/.devcontainer/api/devcontainer.json'\n",
+            "known by their names inside",
+        ] {
+            assert!(note.contains(has), "{note}");
+        }
+        let note = image_missing_note(w, ".devcontainer.json", &ImageAsked::Build);
+        assert!(
+            !note.contains("--config") && note.contains("from a Dockerfile"),
+            "{note}"
+        );
     }
 
     /// The same file at the same commit, which may be applied now: its person has joined the organization since.

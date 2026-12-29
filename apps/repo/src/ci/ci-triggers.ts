@@ -165,14 +165,24 @@ function startsOn(top: Record<string, unknown>, e: TriggerEvent): boolean {
  * types GitHub starts them for when a workflow names none: all of them, but pull_request_target's,
  * which are a pull's (opened, synchronize, reopened). pull_request_target is recorded at its pull's
  * event (ci-dispatch-ops.ts targetDispatchFor), and judged by the planner, which reads its branch and
- * path filters too.
+ * path filters too. workflow_run is a run's that moved (ci-follow-ops.ts), and its own filters are judged here
+ * (followsRun).
  */
 const DEFAULT_BRANCH_EVENTS = [
   "issues",
   "issue_comment",
   "pull_request_target",
+  "workflow_run",
 ] as const;
 type DefaultBranchEvent = (typeof DEFAULT_BRANCH_EVENTS)[number];
+
+/** Which runs a workflow waits for (`on.workflow_run`): the workflows', by name, on which branches. */
+interface RunFilter {
+  readonly workflows: readonly string[];
+  readonly branches: readonly string[] | null;
+  /** `branches-ignore`. */
+  readonly ignored: readonly string[] | null;
+}
 
 /** A workflow of the default branch: what it listens for there besides pushes and pulls. */
 interface Listening {
@@ -183,10 +193,14 @@ interface Listening {
     readonly event: DefaultBranchEvent;
     /** Its `types:`; null when it names none, for every one. */
     readonly types: readonly string[] | null;
+    /** For workflow_run alone: whose runs. */
+    readonly filter?: RunFilter | undefined;
   }[];
   readonly schedules: readonly Schedule[];
   /** What's wrong with its `schedule:`, in words: a workflow with any runs on no schedule. */
   readonly problem: string | null;
+  /** What's wrong with its `workflow_run:`, in words: a workflow with any waits for no run. */
+  readonly runProblem: string | null;
 }
 
 /** The most entries a workflow's `schedule:` may have. */
@@ -223,6 +237,42 @@ function typesOf(v: unknown): readonly string[] | null {
   }
 }
 
+/** Whether run `run` of the workflow named so, on `branch` (null: none), is one `filter` waits for. */
+function followsRun(
+  filter: RunFilter,
+  name: string,
+  branch: string | null,
+): boolean {
+  // Its name as it's written first: one may hold what a pattern gives a meaning.
+  if (!filter.workflows.includes(name) && !matches(filter.workflows, name))
+    return false;
+  if (filter.branches !== null) return matches(filter.branches, branch ?? "");
+  return filter.ignored === null || !matches(filter.ignored, branch ?? "");
+}
+
+/** What `on.workflow_run` (`v`) waits for; a sentence's clause where it can't be told. */
+function runFilterOf(v: unknown): RunFilter | string {
+  const cfg = record(v) ?? {};
+  try {
+    const workflows = strings(cfg["workflows"]) ?? [];
+    if (workflows.length === 0)
+      return "it needs `workflows`, the names of the workflows it runs after";
+    const branches = strings(cfg["branches"]);
+    const ignored = strings(cfg["branches-ignore"]);
+    if (branches !== null && ignored !== null)
+      return "it has both `branches` and `branches-ignore`, and may have only one";
+    const filter = { workflows, branches, ignored };
+    // Each pattern is tried now, so one that can't be read is said here and not at every run.
+    for (const list of [workflows, branches, ignored])
+      if (list !== null) matches(list, "");
+    return filter;
+  } catch (error) {
+    if (error instanceof Unsure)
+      return "`workflows` and its branch filters are names or patterns, and one of them can't be read";
+    throw error;
+  }
+}
+
 /** What workflow file `content`, on the default branch, listens for; null for one that doesn't parse. */
 function listeningOf(content: string): Listening | null {
   let top: Record<string, unknown> | null;
@@ -238,9 +288,14 @@ function listeningOf(content: string): Listening | null {
   const asks = [...new Set([...named(on), ...Object.keys(map)])].map(
     (event): Ask => [event, typesOf(record(map[event])?.["types"])],
   );
+  const runs = asks.some(([event]) => event === "workflow_run")
+    ? runFilterOf(map["workflow_run"])
+    : undefined;
+  const runProblem = typeof runs === "string" ? runs : null;
+  const filter = typeof runs === "string" ? undefined : runs;
   const events = DEFAULT_BRANCH_EVENTS.flatMap((event) =>
     asks.flatMap(([name, types]) =>
-      name !== event
+      name !== event || (event === "workflow_run" && filter === undefined)
         ? []
         : [
             {
@@ -249,23 +304,23 @@ function listeningOf(content: string): Listening | null {
                 types === null && event === "pull_request_target"
                   ? PULL_TYPES
                   : types,
+              ...(event === "workflow_run" ? { filter } : {}),
             },
           ],
     ),
   );
   const asked = asks.some(([event]) => event === "schedule");
-  if (!asked) return { name, asks, events, schedules: [], problem: null };
+  const read = { name, asks, events, runProblem };
+  if (!asked) return { ...read, schedules: [], problem: null };
   try {
     return {
-      name,
-      asks,
-      events,
+      ...read,
       schedules: schedulesOf(map["schedule"]),
       problem: null,
     };
   } catch (error) {
     if (!(error instanceof CronError)) throw error;
-    return { name, asks, events, schedules: [], problem: error.message };
+    return { ...read, schedules: [], problem: error.message };
   }
 }
 
@@ -330,12 +385,14 @@ export type {
   DefaultBranchEvent,
   DispatchInput,
   Listening,
+  RunFilter,
   Trigger,
   TriggerEvent,
 };
 export {
   DEFAULT_BRANCH_EVENTS,
   dispatchInputsOf,
+  followsRun,
   listeningOf,
   matches,
   triggerOf,

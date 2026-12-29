@@ -38,7 +38,7 @@
     "RepoDomain sort: SELECT g.key FROM pack_garbage g WHERE g.at + CASE WHEN g.reason = 'rewritten' THEN 604800000 ELSE 900000 END <= ? AND NOT EXISTS (SELECT 1 FROM packs p WHERE p.key = g.key) AND NOT EXISTS (SELECT 1 FROM export_pins x WHERE x.key = g.key) ORDER BY g.at LIMIT ?": "when the next replaced pack is due to go, never on a request: a row for each pack replaced in the last 15 minutes, or in the last week by a rewrite, each deleted once it goes (packs-sql.ts selectCollectable). A run past 15 minutes reaches it",
     "RepoDomain scan: SELECT 1 FROM audit_out LIMIT 1": "reads one row: the first, in key order",
     "RepoDomain scan: SELECT aspect, version, name FROM _migrations": "as the object starts, once: a row for each of our migrations",
-    "RepoDomain scan: SELECT event, path, types FROM ci_listeners": "the whole table, once a push that changes the workflows: at most 100 workflow files, each with the few events it listens for",
+    "RepoDomain scan: SELECT event, path, types, filter FROM ci_listeners": "the whole table, once a push that changes the workflows: at most 100 workflow files, each with the few events it listens for",
     "RepoDomain scan: SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '\\_x\\_%' ESCAPE '\\'": "the object's own schema: as many rows whatever the repository holds",
     "RepoDomain scan: SELECT 1 FROM repo WHERE wiki_of IS NULL": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "RepoDomain scan: SELECT repo_id AS repoId, tenant_id AS tenantId FROM repo": "one row: the object's own record (by convention; CHECK on its key would exempt it)",

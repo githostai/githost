@@ -479,6 +479,26 @@ const readsWords = (access: Tenant.ContextAccess): boolean =>
   StatusOps.lacksForWords(access).length === 0;
 
 /**
+ * For one answer's agents, whether any below each is at work: null where that can't be told, and false where nobody is
+ * under it. The first TEAMS_LISTED that have a team are looked at, and undefined says that one wasn't. An agent with
+ * nobody under it takes no place among them, or a lead listed after twenty of those would read as needing somebody while
+ * its team works (githost#1178). A row for each asked, and TEAM_LOOK + 2 more for each looked at.
+ */
+function teamsLooked(
+  sql: SqlStorage,
+): (
+  lead: Pick<Listing.Row, "accountId" | "path">,
+) => boolean | null | undefined {
+  let left = Listing.TEAMS_LISTED;
+  return (lead) => {
+    if (!ListingSql.hasTeam(sql, lead)) return false;
+    if (left === 0) return undefined;
+    left--;
+    return ListingSql.teamOf(sql, lead)?.working ?? null;
+  };
+}
+
+/**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
  * read per distinct person on the page, never per row).
@@ -518,16 +538,15 @@ async function listedOf(
   const organization = entity.kind === "Organization" ? entity.tenantId : null;
   // A fine-grained token has no message of anyone's, its own person's neither (withMeOf, and auth's readsBrief).
   const full = reader !== null && TenantAuth.principalOf(access).token === null;
+  const teamWorksOf = teamsLooked(sql);
   const teams = new Map(
     (withMe ? rows : [])
       .filter(
         (r) => words.has(r.accountId) && typeof r.held?.idleSince === "number",
       )
-      .slice(0, Listing.TEAMS_LISTED)
-      .map((r) => {
-        const team = ListingSql.teamOf(sql, r);
-        // Nobody is under it, so nobody there is at work.
-        return [r.accountId, team === undefined ? false : team.working];
+      .flatMap((r) => {
+        const works = teamWorksOf(r);
+        return works === undefined ? [] : [[r.accountId, works] as const];
       }),
   );
   return rows.map((row) => {
@@ -1181,6 +1200,7 @@ export {
   list,
   queryOf,
   mayCallOf,
+  teamsLooked,
   readsStatus,
   rows,
   said,

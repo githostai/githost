@@ -14,6 +14,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type * as Ci from "./ci.ts";
+import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 
 /** ci/charge: one finished job's charge, as the Tenant takes it. */
@@ -74,9 +75,9 @@ function queueCharge(
   };
   QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
   const { accountId, ownerId } = triggeringActor;
-  // A schedule's own run is nobody's doing; one an agent ran again is.
+  // A schedule's own run is nobody's doing, nor is one that it starts; one an agent ran again is.
   if (!isAgentId(accountId) || ownerId === null) return;
-  if (run.event === "schedule" && attempt === 1) return;
+  if (attempt === 1 && CiDispatchSql.isScheduled(sql, run)) return;
   const caused: CiCausedMessage = {
     type: "ci/caused",
     agentId: accountId,

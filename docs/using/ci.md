@@ -90,7 +90,7 @@ pull request. Someone the rule lets past goes through, and the push tells them w
 skipped, as GitHub's does; Activity shows the push as bypassing the branch's rule.
 
 A new rule also asks for a pull request with one approval, and nobody can approve their own. If you
-work alone, set **How a change gets in** to _A pull request, no approval needed_, or nothing will merge.
+work alone, set **A change lands by** to _A pull request, no approval needed_, or nothing will merge.
 
 ## Report your own check
 
@@ -298,7 +298,11 @@ says what the repository does.
 
 ## Workflow files: the supported subset
 
-A file that doesn't parse, or uses a key githost doesn't know, still produces a run: one job
+**A key githost doesn't know inside a job costs that job, and not the file.** The job fails without starting, its page
+names the key and its line, and the file's other jobs run. The key is never passed over in silence: it may be there to
+hold something back.
+
+A file that doesn't parse, or has a key githost doesn't know outside its jobs, still produces a run: one job
 named **Not started**, failed. The top of its page, and its check's summary, say **Invalid workflow file** and list every
 error as `<path>:<line>: <message>`. It has no log, and nothing else in that file runs.
 
@@ -493,7 +497,7 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
 ### Concurrency
 
 `concurrency:` at the top level holds the whole run in a group; in a job, just that job. It is a
-group name or `{group, cancel-in-progress}`, and both may use `${{ }}`:
+group name or `{group, cancel-in-progress, queue}`, and each may use `${{ }}`:
 
 ```yaml
 concurrency:
@@ -508,6 +512,10 @@ GitHub's rules, so agents that push fast don't pile up superseded runs:
 - A newcomer to a held group waits (the run shows `queued`). A **newer pending one replaces an
   older pending one**, which ends `cancelled`: "Canceling since a higher priority waiting request
   for '<group>' exists".
+- With `queue: max` nobody is replaced: **up to 100 wait in line**, and each goes in the order it started
+  waiting. One that comes when 100 wait ends `cancelled`, saying so. Where a group has both kinds, a newcomer
+  without it replaces only those without it. `queue: single` is the usual rule. `queue: max` can't go with
+  `cancel-in-progress: true`: the file is an error, as on GitHub.
 - With `cancel-in-progress: true` (the newcomer's), the running one is **cancelled** as by the
   cancel API, and the newcomer runs once it has stopped.
 - A job whose group its own run holds would wait forever: it is cancelled at once ("deadlock").
@@ -568,10 +576,13 @@ action always comes from github.com, never from a githost repository of the same
   added, and the log says why. A problem in a file that isn't in the repository goes on the job's own
   annotation, as on GitHub.
 
-**What's installed.** githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
-Node 24 and npm, Python 3.12, gcc and make, curl, wget, jq, zip and zstd. It has far less than
-GitHub's image, so install the rest in a step: `sudo apt-get install`, or a setup action. `rustup` is
-there without a toolchain, and Docker starts when a job first uses it.
+### What's installed
+
+githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
+Node 24, npm and Yarn, Python 3.12, gcc, make, CMake and Ninja, curl, wget, jq, zip and zstd, shellcheck, and `psql`,
+`mysql` and `sqlite3` to talk to a database. It has far less than GitHub's image. It has no Android SDK, Java, Go, PHP,
+Ruby or .NET, and no database server. Install what's missing in a step, with a setup action or `sudo apt-get install`, and
+start a database [as a service](#jobs). `rustup` is there without a toolchain, and Docker starts when a job first uses it.
 
 **There's no browser,** only the system libraries one needs. Playwright and Puppeteer download their own. For tests
 that open an installed Chrome, such as Karma's `ChromeHeadless` or Playwright's `chrome` channel, add a step:
@@ -601,15 +612,20 @@ zip is sent to githost in parts of up to 64 MiB; an artifact is at most 4 GiB (n
 and 65,000 files. Unix file modes are kept.
 
 **actions/download-artifact** (any version) fetches artifacts of the same run, typically one a
-job listed in `needs` uploaded:
+job listed in `needs` uploaded, or of another run of this repository:
 
-| Input                                  | Notes                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `name`                                 | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
-| `pattern`                              | Without `name`: every artifact whose name matches the glob.                                                  |
-| `path`                                 | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
-| `merge-multiple`                       | Extract several artifacts into `path` itself.                                                                |
-| `run-id`, `github-token`, `repository` | Refused: only this run's artifacts can be downloaded.                                                        |
+| Input            | Notes                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `name`           | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
+| `pattern`        | Without `name`: every artifact whose name matches the glob.                                                  |
+| `path`           | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
+| `merge-multiple` | Extract several artifacts into `path` itself.                                                                |
+| `run-id`         | Another run of this repository to read from, by its id. The job needs `permissions: actions: read`.          |
+| `github-token`   | `${{ github.token }}`. It always reads with the job's own token, so any other is refused.                    |
+| `repository`     | This repository. Another is refused.                                                                         |
+
+**What a fork's run built is a stranger's work.** A job that has secrets shouldn't run it, whichever run's id it was given: the
+script in it could send them anywhere.
 
 Output: `download-path`. Each zip's sha256 digest is checked before it is extracted; entries
 with `..` or absolute paths are refused. A re-run attempt sees, per name, the newest artifact
@@ -959,7 +975,7 @@ computer offered that matches fails at once, saying what to offer.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
   built in; other actions come from github.com. A [reusable workflow](#reusable-workflows) is called
   from the same commit or from github.com, not yet from another repository here, and can't call another.
-- Artifacts download only within their run; the archive endpoint streams the zip instead of
+- A job downloads artifacts of this repository's runs only; the archive endpoint streams the zip instead of
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
   compare the base commit's tree with the head's directly (GitHub uses the merge base).
@@ -967,6 +983,8 @@ computer offered that matches fails at once, saying what to offer.
   count, and drops entries unused for 7 days); a pull request's scope is `refs/pull/<n>/head`, not `…/merge`.
 - Expressions see every context everywhere.
 - A waiting `concurrency:` run shows `queued`, not `pending`.
+- Steps run one after another. A job with `parallel`, `background`, `wait`, `wait-all` or `cancel` steps fails before it
+  starts, saying so ([githost#1188](https://githost.ai/githost/githost/issues/1188)).
 - Runs from forks: approval is required whenever the author can't write (GitHub's
   "first-time contributors" default is narrower), and org or team writers wait too.
 - `pull_request_target` is allowed for the whole repository, not by workflow file, and has no

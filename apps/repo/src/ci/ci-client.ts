@@ -1,6 +1,7 @@
 // The ci aspect's typed client (backend-client): one function per route in ci-routes.ts, each one
 // call to the repository's object `r<repoId>`. The caller passes the seal it acts with (a person's,
 // an agent's or a job's, or a front's on one), or none for an anonymous read.
+import type { Older } from "@githost/lib/older";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import {
   pageQuery,
@@ -287,6 +288,13 @@ async function getWorkflow(
   ).json<Ci.WorkflowVal>();
 }
 
+/** A run as a repository answers it: one that still runs the version before says nothing of a run that started it. */
+type RunAnswer = Older<Ci.RunVal, "after">;
+const runOf = (run: RunAnswer): Ci.RunVal => ({
+  ...run,
+  after: run.after ?? null,
+});
+
 /**
  * `GET /ci/runs`, or `GET /ci/workflows/:id/runs` when `workflowId` is given: runs newest first.
  * With two filters or more a page may be short and still have a `next`.
@@ -313,9 +321,10 @@ async function listRuns(
     q.workflowId === undefined
       ? "/ci/runs"
       : "/ci/workflows/" + seg(q.workflowId) + "/runs";
-  return (
+  const page = await (
     await callRepo(access, repoId, "GET", path + params)
-  ).json<Ci.RunsPage>();
+  ).json<Omit<Ci.RunsPage, "items"> & { readonly items: RunAnswer[] }>();
+  return { ...page, items: page.items.map(runOf) };
 }
 
 /** `GET /ci/runs/:id`. */
@@ -324,9 +333,13 @@ async function getRun(
   repoId: number,
   runId: number,
 ): Promise<Ci.RunVal> {
-  return (
-    await callRepo(access, repoId, "GET", "/ci/runs/" + seg(runId))
-  ).json<Ci.RunVal>();
+  const answer = await callRepo(
+    access,
+    repoId,
+    "GET",
+    "/ci/runs/" + seg(runId),
+  );
+  return runOf(await answer.json<RunAnswer>());
 }
 
 /** `GET /ci/runs/:id/jobs`, or one attempt's (`/attempts/:n/jobs`). */
@@ -412,15 +425,14 @@ async function cancelRun(
   repoId: number,
   runId: number,
 ): Promise<Ci.RunVal> {
-  return (
-    await callRepo(
-      access,
-      repoId,
-      "POST",
-      "/ci/runs/" + seg(runId) + "/cancel",
-      {},
-    )
-  ).json<Ci.RunVal>();
+  const answer = await callRepo(
+    access,
+    repoId,
+    "POST",
+    "/ci/runs/" + seg(runId) + "/cancel",
+    {},
+  );
+  return runOf(await answer.json<RunAnswer>());
 }
 
 /** `DELETE /ci/runs/:id`: a finished run and what it stored. */

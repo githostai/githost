@@ -289,6 +289,15 @@ function firstDispatchOf(
   return row === undefined ? undefined : fromDispatchRow(row);
 }
 
+/** Whether a schedule started `run`, or the first of the runs that led to it. */
+function isScheduled(
+  sql: SqlStorage,
+  run: { readonly runId: number; readonly event: string },
+): boolean {
+  if (run.event !== "workflow_run") return run.event === "schedule";
+  return firstDispatchOf(sql, run.runId)?.body.after?.scheduled === true;
+}
+
 /** The dispatch that registered attempt `attempt` of run `runId`: two index seeks. */
 function selectRegistering(
   sql: SqlStorage,
@@ -399,6 +408,7 @@ export {
   dispatchOfRunning,
   newerRun,
   firstDispatchOf,
+  isScheduled,
   selectRegistering,
   rerunWaiting,
 };

@@ -132,16 +132,12 @@ export function restOf(text: string): readonly GoesOn[] | undefined {
 /** An agent still on one of them. */
 export interface StillOn {
   readonly stands: Stands<number>;
-  /** It has yet to read what it was asked. */
-  readonly unread: boolean;
   /** It says it's done, which waits for the reader whatever else it does meanwhile. */
   readonly saysDone: boolean;
   /** What it said last, about this or another job. */
   readonly said: { readonly text: string; readonly at: number } | null;
   /** What it asks the reader in a message, where it waits for that. */
   readonly question: string | null;
-  /** It stopped for now while agents it started work. */
-  readonly teamWorks: boolean;
 }
 
 /** Its agent is on it still, and its owner didn't say how it stands. */
@@ -162,8 +158,7 @@ function came(job: Own, on: StillOn | undefined, viewerId: number): CameOf {
   if (on === undefined) return UNSAID;
   return on.saysDone
     ? CAME.check
-    : (cameOf(on.stands, viewerId, job.setAt, on.unread, on.teamWorks) ??
-        UNSAID);
+    : (cameOf(on.stands, viewerId, job.setAt) ?? UNSAID);
 }
 
 /** What its agent asks, or said last while it had it. */

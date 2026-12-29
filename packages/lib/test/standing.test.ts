@@ -26,6 +26,8 @@ const facts = (
   unheardSince: null,
   writtenSince: false,
   waits: null,
+  teamWorks: undefined,
+  unread: undefined,
   ...over,
 });
 const is = (over: Partial<StandingFacts<number>>) => {
@@ -74,6 +76,46 @@ void test("one whose goal isn't done, and that goes on by itself, waits for that
     "idle",
     50,
   ]);
+});
+
+void test("one that stopped for now while agents it started work needs nobody, and hasn't left off (githost#1164)", () => {
+  assert.deepEqual(is({ goal: IDLE, teamWorks: true }), [
+    "goal-not-done",
+    null,
+    50,
+  ]);
+  assert.deepEqual(is({ goal: IDLE, teamWorks: false }), [
+    "goal-not-done",
+    "idle",
+    50,
+  ]);
+  const at = (over: Partial<StandingFacts<number>>) => {
+    const s = standsOf(facts({ goal: IDLE, ...over }), NOW);
+    return [s.teamWorks, standingWords(s, ADA).says];
+  };
+  assert.deepEqual(at({ teamWorks: true }), [
+    true,
+    "stopped for now, while agents it started work",
+  ]);
+  // Not known is said as that, and claims neither.
+  assert.deepEqual(at({}), [null, "ended its turn with its goal not done"]);
+  // In a turn itself, what its team does changes nothing of it.
+  assert.deepEqual(at({ teamWorks: true, turn: IN_TURN }), [
+    null,
+    "is working",
+  ]);
+});
+
+void test("one at work on something else says that it hasn't read its goal (githost#1130)", () => {
+  const at = (over: Partial<StandingFacts<number>>) => {
+    const s = standsOf(facts({ unread: true, ...over }), NOW);
+    return [s.unread, standingWords(s, ADA).says];
+  };
+  assert.deepEqual(at({ turn: IN_TURN }), [
+    true,
+    "is working, and hasn't read its goal yet",
+  ]);
+  assert.deepEqual(at({}), [false, "is resting"]);
 });
 
 void test("one that was woken is working, though its goal still reads idle", () => {

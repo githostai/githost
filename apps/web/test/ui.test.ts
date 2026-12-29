@@ -4483,6 +4483,10 @@ void describe("server rendering", () => {
     assert.match(beyond, /Past the page/);
     assert.match(beyond, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
     const run = await (await get("/acceptance/atlas/actions/runs/11")).text();
+    assert.match(
+      run,
+      /Started by<\/dt><dd[^>]*><a href="\/acceptance\/atlas\/actions\/runs\/12"[^>]*>Tests run 5<\/a>/,
+    );
     assert.match(run, /href="\/acceptance\/atlas\/actions\/jobs\/22"/);
     assert.match(run, /failed at Run tests/);
     // Its artifacts: a kept one downloads, an expired one is only named.
@@ -11406,6 +11410,17 @@ void describe("server rendering", () => {
       ),
       /done=release\/\* is protected\./,
     );
+    // Made by naming a check, it says what else it asks for, which nobody chose.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["strict_was", "off"],
+          ["action", "add"],
+          ["context", "build"],
+        ]),
+      ),
+      /done=build is required.*This new rule also asks for a pull request with 1 approval, .*choose no approval needed below\./,
+    );
     // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
     assert.match(fresh, /name="blockCreations"(?![^>]*\bchecked\b)[^>]*>/);
     assert.match(fresh, /commits nobody has reviewed/);
@@ -11504,6 +11519,13 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(samples, /refused by a push hook/);
     assert.match(samples, /There(?:'|&#39;)s no way to merge it here:/);
+    // Who opened it and works alone is told what to change; on every other box, nothing of it.
+    assert.equal(
+      samples.split("so your own approval can").length - 1,
+      2,
+      "in one box, drawn in light and in dark",
+    );
+    assert.match(samples, /set the rule to need no approval/);
     // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
     assert.match(
       where(

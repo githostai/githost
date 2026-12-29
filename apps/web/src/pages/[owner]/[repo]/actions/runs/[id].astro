@@ -186,6 +186,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
       {attempt && <Flash variant="attention" title="Earlier attempt">This is attempt {attempt} of {run.run_attempt}. <a href={here}>See the latest attempt</a>.</Flash>}
       <dl class="summary sum panel">
         <div><dt>Triggered by</dt><dd><Who name={run.triggering_actor.login} kind={run.triggering_actor.type === "Bot" ? "Bot" : "User"} forWhom={run.triggering_actor.agent_owner?.login} /><span class="muted">on {run.event.replace(/_/g, " ")}</span></dd></div>
+        {run.after !== null && <div><dt>Started by</dt><dd><a href={runPath(name, String(run.after.run_id))}>{run.after.workflow} run {run.after.run_number}</a></dd></div>}
         {waiting || approved ? <div><dt>Queued</dt><dd><Time at={Date.parse(run.created_at)} /></dd></div> : runTook === DIDNT_START || noneRan ? <div><dt>Started</dt><dd>No job started: canceled{noneRan && runTook !== DIDNT_START && ` after waiting ${runTook}`}</dd></div> : <>
           {started && !queued && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
           {/* A live run's time is as of this page: Reload beside it, not a loose line under the card. */}
@@ -253,7 +254,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
                           const at = js === "failure" || js === "timed_out" || js === "cancelled" ? settledSteps(j).find((x) => x.conclusion === "failure" || x.conclusion === "timed_out" || x.conclusion === "cancelled") : null;
                           return at ? <span class="small failed-at">{js === "cancelled" ? "stopped" : "failed"} at {at.name}</span>
                             // None of it ran: why, in place of the step.
-                            : js === "failure" && j.ended !== null ? <span class="small failed-at"><OwnLinks text={j.ended.why} /></span> : null;
+                            : (js === "failure" || js === "skipped") && j.ended !== null ? <span class:list={["small", js === "failure" ? "failed-at" : "muted jc-on"]}><OwnLinks text={j.ended.why} /></span> : null;
                         })()}
                         {j.summary_bytes !== null && j.summary_bytes > 0 && <a class="small job-sum" href={`${jobPath(name, j.id)}#summary-h`}>Summary<span class="sr-only"> of {j.name}</span></a>}
                         {/* The arrow into the card shows what it waits on; words for assistive tech. */}

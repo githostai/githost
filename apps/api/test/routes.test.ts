@@ -5302,6 +5302,13 @@ const CASES: readonly Case[] = [
       ["GET", "/:session_id", "/" + SESSION, undefined, "person"],
       [
         "GET",
+        "/:session_id/conversation",
+        "/" + SESSION + "/conversation?find=tide",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/transcript",
         "/" + SESSION + "/transcript",
         undefined,
@@ -5492,7 +5499,7 @@ const CASES: readonly Case[] = [
     name: "an agent's timeline: what it was told and did",
     exact: false,
     async run() {
-      const w = fakeWorld();
+      const w = fakeWorld({ account: agentAccount });
       const r = await call(w, "GET", path, {
         auth: "Bearer " + w.accounts.person.token,
       });
@@ -5545,6 +5552,31 @@ const CASES: readonly Case[] = [
             why: null,
             before: null,
             after: { at: Date.UTC(2026, 11, 3) - 1, by: 1, rank: 0 },
+          },
+          {
+            id: "a2",
+            at: "2026-12-02T00:00:00.000Z",
+            agent: "mona/scout",
+            kind: "act",
+            act: "act-0",
+            what: "goal",
+            by: { login: "acceptance", type: "User" },
+            admin: false,
+            session: null,
+            why: null,
+            before: null,
+            after: { version: 1, state: "working" },
+            // One agent's has the words; several agents' together, the act alone.
+            ...(path.includes("agents")
+              ? {}
+              : {
+                  goal: {
+                    id: 2,
+                    sentence: "The carriers are moved",
+                    body: "Start with the pin.",
+                    issue: { repository: "acceptance/pin", number: 3 },
+                  },
+                }),
           },
           {
             id: "n4",

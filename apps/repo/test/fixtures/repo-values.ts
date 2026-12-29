@@ -280,6 +280,7 @@ const run: Ci.RunVal = {
   approved: null,
   noSecrets: null,
   called: [],
+  after: null,
   dispatch: null,
   pulls: [2],
   createdAt: T0,

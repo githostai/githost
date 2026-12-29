@@ -22,8 +22,39 @@ pub struct Node {
     pub v: N,
 }
 
+/// The most bytes read again to set lines in, in all: a few of a long file, or many of a short one.
+const MAX_AGAIN: usize = 4 << 20;
+
+/// A file, with the lines of its `[…]` and `{…}` that stand no further in than their own key set in. YAML asks for
+/// that, and the readers GitHub and most people use don't:
+///
+/// ```yaml
+/// os: [
+///   'linux',
+/// ]
+/// ```
+///
+/// Only a line the reader itself refused is touched, and it says so for these alone, so the lines of a script stay as
+/// they're written. Lines keep their numbers.
 pub fn load(src: &str) -> Result<Node, (usize, String)> {
-    let docs = MarkedYaml::load_from_str(src).map_err(|e| (e.marker().line(), e.info().to_string()))?;
+    let mut text = src.to_owned();
+    let mut again = 0;
+    loop {
+        let e = match MarkedYaml::load_from_str(&text) {
+            Ok(docs) => return only(&docs),
+            Err(e) => e,
+        };
+        let line = e.marker().line();
+        again += text.len();
+        if e.info() != "invalid indentation" || again > MAX_AGAIN {
+            return Err((line, e.info().to_string()));
+        }
+        let start = text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
+        text.insert_str(start, &" ".repeat(32));
+    }
+}
+
+fn only(docs: &[MarkedYaml<'_>]) -> Result<Node, (usize, String)> {
     match docs.len() {
         0 => Err((1, "the file is empty".into())),
         1 => convert(&docs[0]),
@@ -126,5 +157,19 @@ mod tests {
         assert_eq!(line, 3);
         assert!(load("").is_err());
         assert!(load("a: 1\n---\nb: 2\n").is_err());
+    }
+
+    #[test]
+    fn a_list_in_brackets_may_stand_no_further_in_than_its_key() {
+        let n = load("m:\n  w: [\n      'a',\n      \"b\"\n  ]\n  v: {\n  x: 1,\n'y': 2\n  }\nz: |\n  [\n  ]\n").unwrap();
+        assert_eq!(n.to_json(), serde_json::json!({"m": {"w": ["a", "b"], "v": {"x": 1, "y": 2}}, "z": "[\n]\n"}));
+        assert_eq!(n.map().unwrap()[1].0.line, 10);
+        // What's wrong for another reason still is, on its own line.
+        for (bad, line) in [("a: x\n]\n", 2), ("a: [\n  'b'\nc: d\n", 3), ("a:\n  - x\n - y\n", 3)] {
+            assert_eq!(load(bad).unwrap_err().0, line, "{bad}");
+        }
+        // Nor does a long file take long to refuse.
+        let many = format!("a: [\n{}", "'b',\n".repeat(100_000));
+        assert!(load(&many).is_err());
     }
 }
