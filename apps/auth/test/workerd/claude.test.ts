@@ -54,6 +54,8 @@ async function startCloning(
     readonly inCodespace?: boolean;
     /** What the file says, or that there's none; left out, one that names a base. */
     readonly file?: string | null;
+    /** Going on with a conversation it had. */
+    readonly resumed?: boolean;
     /** The image the start names. */
     readonly image?: "web";
   } = {
@@ -115,6 +117,12 @@ async function startCloning(
       state.storage.sql.exec("UPDATE Session SET place = 'codespace'");
       state.storage.sql.exec(
         "UPDATE SessionPrepare SET job = json_remove(job, '$.container')",
+      );
+    });
+  if (home.resumed === true)
+    await runInDurableObject(stubOf("agent"), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE SessionPrepare SET job = json_set(job, '$.spec.kind', 'resume')",
       );
     });
   await runDurableObjectAlarm(stubOf("agent"));
@@ -723,6 +731,19 @@ describe("a start's pick", () => {
       base: undefined,
       ...says,
     });
+  });
+
+  it("leaves the base as it is for a conversation that goes on in a repository its start doesn't name", async () => {
+    const of = async (resumed: boolean): Promise<unknown> => {
+      const { sent } = await startCloning(undefined, { only: null, resumed });
+      return sent;
+    };
+    expect(await of(false)).toMatchObject({
+      body: { spec: { kind: "start" }, container: { base: null } },
+    });
+    const resumed = await of(true);
+    expect(resumed).toMatchObject({ body: { spec: { kind: "resume" } } });
+    expect(resumed).not.toHaveProperty("body.container.base");
   });
 
   it("passes an image on to the container's queue, and refuses one for a computer", async () => {

@@ -3870,7 +3870,8 @@ async function withDevcontainer(
       : onlyRepo(spec.repos, context.env.PUBLIC_ORIGIN);
   if (of === undefined) {
     noteRepo(null);
-    return { ...job, ...onBase(null) };
+    // Resumed, it goes on in the folder it has, whose repository the start needn't name (withOnlyRepo): its base stays.
+    return spec.kind === "resume" ? job : { ...job, ...onBase(null) };
   }
   const [owner = "", name = ""] = of.split("/");
   const repo = await repoByName(context.directory, owner, name);
