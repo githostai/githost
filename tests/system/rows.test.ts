@@ -57,6 +57,7 @@ import {
   formatSkipped,
   growthUntested,
   holdCeilings,
+  overCeilings,
   leastWoken,
   causedUses,
   mostOf,
@@ -257,10 +258,7 @@ void describe("rows read and written per use", () => {
     ok(fresh.length > 0, "nothing was measured");
     const over = holdCeilings([...warmUses, ...freshUses]);
     refused(over);
-    ok(
-      over.length === 0,
-      `rows over their declared ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`; ROWS_CEILINGS=1 prints what the run would declare):\n${over.join("\n")}`,
-    );
+    ok(over.length === 0, overCeilings(over));
   });
 
   void it("no statement sorts or scans without an index, past rows-plans.json", () => {
@@ -282,7 +280,9 @@ void describe("rows read and written per use", () => {
     );
   });
 
-  void it("no action costs more, whole, than it may", async () => {
+  // Twenty-two of the suite's twenty-seven minutes, so a check of a change leaves it to main's run (gate.ts's rows-quick).
+  const whole = { skip: process.env.ROWS_QUICK === "1" };
+  void it("no action costs more, whole, than it may", whole, async () => {
     const w = world;
     ok(w !== undefined && fresh.length > 0, "nothing was measured");
     const costs: ActionCost[] = [];

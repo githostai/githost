@@ -44,6 +44,7 @@ import {
   imageSuites,
   importersOf,
   pagesReached,
+  rowsReached,
   unrun,
 } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
@@ -128,7 +129,15 @@ if (
     console.log(
       "check: this reaches the runner's image, so its own tests run too, on a second machine: 6 to 8 minutes.",
     );
-  const beside = image ? ["node scripts/gate.ts --only job-image"] : [];
+  const rows = !args.includes("--no-tests") && rowsReached(its);
+  if (rows)
+    console.log(
+      "check: this reaches a Worker that keeps rows, so what its requests read and write is held to its ceilings too, on another machine: 7 to 11 minutes.",
+    );
+  const beside = [
+    ...(image ? ["node scripts/gate.ts --only job-image"] : []),
+    ...(rows ? ["node scripts/gate.ts --only rows-quick"] : []),
+  ];
   const run = spawn(process.execPath, [away, "--", there, ...beside], {
     cwd: root,
     stdio: "inherit",
@@ -147,6 +156,10 @@ if (
   const left = leftOut(its);
   if (left !== "") console.log(`check: ${left}`);
   for (const line of imagesLeft(its, image)) console.log(`check: ${line}`);
+  if (rows)
+    console.log(
+      "check: rows: each use was held to its own ceiling. What a whole action comes to, across every object it reaches, wasn't: only main's run holds that, or node scripts/gate.ts --only rows (about 27 minutes).",
+    );
   for (const line of migrationsSaid(root, its)) console.log(`check: ${line}`);
   process.exit(code);
 }
@@ -671,8 +684,13 @@ console.log(
 if (!args.includes("--quick")) {
   for (const line of migrations) console.log(`check: ${line}`);
   // On GitHub's machine, whoever asked for it says this where its author reads.
-  if (!args.includes("--types") && process.env.GITHUB_ACTIONS !== "true")
+  if (!args.includes("--types") && process.env.GITHUB_ACTIONS !== "true") {
     for (const line of imagesLeft(changed, false))
       console.log(`check: ${line}`);
+    if (rowsReached(changed))
+      console.log(
+        "check: not run: what this reads and writes against its row ceilings: node scripts/gate.ts --only rows-quick",
+      );
+  }
 }
 process.exit(failed.length === 0 ? 0 : 1);

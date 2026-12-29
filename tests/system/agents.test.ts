@@ -18,7 +18,7 @@ import {
   describeCount,
   summarizeCount,
 } from "./subrequests.ts";
-import { holdSuiteRows } from "./rows.ts";
+import { holdSuiteRows, overCeilings } from "./rows.ts";
 import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -702,10 +702,7 @@ void describe("an agent makes, runs and retires another", () => {
 
   void it("kept every Durable Object use within its rows ceiling", async () => {
     const over = await holdSuiteRows(base);
-    ok(
-      over.length === 0,
-      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
-    );
+    ok(over.length === 0, overCeilings(over));
   });
   void it("left no error in the serve's log, and kept every subrequest bound", async (t) => {
     ok(!/SQLITE_ERROR/.test(log), log.slice(-4000));
