@@ -10,7 +10,7 @@ import type * as GithubImport from "@githost/repo/github-import";
 import Button from "../Button.astro";
 import Time from "../Time.astro";
 import { comingWords, quietSince, shareOf } from "../../lib/repo/code-words";
-import { STOPPED } from "../../lib/repo/github-import-words";
+import { count, STOPPED } from "../../lib/repo/github-import-words";
 interface Props {
   copied: GithubImport.Standing;
   /** The copy's own page; undefined on that page. */
@@ -31,7 +31,7 @@ const quiet = code === undefined ? undefined : quietSince(code, Date.now());
       {state === "running" ? (
         <>
           <h2 id="cc-h">{words.now}</h2>
-          {code.step !== "asking" && <progress class="cc-bar" aria-labelledby="cc-h" max="100" value={code.step === "checking" ? undefined : share}></progress>}
+          {code.step !== "asking" && code.inLine !== true && <progress class="cc-bar" aria-labelledby="cc-h" max="100" value={share}></progress>}
           <p class="cc-p">{words.more}</p>
           {quiet !== undefined && <p class="cc-p cc-quiet">Nothing new <Time at={quiet} format="lasting" />. githost goes on trying by itself, and stops if it has to give up.</p>}
           <p class="cc-p">Next come the issues, pull requests and releases of <a href={`https://github.com/${repository}`}>{repository}</a>. You can close this page: githost tells you when it's done, or if it stops, with why.</p>
@@ -39,8 +39,8 @@ const quiet = code === undefined ? undefined : quietSince(code, Date.now());
       ) : (
         <>
           <h2 id="cc-h">The code didn't come</h2>
-          <p class="cc-p">{stopped === null ? "It stopped." : STOPPED[stopped]}{code.refused !== undefined && ` ${code.refused}`}</p>
-          <p class="cc-p">None of it is here{share !== undefined && `, though ${String(share)}% had arrived`}, and nothing changed on GitHub. {admin ? "Trying again starts the code over." : "Someone who administers this repository can try again."}</p>
+          <p class="cc-p">{stopped === null ? "It stopped." : STOPPED[stopped]}{code.refused !== undefined && ` ${code.refused}`}{code.refs !== undefined && ` It has ${count(code.refs, "of them", "of them")}. Delete those nobody needs on GitHub, and try again.`}</p>
+          <p class="cc-p">None of it is here{code.step === "fetching" && share !== undefined && `, though ${String(share)}% had arrived`}, and nothing changed on GitHub. {admin ? "Trying again starts the code over." : "Someone who administers this repository can try again."}</p>
         </>
       )}
       <slot />

@@ -190,7 +190,19 @@ interface GithubImportStart {
   readonly token?: string | undefined;
 }
 
+/** What the engine's door to GitHub is told (apps/engine github-door.ts Answer). */
+type GithubImportDoor =
+  | { readonly may: false }
+  | {
+      readonly may: true;
+      /** `owner/name`. */
+      readonly repository: string;
+      /** The person's token, sealed to the door for this fetch alone; null: they gave none. */
+      readonly box: string | null;
+    };
+
 export type {
+  GithubImportDoor as Door,
   GithubImportCode as Code,
   GithubImportCodeHere as CodeHere,
   GithubImportCounts as Counts,

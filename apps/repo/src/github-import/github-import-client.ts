@@ -5,7 +5,6 @@ import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import type { RepoServiceAccess } from "../repo/repo-service-client.ts";
 import type * as GithubLook from "./github-look.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
-import type * as GithubCode from "./github-code.ts";
 import type * as GithubImport from "./github-import.ts";
 
 const view = async (
@@ -38,10 +37,10 @@ const door = async (
   access: CollabAccess,
   repoId: number,
   jobId: string,
-): Promise<GithubCode.Door> =>
+): Promise<GithubImport.Door> =>
   (
     await callRepo(access, repoId, "POST", "/github-import/door", { jobId })
-  ).json<GithubCode.Door>();
+  ).json<GithubImport.Door>();
 
 /** What GitHub shows of a project before there's a repository for it here: RepoService's, one call. */
 async function look(

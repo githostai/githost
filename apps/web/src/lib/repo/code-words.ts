@@ -7,21 +7,26 @@ import { count, type Missed } from "./github-import-words.ts";
 /** Said nothing for this long, a fetch may be stuck: its page says since when. */
 const QUIET_MS = 3 * 60_000;
 
-/** How much of the code has arrived, in whole hundredths: never 100, since it isn't here until it's checked. */
+/** How far the step is, in whole hundredths: never 100, since the code isn't here until it has been checked and put in place. */
 export const shareOf = ({
   step,
   objects,
 }: Pick<GithubImport.Code, "step" | "objects">): number | undefined =>
-  step !== "fetching" || objects === undefined || objects.of <= 0
+  step === "asking" || objects === undefined || objects.of <= 0
     ? undefined
     : Math.min(99, Math.floor((objects.arrived / objects.of) * 100));
 
 /** What's being done about the code now, as a heading and a sentence. */
 export const comingWords = (
-  code: Pick<GithubImport.Code, "step" | "objects" | "bytes">,
+  code: Pick<GithubImport.Code, "step" | "objects" | "bytes" | "inLine">,
 ): { readonly now: string; readonly more: string } => {
   const share = shareOf(code);
   const size = code.bytes > 0 ? formatBytes(code.bytes) : undefined;
+  if (code.inLine === true)
+    return {
+      now: "Waiting for its turn",
+      more: "As many of this account's projects as githost copies at once are on their way. This one begins after one of them.",
+    };
   switch (code.step) {
     case "asking":
       return {
@@ -38,7 +43,10 @@ export const comingWords = (
       };
     case "checking":
       return {
-        now: "Checking the code",
+        now:
+          share === undefined
+            ? "Checking the code"
+            : `Checking the code: ${String(share)}%`,
         more: `All of it has arrived${size === undefined ? "" : `, ${size}`}. githost checks it before you can use it, which takes longer for a large project.`,
       };
   }
@@ -46,10 +54,16 @@ export const comingWords = (
 
 /** Since when nothing was heard of a fetch that should be moving; undefined while it is. */
 export const quietSince = (
-  { state, heardAt }: Pick<GithubImport.Code, "state" | "heardAt">,
+  {
+    state,
+    heardAt,
+    inLine,
+  }: Pick<GithubImport.Code, "state" | "heardAt" | "inLine">,
   now: number,
 ): number | undefined =>
-  state === "coming" && now - heardAt > QUIET_MS ? heardAt : undefined;
+  state === "coming" && inLine !== true && now - heardAt > QUIET_MS
+    ? heardAt
+    : undefined;
 
 /** "14 branches and 32 tags". */
 export const hereWords = ({

@@ -910,7 +910,7 @@ const tokenOf = (
 const door = (
   access: Repo.ContextAccess,
   jobId: string,
-): Promise<GithubCode.Door> =>
+): Promise<GithubImport.Door> =>
   GithubCodeOps.door(access.context, jobId, {
     mayGoOn: (row) => mayGoOn(access, row),
     tokenOf: (row) => tokenOf(access.context, row),

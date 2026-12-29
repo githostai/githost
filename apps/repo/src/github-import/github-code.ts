@@ -20,17 +20,6 @@ interface GithubCodeFetch {
   readonly maxBytes: number;
 }
 
-/** What the engine's door to GitHub is told (apps/engine github-door.ts Answer). */
-type GithubCodeDoor =
-  | { readonly may: false }
-  | {
-      readonly may: true;
-      /** `owner/name`. */
-      readonly repository: string;
-      /** The person's token, sealed to the door for this fetch alone; null: they gave none. */
-      readonly box: string | null;
-    };
-
 /** github-import/step: the next piece of the copy that's running. */
 interface GithubImportStepMessage {
   readonly type: "github-import/step";
@@ -95,7 +84,6 @@ function ended(sql: SqlStorage, jobId: string, now: number): boolean {
 }
 
 export type {
-  GithubCodeDoor as Door,
   GithubCodeFetch as Fetch,
   GithubImportStepMessage as StepMessage,
 };

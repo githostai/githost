@@ -212,7 +212,7 @@ async function door(
     readonly mayGoOn: (row: GithubImportSql.Row) => Promise<boolean>;
     readonly tokenOf: (row: GithubImportSql.Row) => Promise<string | null>;
   },
-): Promise<GithubCode.Door> {
+): Promise<GithubImport.Door> {
   const { sql, entity, env } = context;
   const going = (): GithubImportSql.Row | undefined => {
     const row = GithubImportSql.select(sql);

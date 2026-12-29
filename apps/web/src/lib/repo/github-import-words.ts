@@ -325,4 +325,5 @@ export const STOPPED: Readonly<
   "no-room": "Whoever pays for this repository has no storage left for it.",
   "too-long": "The code took longer to arrive than githost waits.",
   "code-refused": "Something in the code can't be taken here.",
+  "too-many-refs": "It has more branches and tags than githost takes.",
 };

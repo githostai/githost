@@ -21,6 +21,17 @@ void test("a share only where GitHub said how much there is, and never all of it
   assert.equal(of(0, 0), undefined);
   assert.equal(
     shareOf({ step: "checking", objects: { arrived: 5, of: 5 } }),
+    99,
+  );
+});
+
+void test("one that waits its turn says so, and isn't taken for a stuck one", () => {
+  assert.equal(
+    comingWords({ step: "asking", bytes: 0, inLine: true }).now,
+    "Waiting for its turn",
+  );
+  assert.equal(
+    quietSince({ state: "coming", heardAt: 0, inLine: true }, 9_000_000),
     undefined,
   );
 });
