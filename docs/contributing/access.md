@@ -287,6 +287,12 @@ An organization's last owner can't leave or be demoted, and an owner whose accou
 
 So access is never as old as the seal. Take a repository away from an agent in the middle of its session, and its next write is refused.
 
+### A call from auth to repo
+
+A route lists which Worker may call it and for what. It doesn't say whose name the seal has to carry: an account's, by its id, or somebody's own seal. A handler that needs one refuses the other, and the caller's tests can't see that, because they run beside stand-ins for the objects they call.
+
+So auth's calls to repo are listed once, in `apps/repo/test/fixtures/auth-calls.ts`, and held from both sides. repo's `auth-calls.test.ts` sends each to the real object. auth's stand-ins (`apps/auth/test/workerd/judged.ts`) open each seal with repo's own guard and take only calls on the list. A new call fails auth's test until it's listed, and a route that starts to take auth's seal fails repo's until it is.
+
 ### Work that goes on after its person has left
 
 A program's start goes on from its person's own queue after they press (`apps/auth/src/proposal/proposal-steps.ts`), when their seal has expired. auth asks each step on a claim of its own, `S(auth, "program")` for that person, and a route takes it only where its table lists it:

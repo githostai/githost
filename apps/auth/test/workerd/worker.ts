@@ -1,7 +1,8 @@
 // The test pool's entry: auth's Worker as it ships, beside fakes of the repo Domains it calls
 // (vitest.config.ts binds them under repo's binding names). A fake answers a construction as its
 // contract does (201, then 409 `constructed`) and keeps every request it was sent, in order, for
-// the test to read (sentTo). It decides nothing else: what repo does with a request is repo's suite.
+// the test to read (sentTo). Each call is first held to repo's own guard and to the list of calls repo's suite answers
+// (judged.ts). It decides nothing else: what repo does with a request is repo's suite.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Route } from "@githost/lib/route-table";
 import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../../repo/src/routes.ts";
@@ -925,10 +926,12 @@ function guarded(
   return class extends Fake {
     override async fetch(request: Request): Promise<Response> {
       // RepoService's calls are kept by the RepoDomain named "service".
-      const routes: readonly Route[] =
-        this.ctx.id.name === "service" ? SERVICE_ROUTES : own;
+      const [to, routes]: [string, readonly Route[]] =
+        this.ctx.id.name === "service"
+          ? ["service", SERVICE_ROUTES]
+          : [domain, own];
       return (
-        (await refusalOf(request, routes, this.env)) ??
+        (await refusalOf(request, to, routes, this.env)) ??
         (await super.fetch(request))
       );
     }

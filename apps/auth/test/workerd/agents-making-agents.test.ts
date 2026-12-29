@@ -107,7 +107,7 @@ function madeOf(answer: Answer): Agent {
 /** The seal auth gives for `token` at its own Account. */
 async function verified(id: number, token: string): Promise<string> {
   const answer = await send(id, token, "POST", "/verify", {
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     rid: "t",
     meter: null,
   });
@@ -565,7 +565,7 @@ describe("an agent makes an agent", () => {
       expect(
         (
           await send(id, token, "POST", "/verify", {
-            aud: ["auth"],
+            aud: ["repo", "auth"],
             rid: "t",
             meter: null,
           })

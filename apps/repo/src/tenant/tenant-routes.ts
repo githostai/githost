@@ -97,7 +97,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "tenant",
     method: "GET",
     path: "/",
-    accepts: [principal, service(["auth", "repo"], "tenant")],
+    accepts: [principal, service(["repo"], "tenant")],
     subrequests: 1,
     summary:
       "The entity, and an org's base role: null for a person's, and for a principal outside the org.",
@@ -305,12 +305,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/role",
-    accepts: [
-      service(["repo"], "authorize"),
-      // auth's wake check, for an agent: only its own role (reach-ops.ts requireOwnRole), over its
-      // chain and grant, where a teammate writes.
-      service(["auth"], "wake"),
-    ],
+    accepts: [service(["repo"], "authorize")],
     subrequests: 1,
     summary:
       "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's standing and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
