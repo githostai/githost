@@ -414,9 +414,8 @@ session hears whose words its first message is.
 **An agent something stopped, asleep.** When a turn was refused, its Claude Code kept crashing or its disk filled, the
 agent sleeps and keeps its conversation. A start wakes that same session, and it hears the `message` and `goal` the
 start gives. Words alone leave its goal as it was, or leave it with none: only the start form on its page makes them its goal, where it has none. A start that names another model, effort, role,
-repositories, size or place is a 409: stop the session first, then start the agent with the change. There are two
-exceptions. On `no-model`, a start that names a `model` renews it. In a codespace its person stopped, a start that names
-another place moves the agent there. A start that names no place gets the same 409 once a place that rules out the one it's in is chosen for the agent. The rule about places also holds for an agent
+repositories or size restarts it: a new session (`renews`) goes on with the same conversation where it was, and reads all of that again on a new model. If the new one doesn't start, the old one goes back to sleep as it was.
+On `no-model`, the new session begins a new conversation instead. A start that names another place is a 409: stop the session first. In a codespace its person stopped, though, a start that names another place moves the agent there. A start that names no place gets the same 409 once a place that rules out the one it's in is chosen for the agent. All this also holds for an agent
 asleep for want of budget or of a Claude secret, once it has one.
 
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`

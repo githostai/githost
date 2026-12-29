@@ -5,7 +5,7 @@
 // item's caps: the author, MAX_ASSIGNEES assignees, one named account and the mentions one text
 // resolved (MAX_LOOKUP at most). The teams it mentions and the item's earlier commenters have no
 // cap: their first page is told here, and the rest a page a message (notify-actor.ts).
-import { MODS_ID } from "@githost/directory/read";
+import { isAgentId, MODS_ID } from "@githost/directory/read";
 import { REASONS, REASON_NAMES } from "@githost/github-shapes/notifications";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -1115,8 +1115,8 @@ const isClosing = (type: Events.Type): boolean =>
 
 /**
  * Whether `event` is an agent's comment that takes back what it had asked `accountId` there (`asks` false,
- * githost#886), with no other agent's question to them left on it: their Inbox holds the newest alone, so while
- * another waits, theirs stays.
+ * githost#886). A person's Inbox holds what each asked there, so only the one's is over (githost#1162). An agent's holds the
+ * newest alone, so theirs stays there while another agent's question to them is left.
  */
 const tookBack = (
   sql: Repo.Context["sql"],
@@ -1127,7 +1127,8 @@ const tookBack = (
   event.payload.asks === false &&
   event.actor !== null &&
   mentionsOf(event).includes(accountId) &&
-  !IssuesSql.asksStill(sql, number, accountId, event.actor.accountId);
+  (!isAgentId(accountId) ||
+    !IssuesSql.asksStill(sql, number, accountId, event.actor.accountId));
 
 /**
  * Whom a closing pull request's held runs had asked for approval, each with what that takes back: a

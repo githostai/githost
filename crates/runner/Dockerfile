@@ -45,10 +45,22 @@ RUN apt-get update \
       zip unzip xz-utils zstd bzip2 file rsync procps lsb-release tzdata sudo tini \
       docker.io docker-buildx docker-compose-v2 \
  && mkdir -p /data && chmod 0711 /data
+# What else workflows find on GitHub's machines and use without installing it: small packages of the list
+# GitHub installs from (actions/runner-images, images/ubuntu/toolsets/toolset-2404.json), and clients of the
+# databases that services: start. libyaml is what the Rubies that ruby/setup-ruby downloads are linked to.
+# Left out are what each take hundreds of megabytes: Android's SDK, browsers, database servers, other languages.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      acl autoconf automake bc bison brotli cmake dnsutils fakeroot flex gettext-base iproute2 iputils-ping less \
+      libicu-dev libsqlite3-dev libtool libxml2-utils libyaml-dev locales lz4 m4 mysql-client net-tools \
+      netcat-openbsd ninja-build p7zip-full parallel patchelf pigz pipx postgresql-client python-is-python3 rpm \
+      shellcheck sqlite3 sshpass swig time tree xauth
 # Node runs JavaScript actions, and is the job's own until a setup action installs another. 24 is
 # what GitHub's runners run them with.
 COPY --from=node /usr/local/bin/ /usr/local/bin/
 COPY --from=node /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
+# The Node image keeps Yarn outside what's copied above, so its links there lead nowhere.
+RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg && npm install --global --no-audit --no-fund yarn@1.22.22 && npm cache clean --force
 # Docker, above, is for services, container: and Docker actions, and for steps that use it themselves
 # (dockerd.rs starts it when it's first used).
 COPY --from=node-musl /node/ /opt/githost/node-musl/

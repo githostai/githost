@@ -93,7 +93,9 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   it was started on, `null` where nobody chose. Its words then say what the model comes from ([Model and effort](runners.md#model-and-effort)).
   Started again after a stop, a report resumes where it stopped, with its memory, on the runner
   that holds its folder; `agent` shows whether it did, or why it started fresh. `fresh: true`
-  starts it fresh from its record. `size` is how big its container is when it runs in githost's
+  starts it fresh from its record. The other `role`, beside `new`, is the guide it reads: a file under `roles/` in its
+  `program`. Given a permission's name there, such as `write`, where the program has no such file, it starts nothing and
+  says where access goes. `size` is how big its container is when it runs in githost's
   own: `standard-1` (½ vCPU, 4 GiB, 8 GB disk) up to `standard-4` (4 vCPU, 12 GiB, 20 GB). It holds
   from its container's next start on, until a start asks for another. A new agent gets the smallest.
   Ask for more for work like building a large project. Every container has Rust (with the wasm

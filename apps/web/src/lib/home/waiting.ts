@@ -42,6 +42,7 @@ import {
   commitPath,
   issuePath,
   pullPath,
+  plural,
 } from "../format.ts";
 import { gist } from "../feedrows.ts";
 import { visibleTextParts } from "../visible-name.ts";
@@ -55,7 +56,7 @@ import {
   type LedGoal,
   type Pushed,
 } from "./led.ts";
-import type { ReadyLine } from "./ready.ts";
+import type { AlsoAsked, ReadyLine } from "./ready.ts";
 
 /** So many each have a whole row. */
 const WAITING_WHOLE = 6;
@@ -136,6 +137,8 @@ export interface WaitingRow {
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
   readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
+  /** Everybody else who waits for an answer on the same page, in the order the row says them: one answer there is to them all (githost#1162). */
+  readonly together?: readonly AlsoAsked[] | undefined;
   /** What it asks of `on` besides, after its name. */
   readonly then?: string | undefined;
   /** The one review the same agent asks for too, or what it left open with nobody asked: one job, so not a row of its own (githost#1038). */
@@ -691,6 +694,45 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
   };
 }
 
+/**
+ * One row for the questions several people and agents wait on at one page: writing there answers them all, so whoever
+ * does sees them all first (githost#1162). A person's comes first, then the newest.
+ */
+function togetherRow(l: ReadyLine, also: readonly AlsoAsked[]): WaitingRow {
+  const all = [
+    {
+      who: l.who,
+      since: l.since,
+      quote: l.quote,
+      href: l.href,
+      whole: l.whole,
+    },
+    ...also,
+  ].toSorted(
+    (a, b) =>
+      Number(a.who?.includes("/") === true) -
+      Number(b.who?.includes("/") === true),
+  );
+  const [first, ...rest] = all;
+  return {
+    ...readyRow({
+      ...l,
+      whole: undefined,
+      ...first,
+      words: first?.who == null ? "Somebody asked you on" : l.words,
+    }),
+    key: `${l.kind} ${pullOf(l.href)}`,
+    together: rest,
+  };
+}
+
+/** Since when a row has waited, for its place: several questions wait since the oldest. */
+const waitedSince = (r: WaitingRow): number =>
+  Math.min(r.since ?? LAST, ...(r.together ?? []).map((q) => q.since ?? LAST));
+
+/** Of the questions beside a row's first, so many are said; the rest are counted. */
+export const TOGETHER_SHOWN = 1;
+
 /** What ends a sentence whose last words are a title: nothing where the title ends one itself. */
 export const endOf = (title: string): string =>
   /[.!?…]$/.test(title.trimEnd()) ? "" : ".";
@@ -841,7 +883,7 @@ export function briefOf(r: WaitingRow): Brief {
       ? // "Says it's done" alone was nearly reported as done (githost#1130).
         "says it's done, and waits for you to check"
       : r.quote !== null
-        ? `asks: “${askShown(statusWords(r.quote))}”`
+        ? `${r.together === undefined ? "asks" : `and ${plural(r.together.length, "other")} ask`}: “${askShown(statusWords(r.quote))}”`
         : r.stands === "left"
           ? "proposes a change, and asked nobody to look"
           : r.who === null && title === undefined
@@ -887,6 +929,10 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       else if (said === undefined) agents.set(row.key, row);
       continue;
     }
+    if (line.also !== undefined) {
+      things.push(togetherRow(line, line.also));
+      continue;
+    }
     const row = readyRow(line, lookAt(line, from.reader));
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);
@@ -910,9 +956,28 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     agents.set(login, whole.row);
     folded.add(`${login} ${whole.asked.href}`);
   }
-  const apart = things.filter(
-    (t) => !folded.has(`${t.who ?? ""} ${pullOf(t.on?.href ?? "")}`),
-  );
+  const apart = things
+    .filter((t) => !folded.has(`${t.who ?? ""} ${pullOf(t.on?.href ?? "")}`))
+    .map((t) => {
+      if (t.together === undefined) return t;
+      const page = pullOf(t.on?.href ?? t.act?.href ?? "");
+      let startedBy: string | null = null;
+      for (const who of [t.who, ...t.together.map((q) => q.who)]) {
+        const own = who === null ? undefined : agents.get(who);
+        // An agent that waits for that alone needs no row of its own: with more to say, it keeps one.
+        if (
+          own === undefined ||
+          own.closes !== page ||
+          own.others > 0 ||
+          own.also !== undefined ||
+          own.done === true
+        )
+          continue;
+        if (who === t.who) startedBy = own.startedBy;
+        agents.delete(own.key);
+      }
+      return { ...t, startedBy };
+    });
   // Nothing waits on whether a computer is theirs, so whoever asked comes first, one that works on meanwhile too. What
   // nobody knows the age of comes after what has waited longest.
   const place = (r: WaitingRow): number =>
@@ -946,7 +1011,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     }))
     .sort((a, b) =>
       place(a) === place(b)
-        ? (a.since ?? LAST) - (b.since ?? LAST)
+        ? waitedSince(a) - waitedSince(b)
         : place(a) - place(b),
     );
   // One they don't recognize can matter more than any question: it keeps a row, however many ask.

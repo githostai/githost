@@ -456,7 +456,7 @@ impl Runner<'_> {
     pub(super) fn docker_action(
         &mut self,
         uses: &str,
-        dir: &Path,
+        at: &super::actions::Place,
         runs: &DockerRuns,
         entrypoint: Option<String>,
         args: &[String],
@@ -474,7 +474,7 @@ impl Runner<'_> {
                 }
                 i.to_string()
             }
-            None => self.build(uses, dir, &runs.image, deadline)?,
+            None => self.build(uses, at, &runs.image, deadline)?,
         };
         self.reset_files()?;
         let mut env = self.process_env(number, None, env_ctx, own);
@@ -554,16 +554,20 @@ impl Runner<'_> {
     fn build(
         &mut self,
         uses: &str,
-        dir: &Path,
+        at: &super::actions::Place,
         dockerfile: &str,
         deadline: Instant,
     ) -> Result<String, String> {
-        let file = super::actions::inside(dockerfile)
-            .map(|p| dir.join(p))
-            .ok_or_else(|| format!("uses: {uses}: {dockerfile} is outside the action"))?;
+        let file = at.file(dockerfile).ok_or_else(|| {
+            format!("uses: {uses}: {dockerfile} is outside the action's repository")
+        })?;
         // An action in the workspace may have changed since; its layers are kept, so asking again is cheap.
         let tag = format!("githost-action:{}", self.images.len());
-        let context = file.parent().unwrap_or(dir).to_string_lossy().into_owned();
+        let context = file
+            .parent()
+            .unwrap_or(&at.dir)
+            .to_string_lossy()
+            .into_owned();
         self.line(&format!("##[group]Build {uses}"));
         let done = self.docker_shown(
             &[

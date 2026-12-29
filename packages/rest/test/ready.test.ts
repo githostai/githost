@@ -71,6 +71,7 @@ void describe("listReady", () => {
         quote: "@mona went with one",
         html_url: ORIGIN + "/mona/kiosk/pull/4#issuecomment-40",
       },
+      also_asking: [],
       read: true,
       asks: true,
       replied: false,

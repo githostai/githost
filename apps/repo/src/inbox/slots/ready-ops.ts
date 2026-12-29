@@ -9,15 +9,17 @@
 // an older one of the same kind elsewhere. Only what's shown is read whole.
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Ctx from "../inbox-context.ts";
-import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
+import { parseText, subjectOf, wroteAt, wroteOf } from "../inbox-json.ts";
 import { ASK_KIND_NAMES, MAX_ASKED_TEXT } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import { reaches } from "../inbox-scope.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
 import {
+  ANSWER,
   ASK_KINDS,
   BY_ANSWER,
+  alsoAwaited,
   askedBy,
   awaited,
   overForOf,
@@ -60,9 +62,9 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
 }
 
 /**
- * What's written there that @mentions someone, the question the owner hasn't answered first, whatever its author has
- * added since, then newest first: all of it, or only what the owner hasn't read
- * and the question they haven't answered. Words already read stay in the row until its next delivery (slots-ops.ts forgetWords).
+ * What's written there that @mentions someone, the questions the owner hasn't answered first, the newest of them, whatever
+ * its author has added since, before the others, then newest first: all of it, or only what the owner hasn't read
+ * and the questions they haven't answered. Words already read stay in the row until its next delivery (slots-ops.ts forgetWords).
  */
 function mentionsIn(
   row: { readonly seen: string; readonly now: string },
@@ -71,25 +73,27 @@ function mentionsIn(
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
   const question = awaited(now);
+  const others = new Set(alsoAwaited(now).map((q) => q.where));
   return Object.entries(now)
     .flatMap(([key, [value]]) => {
       const w =
         key.startsWith("wrote:") &&
-        (which === "all" || key === question || seen[key]?.[0] !== value)
+        (which === "all" ||
+          key === question ||
+          others.has(key) ||
+          seen[key]?.[0] !== value)
           ? wroteOf(key, value)
           : undefined;
       return w === undefined || w.passages.length === 0
         ? []
-        : [{ ...w, asks: key === question }];
+        : [{ ...w, asks: key === question ? 2 : others.has(key) ? 1 : 0 }];
     })
-    .sort((a, b) =>
-      a.asks === b.asks ? b.at - a.at : Number(b.asks) - Number(a.asks),
-    )
+    .sort((a, b) => (a.asks === b.asks ? b.at - a.at : b.asks - a.asks))
     .map((w, at, all) => ({
       by: w.by,
       passages: w.passages,
       wrote: { what: w.what, id: w.id },
-      // Two agents may each wait on an answer there, and the slot knows one question: each author's first has it whole.
+      // Several may wait on an answer there: each author's first has it whole.
       ...(all.findIndex((o) => o.by === w.by) === at &&
       (w.whole !== undefined || !w.more)
         ? {
@@ -250,6 +254,17 @@ function askShown(
   if (row === undefined || subject === undefined) return undefined;
   const mentions = mentionsIn(row, "unread");
   const held = SlotsSql.heldOf(row.now);
+  const question = awaited(held);
+  // Whoever asked, where somebody waits: their words may be gone while another's are here.
+  const asker =
+    (question === undefined
+      ? undefined
+      : (wroteOf(question, held[question]?.[0] ?? "")?.by ??
+        held[ANSWER]?.[3])) ?? mentions[0]?.by;
+  const others = alsoAwaited(held).map(({ by, at, where }) => {
+    const wrote = wroteAt(where);
+    return { by, at, ...(wrote === undefined ? {} : { wrote }) };
+  });
   return {
     kind: c.kind,
     key: row.key,
@@ -257,12 +272,11 @@ function askShown(
     repo: repoOf(row.repo),
     subject,
     reason: row.reason,
-    by:
-      (c.kind === "mention" ? mentions[0]?.by : undefined) ??
-      askedBy(c.kind, held),
+    by: (c.kind === "mention" ? asker : undefined) ?? askedBy(c.kind, held),
     mentions,
     read: row.read !== 0,
-    asks: awaited(held) !== undefined,
+    asks: question !== undefined,
+    ...(others.length === 0 ? {} : { others }),
     ...(c.kind === "review" && held.review?.[2] === BY_ANSWER
       ? { replied: true as const }
       : {}),

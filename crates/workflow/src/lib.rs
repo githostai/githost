@@ -8,6 +8,7 @@ pub mod expr;
 pub mod filter;
 pub mod hashfiles;
 pub mod matrix;
+pub mod moved;
 pub mod pages;
 pub mod plan;
 pub mod runs_on;
