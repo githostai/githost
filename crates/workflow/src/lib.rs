@@ -149,7 +149,7 @@ pub struct Triggers {
     /// `workflow_call`: the file is a reusable workflow, which another's job calls (`uses:`). It starts nothing itself.
     pub workflow_call: Option<WorkflowCall>,
     /// Events the runner doesn't judge: githost starts the ones for the default branch itself
-    /// (schedule, issues, issue_comment), and the rest (workflow_run, ...) are accepted and start nothing.
+    /// (schedule, issues, issue_comment, workflow_run), and the rest (check_run, ...) are accepted and start nothing.
     pub ignored: Vec<String>,
 }
 
@@ -357,8 +357,8 @@ impl Step {
 pub const RELEASE_TYPES: &[&str] = &["published", "unpublished", "created", "edited", "deleted", "prereleased", "released"];
 
 /// Events GitHub defines besides the ones judged here (push, pull_request, pull_request_target,
-/// merge_group, release and workflow_dispatch), accepted so existing workflows parse. githost starts schedule, issues and
-/// issue_comment itself; the rest never fire.
+/// merge_group, release and workflow_dispatch), accepted so existing workflows parse. githost starts schedule, issues,
+/// issue_comment and workflow_run itself; the rest never fire.
 const GITHUB_EVENTS: &[&str] = &[
     "branch_protection_rule", "check_run", "check_suite", "create", "delete", "deployment", "deployment_status",
     "discussion", "discussion_comment", "fork", "gollum", "image_version", "issue_comment", "issues", "label",

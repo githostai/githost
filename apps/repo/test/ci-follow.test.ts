@@ -5,20 +5,19 @@ import { env } from "cloudflare:workers";
 import { AGENT_IDS } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import { describe, expect, it } from "vitest";
-import workflowRun from "../migrations/ci/0051-workflow-run.sql";
+import starts from "../migrations/ci/0053-workflow-run-starts.sql";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import * as CiDefaultSql from "../src/ci/ci-default-sql.ts";
 import * as CiDispatchOps from "../src/ci/ci-dispatch-ops.ts";
 import * as CiDispatchSql from "../src/ci/ci-dispatch-sql.ts";
-import * as CiFollowOps from "../src/ci/ci-follow-ops.ts";
+import { MAX_DEPTH } from "../src/ci/ci-follow-ops.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiTargetOps from "../src/ci/ci-target-ops.ts";
 import { cutOffAgent } from "../src/repo/can.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
-import * as EventsSql from "../src/events/events-sql.ts";
 import { recorded } from "../src/repo/acting.ts";
 import { actBy } from "./fixtures/acts.ts";
 import {
@@ -57,55 +56,10 @@ const file = (
 const after = (name: string, workflows: readonly string[], over: object = {}) =>
   file(name, { workflow_run: { workflows, types: ["completed"], ...over } });
 
-/** The last event of each world's that `follow` has told of. */
-const told = new WeakMap<World, number>();
-const MOVED = {
-  "runs.requested": "requested",
-  "runs.in_progress": "in_progress",
-  "runs.completed": "completed",
-} as const;
-/**
- * Each run that moved since the last time is said to have, as the release after this one will where it moves. Nothing
- * here does (docs/contributing/ci-runner.md, "A run that another one starts").
- */
-const follow = (w: World) =>
-  withAccess(w, ({ context }) => {
-    for (const e of EventsSql.selectAfter(
-      context.sql,
-      told.get(w) ?? 0,
-      1000,
-    )) {
-      told.set(w, e.seq);
-      if (
-        e.type !== "runs.requested" &&
-        e.type !== "runs.in_progress" &&
-        e.type !== "runs.completed"
-      )
-        continue;
-      const run = CiRunsSql.selectRun(
-        context.sql,
-        w.repoId,
-        Number(e.subject.id),
-      );
-      if (run === undefined) continue;
-      // Run again, it isn't asked for anew, but where it was held until then.
-      if (
-        e.type === "runs.requested" &&
-        run.attempt > 1 &&
-        run.approved === null
-      )
-        continue;
-      CiFollowOps.moved(context, run, MOVED[e.type], e.seq, Date.now());
-    }
-  });
-
 /** All that's queued here, until nothing is: what's read, started, planned and sent. */
 async function settle(w: World): Promise<void> {
   for (let n = 0; n < 50; n++) {
-    // Before and after: a run that's over loses its plan in the step after.
-    await follow(w);
     await drive(w);
-    await follow(w);
     const took = await runInDurableObject(
       w.stub,
       async (instance: RepoDomain) => {
@@ -355,7 +309,7 @@ describe("a workflow that waits for another", () => {
       "Three",
       "Four",
     ]);
-    expect(CiFollowOps.MAX_DEPTH).toBe(3);
+    expect(MAX_DEPTH).toBe(3);
   });
 
   it("starts again when that one is run again and finishes, and not as it's asked for", async () => {
@@ -371,17 +325,47 @@ describe("a workflow that waits for another", () => {
     expect(names).toEqual(["CI", "Deploy", "Deploy", "Early"]);
   });
 
-  it("starts in a repository whose workflows were read before githost knew the event", async () => {
-    const w = await repository([CI, after("Deploy", ["CI"])]);
-    // As it was left before 0051: nothing listens, though the file asks for it.
+  it("says why it waits for nothing, when its file doesn't say for which", async () => {
+    const w = await repository([file("Deploy", { workflow_run: null })]);
+    const run = await runOf(w, "Deploy");
+    expect(run).toMatchObject({
+      event: "workflow_run",
+      conclusion: "failure",
+    });
+    const said = await withAccess(w, ({ context }) =>
+      context.sql
+        .exec<{ message: string }>("SELECT message FROM ci_annotations")
+        .toArray()
+        .map((r) => r.message),
+    );
+    expect(said).toEqual([
+      ".github/workflows/deploy.yml: on.workflow_run: it needs `workflows`, the names of the workflows it runs after. " +
+        "No other workflow's run starts it until this is fixed.",
+    ]);
+  });
+
+  it("starts in a repository whose workflows were read before githost knew the event, and says there what's wrong", async () => {
+    const w = await repository([
+      CI,
+      after("Deploy", ["CI"]),
+      file("Broken", { workflow_run: null }),
+    ]);
+    // As a release that only listened left it: nobody was told of the file that waits for nothing. And as one from
+    // before that left it: nothing listens, though the files ask for it.
     await withAccess(w, ({ context: { sql } }) => {
       sql.exec("DELETE FROM ci_listeners");
-      const update = workflowRun.slice(workflowRun.indexOf("UPDATE"));
-      sql.exec(update);
+      sql.exec(starts);
       expect(CiDefaultSql.unread(sql, "refs/heads/main")?.commit).toBe(A);
     });
+    const told = async () =>
+      (await runs(w)).filter((r) => r.workflowName === "Broken").length;
+    const before = await told();
     await finish(w, "CI");
     expect(await runOf(w, "Deploy")).toMatchObject({ status: "queued" });
+    expect(await told()).toBe(before + 1);
+    // Once: what's read again isn't read a third time.
+    await finish(w, "Deploy");
+    expect(await told()).toBe(before + 1);
   });
 });
 

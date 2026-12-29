@@ -133,10 +133,11 @@ A workflow with `on: workflow_run` runs when another one's run is `requested`, `
 (`ci-follow-ops.ts`). The run that moved queues `ci/trigger`, in the transaction that moved it, only if a workflow of the default
 branch waits for that. From there it goes the way of an issue's event.
 
-**It never gets more than the run that started it.** GitHub gives it the repository's secrets and a token that writes,
+**It has no secrets where the run that started it had none,** and a token that only reads. GitHub gives it the repository's secrets and a token that writes,
 whoever set the first one going. Its own advice is to be careful, and people have lost secrets that way: a stranger's pull request makes
 a file, and the second workflow trusts it. Here the second run is given what the first one had, however many runs on and
-however often it's run again.
+however often it's run again. An environment goes by its own rules: this run is on the default branch, so one limited to `main`
+lets it through whichever branch the first was on, as on GitHub.
 
 - **What it takes is written down as it's started** (`takenFrom`): why the first has no secrets, the cache it writes, when and
   by whom it was set going, whether a schedule began it. It goes on the dispatch, and the next run in the row
@@ -151,9 +152,6 @@ however often it's run again.
 - **An issue's title isn't passed on,** nor anything else a payload has that the first run's own row doesn't.
 - **Another run's artifacts** are the job's to download when its token may read Actions (`requireReadable`), which is what the token
   could fetch through REST anyway.
-
-**Nothing calls `moved` yet.** The release before this one would run such a dispatch as the default branch's own, with every
-secret, so the release that starts these runs has to come after one that knows what they may have.
 
 What was weighed and with whom is on [#414](https://githost.ai/githost/githost/issues/414).
 

@@ -4426,7 +4426,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
     assert.doesNotMatch(idle, /billing#machines/);
-    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
+    assert.match(idle, /check_run<\/code>\./);
     // Somebody who writes here turns CI off, sees who did, and turns it back on; each button says which way.
     const turn = (cookie: string, action: string) =>
       fetch(`${base}/acceptance/atlas/actions?workflow=1`, {
