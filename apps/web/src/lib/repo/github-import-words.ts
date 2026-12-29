@@ -185,30 +185,50 @@ const MISSED: Readonly<
   ],
 };
 
-/** What didn't come, whole things first and what hangs on them after. */
-export const missedWords = (
+/** Whole things first. */
+const MISSED_ORDER = [
+  "pull-requests",
+  "open-pull-requests",
+  "other-commits",
+  "pull-request-comments",
+  "no-issue",
+  "draft-releases",
+  "tags",
+  "release-files",
+  "taken",
+  "unread",
+  "assignees",
+  "reactions",
+] as const;
+
+const wordsOf = (
   missed: GithubImport.View["missed"],
+  kinds: readonly (typeof MISSED_ORDER)[number][],
 ): readonly Missed[] =>
-  (
-    [
-      "pull-requests",
-      "open-pull-requests",
-      "other-commits",
-      "pull-request-comments",
-      "no-issue",
-      "draft-releases",
-      "tags",
-      "release-files",
-      "taken",
-      "unread",
-      "assignees",
-      "reactions",
-    ] as const
-  ).flatMap((kind) => {
+  kinds.flatMap((kind) => {
     const n = missed[kind] ?? 0;
     const [one, many, why] = MISSED[kind];
     return n === 0 ? [] : [{ what: count(n, one, many), why }];
   });
+
+/** What didn't come, whole things first and what hangs on them after. */
+export const missedWords = (
+  missed: GithubImport.View["missed"],
+): readonly Missed[] => wordsOf(missed, MISSED_ORDER);
+
+/** Of what didn't come, what somebody could lose by deleting the project on GitHub. */
+const LEFT_THERE = ["open-pull-requests", "release-files"] as const;
+
+/** missedWords in two: what's left on GitHub to finish or fetch, and the rest. */
+export const missedInTwo = (
+  missed: GithubImport.View["missed"],
+): { readonly there: readonly Missed[]; readonly rest: readonly Missed[] } => ({
+  there: wordsOf(missed, LEFT_THERE),
+  rest: wordsOf(
+    missed,
+    MISSED_ORDER.filter((kind) => !LEFT_THERE.some((k) => k === kind)),
+  ),
+});
 
 /** That something didn't come, in a line, by the most telling of it: undefined where all of it came. */
 export const missingLine = (

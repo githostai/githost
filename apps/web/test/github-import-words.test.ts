@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  missedInTwo,
   missedWords,
   missingLine,
   moreElsewhere,
@@ -26,6 +27,24 @@ void test("lists what didn't come, whole things first", () => {
   assert.deepEqual(
     missedWords({ assignees: 1, "pull-requests": 7 }).map((m) => m.what),
     ["7 pull requests", "1 assignment"],
+  );
+});
+
+void test("sets apart what somebody could lose by deleting the project on GitHub", () => {
+  const { there, rest } = missedInTwo({
+    reactions: 3,
+    "release-files": 42,
+    "open-pull-requests": 31,
+  });
+  assert.deepEqual(
+    [there, rest].map((words) => words.map((m) => m.what)),
+    [
+      [
+        "31 pull requests still open on GitHub",
+        "42 files attached to releases",
+      ],
+      ["3 reactions"],
+    ],
   );
 });
 
