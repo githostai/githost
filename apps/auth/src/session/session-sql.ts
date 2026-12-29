@@ -54,6 +54,7 @@ import activityWaits0001 from "../../migrations/session-activity-waits/0001-wait
 import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import { RUNNER_PREFIX } from "../machine/machine.ts";
 import past0001 from "../../migrations/session-past/0001-past.sql";
 import failedTurn0001 from "../../migrations/session-failed-turn/0001-failed-turn.sql";
 import setup0001 from "../../migrations/session-setup/0001-setup.sql";
@@ -672,7 +673,10 @@ function selectLastEnded(
       readonly id: string;
       readonly endedAt: number;
       readonly stopCause: string | null;
-      /** 1: it went with its codespace before a conversation began in it, so a page says the agent didn't start. */
+      /**
+       * 1: no conversation began in it, and it went with its codespace or was called off, so a page says the agent didn't
+       * start. One in a window on somebody's computer has no id of Claude's to tell by.
+       */
       readonly unbegun: number;
     }
   | undefined {
@@ -683,9 +687,11 @@ function selectLastEnded(
       stopCause: string | null;
       unbegun: number;
     }>(
-      "SELECT id, endedAt, stopCause, deletedWith IS NOT NULL AND nativeId IS NULL AS unbegun FROM Session WHERE accountId = ? AND endedAt IS NOT NULL " +
-        "ORDER BY endedAt DESC LIMIT 1",
+      "SELECT id, endedAt, stopCause, nativeId IS NULL AND (deletedWith IS NOT NULL OR " +
+        "(coalesce(stopCause, '') IN ('stopped', 'called-off') AND substr(runner, 1, length(?2)) <> ?2)) AS unbegun " +
+        "FROM Session WHERE accountId = ?1 AND endedAt IS NOT NULL ORDER BY endedAt DESC LIMIT 1",
       accountId,
+      RUNNER_PREFIX,
     )
     .toArray()[0];
 }

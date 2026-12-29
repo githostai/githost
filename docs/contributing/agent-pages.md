@@ -244,7 +244,7 @@ A new fact about an agent is a row, unless somebody has to act on it.
   waits for your review." Only the goal's own words are underlined in its row; where it stands follows them.
 - **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
   already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
-  line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
+  line under it ("Waiting for you to start laptop: turn it on, then open a terminal there and run githost-runner…", `lib/where.ts`
   heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start its person asked for waits
   however long that takes (the hold's `lasts`, githost/githost#1156), so it says that, with **Call it off** beside it here and
   on Home (`CallItOff.astro`), which ends only a start nothing has taken yet (auth's `DELETE /session?unbegun=1`). Home and Agents say how what they asked

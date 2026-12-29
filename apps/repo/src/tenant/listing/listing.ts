@@ -83,8 +83,8 @@ interface ListingRun {
   /** With no live session (`none`): its newest ended session, the run that ended. Null otherwise. */
   readonly last: string | null;
   /**
-   * That one went with its codespace before a conversation began in it, so the agent didn't start. Absent where one
-   * began, and where its Account hasn't said since it could.
+   * That one went with its codespace before a conversation began in it, or was called off, which `cause` says, so the agent
+   * didn't start. Absent where one began, and where its Account hasn't said since it could.
    */
   readonly unbegun?: true | undefined;
 }

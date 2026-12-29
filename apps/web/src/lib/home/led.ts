@@ -9,6 +9,7 @@ import type { MergeLeft } from "@githost/lib/merge-list";
 import { Listing, Standing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { conditionOf } from "../account/condition.ts";
+import { CAME } from "../came-of.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
   heldAsk,
@@ -192,6 +193,8 @@ export interface NotAtWork {
   readonly forReader: boolean;
   /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
   readonly ended: boolean;
+  /** Its start was called off before it began: there's nothing it said, and nobody left anything undone (githost#1156). */
+  readonly calledOff?: true | undefined;
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
   /** What it wrote to them there, on one line and cut to fit, and when: null where it didn't, or the words aren't here (githost#1129). */
@@ -285,6 +288,18 @@ function notAtWork(
       wrote,
       itsWords: itsWordsOf(a, viewer),
       ...(Standing.restsOnThem(a, now) ? { untilThem: true as const } : {}),
+      word: null,
+    };
+  if (stands.is === "didnt-start" && stands.cause === "called-off")
+    return {
+      words: CAME.calledOff.says,
+      since: stands.since,
+      happened: true,
+      forReader: false,
+      ended: false,
+      calledOff: true,
+      wrote: null,
+      itsWords: null,
       word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";

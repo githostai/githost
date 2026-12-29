@@ -263,6 +263,7 @@ export type {
   MachineChoiceBody as ChoiceBody,
 };
 export {
+  RUNNER_PREFIX,
   MACHINE_ID,
   MAX_MACHINES,
   MAX_USED,

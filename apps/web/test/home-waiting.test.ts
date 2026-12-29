@@ -1108,6 +1108,18 @@ void test("a start that waits for the reader's computer can be called off, and i
   );
   assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
   assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+  // Its own row hears first that it's called off, and the list of what waits for them a moment later: it isn't said to wait.
+  const later = (now: Pick<Led, "ask" | "asksYou">) =>
+    waitingOf(
+      from({
+        led: [led("mara/night-build", now)],
+        needs: needs(
+          asks("mara/night-build", { why: "computer", asked_on: null }),
+        ),
+      }),
+    ).length;
+  assert.equal(later({ ask: null, asksYou: null }), 0);
+  assert.equal(later({ ask: ask(true), asksYou: T0 }), 1);
 });
 
 void test("a title that ends a sentence itself gets no second period (githost#388)", () => {

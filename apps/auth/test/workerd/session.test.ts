@@ -13731,8 +13731,13 @@ describe("the owner's list", () => {
         nativeId: null,
       }),
     );
-    expect(await lastRun()).toMatchObject({ state: "none", last: stopped });
-    expect(await lastRun()).not.toHaveProperty("unbegun");
+    // Somebody called it off: it never began, and its home hears both (githost#1156).
+    expect(await lastRun()).toMatchObject({
+      state: "none",
+      last: stopped,
+      cause: "stopped",
+      unbegun: true,
+    });
     await move(moveOf(stopped, 2, "ended", { ...gone, nativeId: null }));
     expect(await lastRun()).toMatchObject({ last: stopped, unbegun: true });
     const began = await started({ runner: "r1" });
@@ -13741,6 +13746,12 @@ describe("the owner's list", () => {
       moveOf(began, 2, "ended", { ...gone, cause: "codespace-deleted" }),
     );
     expect(await lastRun()).toMatchObject({ state: "none", last: began });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    // One that began and was then ended was no start called off.
+    const ended = await started({ runner: "r1" });
+    await move(moveOf(ended, 1, "running"));
+    await move(moveOf(ended, 2, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await lastRun()).toMatchObject({ state: "none", last: ended });
     expect(await lastRun()).not.toHaveProperty("unbegun");
   });
 

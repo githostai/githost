@@ -30,7 +30,7 @@ const USAGE =
 const USAGE_PAGE =
   /out of Claude usage\. It goes on by itself where it left off, in \d+ hours/i;
 const LAPTOP =
-  /Waiting for you to start mara-laptop: turn it on and run githost-runner there/;
+  /Waiting for you to start mara-laptop: turn it on, then open a terminal there and run githost-runner/;
 
 const REEF = /Waiting for laptop to come back/;
 

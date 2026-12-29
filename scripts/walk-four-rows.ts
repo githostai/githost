@@ -102,7 +102,7 @@ export default async function walk(w: Walk): Promise<void> {
       const whole = await open("harbor-notes", where);
       check(
         `held on her laptop at ${where}`,
-        /^harbor-notes (Waiting for you .*Waiting for you to start laptop: turn it on and run githost-runner there|Waiting .*Waiting for laptop to come back)\./.test(
+        /^harbor-notes (Waiting for you .*Waiting for you to start laptop: turn it on, then open a terminal there and run githost-runner|Waiting .*Waiting for laptop to come back)\./.test(
           whole,
         ) && !/Working/.test(whole.slice(0, 200)),
         whole.slice(0, 400),
