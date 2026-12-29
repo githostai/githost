@@ -21254,6 +21254,12 @@ export function register(on) {
         name: guest.name,
         token: guest.token,
       });
+      // An agent of theirs, given a role on it too.
+      const ferry = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "pl-ferry",
+        ownerToken: guest.token,
+      });
       const plan = await make(organization.id, "Shared plan", "");
       const { organization: held2, user } = await gql<{
         organization: { projectV2: { id: string } };
@@ -21278,7 +21284,24 @@ export function register(on) {
         `what's shared with them: ${shared.status}`,
       );
       inBudget(guestList, shared);
-      v = await audit(guestList, shared.html);
+      expect(
+        !shared.html.includes('name="agents"'),
+        "a box for agents it doesn't name",
+      );
+      const { node_id: ferryId } = await api<{ node_id: string }>(
+        "GET",
+        `/api/v3/users/${encodeURIComponent(ferry.name)}`,
+      );
+      await gql(
+        `mutation{updateProjectV2Collaborators(input:{projectId:${JSON.stringify(held2.projectV2.id)},collaborators:[{userId:${JSON.stringify(ferryId)},role:READER}]}){clientMutationId}}`,
+      );
+      const withAgent = await guestBrowser.get(guestList);
+      expect(
+        shows(withAgent.html, "Take my agent off too: pl-ferry") &&
+          !/name="agents"[^>]*checked/.test(withAgent.html),
+        "no unticked box for their agent",
+      );
+      v = await audit(guestList, withAgent.html);
       expect(v.length === 0, v.join("\n    "));
       // ada may read the Project, and still isn't told whom it's shared with here; nor is anybody signed out.
       for (const [who, as] of [
@@ -21299,6 +21322,9 @@ export function register(on) {
           /name="project" value="(\d+)"/.exec(shared.html)?.[1],
           "the Project Leave names",
         ),
+        owner: "pl-org",
+        number: String(plan),
+        named: "pl-ferry",
       };
       const leaving = await guestBrowser.post(guestList, leave);
       expect(
@@ -21306,12 +21332,36 @@ export function register(on) {
         `Leave: ${leaving.status} ${leaving.location}`,
       );
       inBudget(guestList, leaving);
-      const afterLeaving = await guestBrowser.get(guestList);
+      const afterLeaving = await guestBrowser.get(
+        must(leaving.location ?? undefined, "where Leave went"),
+      );
+      expect(
+        shows(
+          afterLeaving.html,
+          `You left pl-org's project #${plan}. Your agent pl-ferry still has a role there, which pl-org can take away.`,
+        ),
+        "it doesn't say which agent stays",
+      );
       expect(
         !shows(afterLeaving.html, "Shared with you") &&
           (await guestBrowser.get(`/orgs/pl-org/projects/${plan}/views/1`))
             .status === 404,
         "a Project they left still shows to them",
+      );
+      // Pressed again from the page before, now with the box: they've no role to leave, so nothing is taken off.
+      const again = await guestBrowser.post(guestList, {
+        ...leave,
+        agents: "1",
+      });
+      const afterAgain = await guestBrowser.get(
+        must(again.location ?? undefined, "where Leave went again"),
+      );
+      expect(
+        shows(
+          afterAgain.html,
+          `You'd already left pl-org's project #${plan}, so pl-ferry wasn't taken off. pl-org can take away its role.`,
+        ),
+        "it says an agent was taken off that wasn't",
       );
       // Each kind's address for the other goes to its own; no such owner is a 404.
       const asUser = await b.get("/users/pl-org/projects?query=is%3Aclosed");

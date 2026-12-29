@@ -968,12 +968,18 @@ async function updateCollaborators(
   ).json<Projects.FramedCollaborators>();
 }
 
-/** The caller gives up the role a Project gives them by name (DELETE /collaborators/me). */
+/** The caller gives up the role a Project gives them by name, and their agents' with it if they say so (DELETE /collaborators/me). */
 async function leave(
   access: Projects.ProjectAccess,
   projectId: number,
+  withAgents: boolean,
 ): Promise<void> {
-  await callProject(access, projectId, "DELETE", "/collaborators/me");
+  await callProject(
+    access,
+    projectId,
+    "DELETE",
+    "/collaborators/me" + (withAgents ? "?agents=1" : ""),
+  );
 }
 
 /** PUT /collaborators/teams: give the organization's teams a role here, or take it away ("none"). */

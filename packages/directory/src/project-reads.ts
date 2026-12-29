@@ -686,6 +686,8 @@ export interface SharedFrom {
     readonly project: DirectoryProject;
     /** When the role was given: one given before whoever holds it last left counts no more (NamedAt.since). */
     readonly givenAt: number;
+    /** The account's own agents that it names too, by name. */
+    readonly agents: readonly string[];
   }[];
 }
 
@@ -693,7 +695,10 @@ type SharedRow = {
   /** Whose Project it is, whether or not there's one here. */
   readonly from_id: number;
   readonly last_at: number;
-} & ((ProjectRow & { readonly given_at: number }) | { readonly id: null });
+} & (
+  | (ProjectRow & { readonly given_at: number; readonly agents: string })
+  | { readonly id: null }
+);
 
 /**
  * `o` goes from one owner to the next by a seek each, never through an owner's Projects, so nobody makes the page read
@@ -711,6 +716,10 @@ export const SHARED_SQL =
   " ORDER BY last_at DESC, owner_id DESC LIMIT ?)" +
   " SELECT " +
   COLUMNS +
+  // From the Project's own people, who are few, to the agents among them that are this account's: a CROSS JOIN keeps
+  // SQLite to that order, where it would go through all of the account's agents.
+  ", (SELECT json_group_array(name) FROM (SELECT ag.name FROM project_people x CROSS JOIN agents ag ON ag.id = x.account_id" +
+  " WHERE x.project_id = p.id AND ag.owner_id = ? AND ag.retired_at IS NULL ORDER BY ag.name_lc)) AS agents" +
   ", g.given_at, page.last_at, page.owner_id AS from_id FROM page LEFT JOIN accounts a ON a.id = page.owner_id" +
   " LEFT JOIN projects p ON a.id IS NOT NULL AND p.id IN (SELECT project_id FROM project_people" +
   " WHERE account_id = ? AND made = 0 AND owner_id = page.owner_id ORDER BY given_at DESC, project_id DESC LIMIT ?)" +
@@ -743,6 +752,7 @@ export async function sharedProjects(
       after?.ownerId ?? null,
       SHARED_OWNERS + 1,
       accountId,
+      accountId,
       SHARED_EACH,
       accountId,
     ],
@@ -764,6 +774,7 @@ export async function sharedProjects(
           projects: of.map((row) => ({
             project: project(row),
             givenAt: row.given_at,
+            agents: JSON.parse(row.agents) as string[],
           })),
         },
       ];

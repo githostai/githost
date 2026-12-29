@@ -26,7 +26,13 @@ export interface SharedOwner {
   readonly type: DirectoryProject["ownerType"];
   /** All of that owner's Projects the viewer may see. */
   readonly href: string;
-  readonly projects: readonly DirectoryProject[];
+  readonly projects: readonly SharedProject[];
+}
+
+/** One of their Projects, and the viewer's own agents that it gives a role too. */
+export interface SharedProject {
+  readonly project: DirectoryProject;
+  readonly agents: readonly string[];
 }
 
 export interface Shared {
@@ -51,7 +57,7 @@ export function sharedAt(url: URL): SharedCursor | undefined {
 async function counted(
   s: Services,
   owner: SharedFrom,
-): Promise<readonly DirectoryProject[] | typeof LATE> {
+): Promise<readonly SharedProject[] | typeof LATE> {
   const e = await s.env();
   const word = await orLate(
     s.withSeal((on) => {
@@ -68,9 +74,7 @@ async function counted(
   const { named } = word;
   return named === null
     ? []
-    : owner.projects
-        .filter((p) => p.givenAt > named.since)
-        .map((p) => p.project);
+    : owner.projects.filter((p) => p.givenAt > named.since);
 }
 
 /** 1 subrequest, and 1 for each owner on the page: SHARED_OWNERS + 1 at most. */
@@ -117,21 +121,65 @@ export async function readShared(
   };
 }
 
+/** The first agent by name, and how many more, however many there are. */
+export const agentNames = ([first = "", ...rest]: readonly string[]): string =>
+  rest.length === 0
+    ? first
+    : rest.length === 1
+      ? `${first} and ${rest[0] ?? ""}`
+      : `${first} and ${String(rest.length)} more`;
+
+/** What Leave's form says of the row it was pressed in, to be said back: the row goes with the role. */
+export interface Leaving {
+  readonly projectId: number;
+  /** Whose it is, by login, and its number: never its title, which is whatever that owner wrote. */
+  readonly owner: string;
+  readonly number: string;
+  /** The viewer's agents that it names (agentNames), "" for none, and whether there's more than one. */
+  readonly agents: string;
+  readonly several: boolean;
+  /** Take those off too. */
+  readonly withAgents: boolean;
+}
+
+/** What the page says once they've left, with the agents that stay: nothing here shows those again. */
+function leftWords(l: Leaving): string {
+  const left = `You left ${l.owner}'s project #${l.number}`;
+  if (l.agents === "") return `${left}.`;
+  if (l.withAgents) return `${left}, and took ${l.agents} off it.`;
+  return (
+    `${left}. ` +
+    (l.several
+      ? `Your agents ${l.agents} still have a role there`
+      : `Your agent ${l.agents} still has a role there`) +
+    `, which ${l.owner} can take away.`
+  );
+}
+
 /**
- * Leave a Project: the role it gives the viewer by name given up (1). What it says once done: the same where they have
+ * Leave a Project: the role it gives the viewer by name given up, and their agents' with it if they said so (1). What it says once done: the same where they have
  * none any more, which is what they wanted.
  */
 export async function leaveProject(
   s: Services,
-  projectId: number,
+  leaving: Leaving,
 ): Promise<{ readonly done: string } | { readonly failed: string }> {
   try {
     await onProject(s, "project leave", (a) =>
-      ProjectsClient.leave(a, projectId),
+      ProjectsClient.leave(a, leaving.projectId, leaving.withAgents),
     );
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status !== 404) return { failed: e.message };
+    // They have no role any more, which is what they wanted; but only somebody leaving takes their agents off.
+    if (leaving.withAgents && leaving.agents !== "")
+      return {
+        failed:
+          `You'd already left ${leaving.owner}'s project #${leaving.number}, so ${leaving.agents} ` +
+          (leaving.several
+            ? `weren't taken off. ${leaving.owner} can take away their roles.`
+            : `wasn't taken off. ${leaving.owner} can take away its role.`),
+      };
   }
-  return { done: "You left the project." };
+  return { done: leftWords(leaving) };
 }

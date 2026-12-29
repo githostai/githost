@@ -1005,6 +1005,30 @@ void describe("the Projects of others that name somebody (githost#1175)", () => 
     assert.deepEqual((await sharedProjects(r, 8, undefined)).owners, []);
   });
 
+  void it("with the account's own agents that each names too, by name", async () => {
+    const d1 = given([
+      [3, 1, 10],
+      [3, 3, 40],
+    ]);
+    d1.db.exec(
+      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at) VALUES " +
+        "(1073741901, 9, 'Yard-wren', 'yard-wren', NULL), (1073741902, 9, 'dock', 'dock', NULL)," +
+        " (1073741903, 9, 'gone', 'gone', 5), (1073741904, 4, 'bobs', 'bobs', NULL);" +
+        "INSERT INTO project_people (account_id, owner_id, project_id, given_at) VALUES " +
+        "(1073741901, 3, 3, 41), (1073741902, 3, 3, 42), (1073741903, 3, 3, 43), (1073741904, 3, 3, 44), (1073741904, 3, 1, 45);",
+    );
+    const { owners } = await sharedProjects(reads(d1), 9, undefined);
+    assert.deepEqual(
+      owners.map((o) => o.projects.map((p) => [p.project.id, p.agents])),
+      [
+        [
+          [3, ["dock", "Yard-wren"]],
+          [1, []],
+        ],
+      ],
+    );
+  });
+
   void it("a few owners at a time, each once however many it gave, and its newest", async () => {
     const all = Array.from(
       { length: 2 * SHARED_OWNERS + 1 },
@@ -1066,7 +1090,12 @@ void describe("the Projects of others that name somebody (githost#1175)", () => 
     // No Project or account is looked for but by its id.
     for (const d of plan)
       assert.doesNotMatch(d, /^SCAN (p|a|projects|accounts)\b/);
-    const people = plan.filter((d) => d.includes("project_people"));
+    // Whose agents a Project names: by that Project, whose people are few.
+    const ofProject = /project_people_project \(project_id=\?\)/;
+    const people = plan.filter(
+      (d) => d.includes("project_people") && !ofProject.test(d),
+    );
+    assert.equal(plan.filter((d) => ofProject.test(d)).length, 1);
     assert.ok(people.length >= 4, plan.join("\n"));
     for (const d of people) assert.match(d, /^SEARCH .*account_id=\?/);
     assert.equal(
