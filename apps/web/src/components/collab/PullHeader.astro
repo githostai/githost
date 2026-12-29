@@ -87,7 +87,7 @@ const failing = open && !draft && !conflict && checksFailing(pull);
 const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
 // Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself, and on whoever's
 // repository it is: Home tells them it's ready for them to merge (githost#1197).
-const w = waits?.kind === "merger" && canMerge && me !== undefined && (me === pull.user.login || me === repo.split("/")[0]) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
+const w = waits?.kind === "merger" && canMerge && me !== undefined && (me === pull.user.login || me.toLowerCase() === repo.split("/")[0]?.toLowerCase()) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 // Its author can't act (retired, revoked or stopped): what's theirs to do is somebody else's.
