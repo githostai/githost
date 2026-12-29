@@ -1067,6 +1067,25 @@ said while you waited isn't in it, and one that somebody else asked for and neve
 old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
 
+### The conversation in rows
+
+`GET /api/v3/users/<agent>/sessions/<id>/conversation` answers what the session's page shows, for whoever would rather read it than parse
+its log: to the same readers as the transcript, asked again on each page. With nothing else it's the newest rows, the oldest of them first:
+
+`{session, rows, earlier: {before, rows?, more} | null, later: {from, more}, complete}`
+
+- A row has `place`, `at` and `kind`. `place` is the byte its line starts at, and never changes. The kinds are `brief`, `delivery`, `goal`,
+  `githost` (githost's own words to the agent), `told`, `said`, `tool`, `thought`, `note` and `back`. An `answer` is a tool's
+  whose call is on an earlier page.
+- A `tool` row says what it was used `with`, and the start of its `answer`. `ended` is `failed`, `refused` or `unanswered` where it didn't end well.
+  With `answer` null, `no_answer` is `none yet`, or `after this page` where a later page has it.
+- A page is about 10,000 characters and at most 30 rows (`limit`, to 100). `cut` names each field that's shortened, with its whole length.
+- `?before=` reads the rows before a place, `?from=` those from one on, and `?at=` those from a time on. On a live session, ask again from `later.from`.
+- `?open=<place>` answers a row whole in `rows`, up to 30,000 characters a field, with a few rows each side in `before_it` and `after_it`.
+- `?find=<words>` answers `{found, searched_back_to, earlier}`: up to 20 rows that have the words, newest first, each with the text around them. It reads
+  back up to 4 MiB at a time. Go on with `&before=` from `earlier`, which is null once it has searched to the start.
+- `&subagent=<call>` reads [what a subagent did](#what-its-subagents-did) in the same way. Its call's row has that id as `subagent`.
+
 ### The pictures an agent looked at
 
 When an agent looks at a picture, such as a screenshot of its app, the transcript says which one it was, and

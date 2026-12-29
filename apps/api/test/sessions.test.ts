@@ -358,6 +358,35 @@ describe("REST v3 agent sessions", () => {
     expect(bad.status).toBe(422);
   });
 
+  it("answers the conversation in rows, and what a subagent did, on one call to auth", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const at = `${AGENT}/${SESSION}/conversation`;
+    const r = await call(w, "GET", at, { auth });
+    expect([r.status, r.body]).toEqual([
+      200,
+      {
+        session: SESSION,
+        rows: [],
+        earlier: null,
+        later: { from: 16, more: false },
+        complete: false,
+      },
+    ]);
+    expect(toAccount(w).at(-1)).toEqual([
+      "GET",
+      `/transcripts/${SESSION}?latest=1`,
+    ]);
+    const did = await call(w, "GET", at + "?subagent=toolu_1", { auth });
+    expect(did.status).toBe(200);
+    expect(toAccount(w).at(-1)).toEqual([
+      "GET",
+      `/transcripts/${SESSION}/subagents/toolu_1`,
+    ]);
+    for (const q of ["?from=x", "?at=noon", "?before=1&open=2", "?find=a"])
+      expect((await call(w, "GET", at + q, { auth })).status, q).toBe(422);
+  });
+
   it("downloads the whole transcript byte for byte once it's assembled, and says to wait until then (program#390)", async () => {
     const w = world();
     const r = await call(w, "GET", `${AGENT}/${SESSION}/transcript.jsonl`, {

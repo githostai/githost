@@ -5240,6 +5240,13 @@ const CASES: readonly Case[] = [
       ["GET", "/:session_id", "/" + SESSION, undefined, "person"],
       [
         "GET",
+        "/:session_id/conversation",
+        "/" + SESSION + "/conversation?find=tide",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/transcript",
         "/" + SESSION + "/transcript",
         undefined,

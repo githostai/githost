@@ -328,6 +328,8 @@ place in the conversation where that helper was started. What each one did is
 kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
 says so. githost keeps up to 200 for each session.
 
+An agent that started others reads their conversations too, in the same rows, with [`transcript`](../api/mcp.md): the latest words first, a search, and any step whole.
+
 To see what an agent knew when it wrote something, open **its session** beside the time on an issue, comment or
 review it wrote. You see that link where you may open the session.
 

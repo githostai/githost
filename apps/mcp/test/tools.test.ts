@@ -8565,27 +8565,75 @@ describe("the supervisor tools", () => {
     expect(none.repoCalls().filter((c) => c.to === "account")).toEqual([]);
   });
 
-  it("transcript reads the newest session's page from the offset", async () => {
-    const w = fakeWorld({ account: accountAnswer });
-    const r = await callTool(w, w.accounts.person.token, "transcript", {
-      agent: "scout",
-      offset: 0,
+  it("transcript reads the newest session as its page shows it, a call for each page, and what a subagent did", async () => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path.startsWith("/transcripts/") && !s.path.includes("/subagents/")
+          ? {
+              status: 200,
+              body: {
+                from: 0,
+                // As githost stores it: each line at the length it came in.
+                text:
+                  JSON.stringify({
+                    type: "user",
+                    message: { content: "How are the tides?" },
+                  }) +
+                  "      \n          \n" +
+                  JSON.stringify({
+                    type: "assistant",
+                    message: { content: [{ type: "text", text: "High." }] },
+                  }) +
+                  "\n",
+                next: null,
+                before: null,
+                final: false,
+                pluginOld: false,
+              } satisfies Session.TranscriptPage,
+            }
+          : accountAnswer(s),
     });
-    expect(at(r.body, "result", "structuredContent")).toMatchObject({
-      session: SCOUT_SESSION.id,
-      offset: 0,
-      next: null,
-      text: '{"type":"user"}\n\n{"type":"user","message":"a ',
+    const read = async (args: Record<string, unknown>) => {
+      const from = w.repoCalls().length;
+      const r = await callTool(w, w.accounts.person.token, "transcript", {
+        agent: "scout",
+        ...args,
+      });
+      return {
+        out: at(r.body, "result", "structuredContent"),
+        error: at(r.body, "result", "isError"),
+        asked: w
+          .repoCalls()
+          .slice(from)
+          .filter((c) => c.to === "account")
+          .map((c) => c.path),
+      };
+    };
+    const id = SCOUT_SESSION.id;
+    const newest = await read({});
+    expect(newest.out).toMatchObject({
+      session: id,
+      rows: [
+        { place: 0, kind: "told", text: "How are the tides?" },
+        { kind: "said", text: "High." },
+      ],
+      earlier: null,
+      later: { more: false },
     });
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.to === "account")
-        .map((c) => c.path),
-    ).toEqual([
+    expect(newest.asked).toEqual([
       "/session/list?limit=1",
-      "/transcripts/" + SCOUT_SESSION.id + "?from=0&limit=40000",
+      "/transcripts/" + id + "?latest=1",
     ]);
+    const found = await read({ session: id, find: "TIDES" });
+    expect(found.out).toMatchObject({
+      found: [{ place: 0, found: "How are the tides?" }],
+    });
+    expect((await read({ session: id, open: 0 })).asked).toEqual([
+      "/transcripts/" + id + "?from=0",
+      "/transcripts/" + id + "?before=0",
+    ]);
+    for (const wrong of [{ at: "yesterday" }, { before: 1, from: 2 }])
+      expect((await read({ session: id, ...wrong })).error).toBe(true);
   });
 
   it("transcript with save answers the command that downloads it as the caller, never its text or a key (program#390)", async () => {

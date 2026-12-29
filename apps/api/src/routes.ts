@@ -6316,6 +6316,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/conversation",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "?before=|from=|at=|open=|find=[&limit=][&subagent=<call>]: the session's conversation in the rows its page shows, the newest page of it with none of those: the agent (1), auth's GET /transcripts/:session (1; 2 to open a row, at most 4 for a search), or its GET …/subagents/:call (1) for what a subagent did, to whoever may read the transcript.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/sessions/:session_id/transcript",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
