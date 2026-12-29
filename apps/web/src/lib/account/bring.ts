@@ -70,8 +70,8 @@ export async function bring(
     return why;
   }
   // Before anything is made: a copy begun with such a token would stop, and leave a repository with nothing in it.
-  if (look.withheld.length > 0)
-    return { at: "token", why: withheldWords(look.withheld) };
+  const { withheld = [] } = look;
+  if (withheld.length > 0) return { at: "token", why: withheldWords(withheld) };
   if (look.bytes !== undefined && look.bytes > LARGEST_REPOSITORY)
     return {
       at: "project",
