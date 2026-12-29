@@ -138,6 +138,8 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
       return c.verdict === "commented"
         ? "reviewed"
         : c.verdict.replace(/_/g, " ");
+    case "conflict":
+      return "conflicts with " + c.base;
     case "merge_off":
       return c.what === "auto_merge"
         ? "auto-merge turned off"

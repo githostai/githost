@@ -18,7 +18,7 @@ import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import * as KeyPlace from "@githost/lib/key-place";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
@@ -2678,6 +2678,51 @@ describe("sessions", () => {
     });
   });
 
+  it("tells its owner's Account which githost-runner a computer has: the one installed, once each time that changes", async () => {
+    const f = await buildWorld();
+    const report = async (
+      versions: RunnerQueue.Report["versions"],
+    ): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        versions,
+      });
+      await drain();
+    };
+    await report({ running: "0.9.11" });
+    await report({ running: "0.9.11", installed: "0.9.12" });
+    // The running one goes on as the one installed: nothing its owner hadn't heard.
+    await report({ running: "0.9.12", installed: "0.9.12" });
+    expect(f.said.map((s) => s.version)).toEqual(["0.9.11", "0.9.12"]);
+  });
+
+  it("says a version its owner's Account dropped again with the next agent's start", async () => {
+    const f = await buildWorld();
+    await ok(RN1, "POST", "/report", runnerSeal, {
+      sessions: [],
+      folders: [],
+      budgets: true,
+      conditions: [],
+      versions: { running: "0.9.12", installed: "0.9.12" },
+    });
+    await drain();
+    // An Account still on the githost before took this, and kept no version.
+    expect(f.said.at(-1)).toMatchObject({ version: "0.9.12" });
+    const told = f.said.length;
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("t-1", 902, "tess"),
+    );
+    await drain();
+    expect(f.said.slice(told)).toMatchObject([{ version: "0.9.12" }]);
+  });
+
   it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
     const f = await buildWorld();
     const report = async (
@@ -3251,6 +3296,48 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
       runner: { askedAt: null, leftAt: null },
     });
     ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("tells which githost-runner it has to an owner told before versions were said, though its report is the same as ever", async () => {
+    // An object of its own: one with anything still open from another test can't be put out of memory.
+    const f = await fresh("rrn9");
+    await register("rrn9", 4);
+    const queue = env.RunnerQueueDomain.getByName("rrn9");
+    const caller: Caller = { kind: "runner", runner: "rn9", owner: "person" };
+    const res = await call("rrn9", "GET", "/socket", caller, null, {
+      Upgrade: "websocket",
+    });
+    res.webSocket?.accept();
+    const report = async (): Promise<void> => {
+      await ok("rrn9", "POST", "/report", caller, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        versions: { running: "0.9.12", installed: "0.9.12" },
+      });
+      await runInDurableObject(queue, async (instance: RunnerQueueDomain) => {
+        await instance.alarm();
+      });
+    };
+    await report();
+    const told = f.said.length;
+    // As the githost before left it. Its socket is open, so the report after a deploy has nothing to write.
+    await runInDurableObject(queue, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE runner SET said_told = '[null,[],4,null,0]'",
+      );
+    });
+    await evictDurableObject(queue);
+    await runInDurableObject(queue, (instance: RunnerQueueDomain) => {
+      instance.ports = f.ports;
+    });
+    await report();
+    expect(f.said.slice(told)).toMatchObject([{ version: "0.9.12" }]);
+    await report();
+    expect(f.said).toHaveLength(told + 1);
+    res.webSocket?.close(1000, "shutdown");
     await settle();
   });
 

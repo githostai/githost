@@ -17,7 +17,9 @@ one takes seconds, and one with 800 issues and pull requests a few minutes. Numb
 they were, and nobody is notified. The project's description, website and topics come too, where the repository here has
 none.
 
-Push the repository's branches and tags first, and copy before anyone opens an issue, pull request or milestone here.
+Since December 29, githost can [bring the whole project](/changelog#2026-12-29-bring-a-project-from-github), its code too, into a new repository.
+
+Into one you have already, push the branches and tags first, and copy before anyone opens an issue, pull request or milestone here.
 Merged and closed pull requests come without their commits and changed files, so the page links to the diff on GitHub.
 One still open comes if both its branches are here with something to merge. The rest, such as those from forks, are
 listed with links to GitHub. Assignees and reactions don't come, nor which comments on lines were resolved.
