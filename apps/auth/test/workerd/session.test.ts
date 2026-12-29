@@ -11725,6 +11725,62 @@ describe("the wake check", () => {
     expect(last?.body).not.toHaveProperty("settled");
   });
 
+  it("tells of an unheard agent within its rows at the most it reads: a role, an old stop, a line of an earlier mark and work waiting", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await longUp();
+    await wakeCheck({ at: Date.now() + 1 });
+    await lookNow();
+    const spent = await inAccount(AGENT, async (c) => {
+      const at = SessionSql.selectLive(c.sql, AGENT)?.unheardAt ?? 0;
+      SessionSql.upsertGuide(
+        c.sql,
+        { accountId: AGENT, id },
+        {
+          role: "worker",
+          program: "mona/program",
+          commit: "c".repeat(40),
+          files: [],
+          cut: false,
+          text: "",
+          now: 1,
+          by: ACCOUNTS.person,
+        },
+      );
+      // Stopped once and started again: the stop's row stays.
+      acted(c, () =>
+        StopOps.putStop(
+          c,
+          { id: ACCOUNTS.person, login: "mona", rank: "person" },
+          "",
+          1,
+        ),
+      );
+      c.sql.exec("UPDATE StopMark SET lifted = '' WHERE accountId = ?", AGENT);
+      await SessionOps.tellUnheard(c, { session: id, at });
+      const [owed] = Session.owedOf(
+        SessionSql.selectState(c.sql, AGENT)?.owed ?? null,
+      );
+      if (owed === undefined) throw new Error("nobody is owed a line");
+      SessionSql.setOwed(c.sql, AGENT, [{ ...owed, at: at - 1 }]);
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/owed'");
+      c.sql.exec(
+        "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES ('queue/group', '{\"steps\":[]}', 1, 1, 1)",
+      );
+      const counted = await spentBy(c, (inner) =>
+        SessionOps.tellUnheard(inner, { session: id, at }),
+      );
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'queue/group'");
+      // It ran to its end: the line is owed for this mark now.
+      expect(
+        Session.owedOf(SessionSql.selectState(c.sql, AGENT)?.owed ?? null),
+      ).toMatchObject([{ kind: "unheard", at }]);
+      return counted;
+    });
+    expectWithin("session/unheard", spent);
+  });
+
   it("logs whose session went unheard, how long, and what ended it, once each", async () => {
     await world();
     const id = await started();
