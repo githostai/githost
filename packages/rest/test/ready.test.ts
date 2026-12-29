@@ -142,6 +142,7 @@ void describe("listReady", () => {
         quote: "@mona Shall I go on?",
         assigned: false,
         html_url: ORIGIN + "/mona/kiosk/issues/4#issuecomment-40",
+        at: "1970-01-01T00:00:00.001Z",
       },
     ]);
     // A caller who asked for everything is told of each, so there's no count.

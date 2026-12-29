@@ -321,21 +321,34 @@ function messagesOf(parts: string | null): MessageRun[] {
 
 /**
  * The messages of an alarm that made more calls than their type's cost. An alarm runs one at a time, so a call that
- * began while one ran is its own; one that began in the ms it ended is the next one's. The trace may leave out some of
- * an alarm's calls, never add one, so what's found here is real.
+ * began while one ran is its own. Times are whole ms, though, and a queue send can be over within one: a call in the ms
+ * where one message ended and the next began may be either's. It's the earlier one's while that has room, and the next
+ * one's after, so only what neither has room for is over. The trace may leave out some of an alarm's calls, never add
+ * one, so what's found here is real.
  */
 function overCost(alarm: Invocation): Excess[] {
-  return (alarm.messages ?? []).flatMap((m) => {
-    const made = alarm.callsAt.filter(
-      (t) => t >= m.from && (m.to === null || t < m.to),
-    ).length;
+  const messages = (alarm.messages ?? []).toSorted((a, b) => a.from - b.from);
+  let left = alarm.callsAt.map(Math.floor).toSorted((a, b) => a - b);
+  return messages.flatMap((m, i) => {
+    const to = m.to ?? Infinity;
+    const next = messages[i + 1]?.from ?? Infinity;
+    const later: number[] = [];
+    let made = 0;
+    for (const t of left) {
+      if (t > to) later.push(t);
+      else if (t < m.from) continue;
+      else if (made < m.cost) made += 1;
+      else if (t >= next) later.push(t);
+      else if (t < to) made += 1;
+    }
+    left = later;
     return made <= m.cost
       ? []
       : [
           {
             invocation: alarm,
             bound: m.cost,
-            by: `the cost ${m.type}'s policy declares; that message made ${String(made)}`,
+            by: `the cost ${m.type}'s policy declares; that message made ${String(made)}. Calls at ${alarm.callsAt.join(", ")}; ran ${messages.map((o) => `${o.type} ${String(o.from)}-${String(o.to)}`).join(", ")}`,
           },
         ];
   });

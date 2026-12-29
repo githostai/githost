@@ -1,0 +1,101 @@
+# Projects brought from the real GitHub by the form, with a real token (githost/githost#1180): this run's own, which only
+# reads and ends with the run. A githost of our own is served on this machine, and nothing reaches githost.ai. By hand:
+#   gh workflow run bring.yml -R githostai/githost --ref <branch> -f from=owner/name,owner/name -f ends=owner/name
+# `ends` names one more, whose token is ended as its copy goes on. Only public projects: this repository is public, and so
+# are its logs and pictures.
+name: bring from GitHub
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Small public projects to bring, owner/name with commas between.
+        required: true
+        type: string
+      ends:
+        description: One more, whose token ends partway. Empty for none.
+        required: false
+        default: ""
+        type: string
+      ends_at:
+        description: When that token ends, before the code or while the lists are read.
+        required: false
+        default: code
+        type: choice
+        options: [code, lists]
+      limit:
+        description: One more, begun with no token, to meet GitHub's limit of 60 requests an hour. Empty for none.
+        required: false
+        default: ""
+        type: string
+      past_limit:
+        description: Wait out the hour with that one, until its copy goes on by itself and ends.
+        required: false
+        default: false
+        type: boolean
+      see:
+        description: Pages to look at once they're here, such as p-map/pull/48, with commas between.
+        required: false
+        default: ""
+        type: string
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  bring:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.98.1
+      - name: Build
+        run: |
+          pnpm install --frozen-lockfile
+          cargo fetch --locked
+          pnpm build
+      - name: Bring them
+        env:
+          FROM: ${{ inputs.from }}
+          ENDS: ${{ inputs.ends }}
+          ENDS_AT: ${{ inputs.ends_at }}
+          LIMIT: ${{ inputs.limit }}
+          PAST_LIMIT: ${{ inputs.past_limit }}
+          SEE: ${{ inputs.see }}
+          GITHUB_WALK_TOKEN: ${{ github.token }}
+          SEED_TRIALS: "0"
+          SEED_TAIL: "0"
+          SEED_TRANSCRIPT: "20"
+          LOOK_OUT: ${{ runner.temp }}/pictures
+        # What it printed is shown only once the token has been looked for in it, as it is and as git sends it.
+        run: |
+          mkdir -p "$LOOK_OUT"
+          said="$RUNNER_TEMP/said.txt"
+          ok=0
+          node scripts/look.ts --walk scripts/walk-bring-from-github-real.ts > "$said" 2>&1 || ok=$?
+          sent="$(printf 'x-access-token:%s' "$GITHUB_WALK_TOKEN" | base64 -w0)"
+          if grep -qF -e "$GITHUB_WALK_TOKEN" -e "$sent" "$said"; then
+            echo "The token is in what the walk printed, so none of it is shown."
+            exit 1
+          fi
+          cat "$said"
+          exit "$ok"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7

@@ -2579,14 +2579,14 @@ describe("the record of who changed whether a repository can be reached", () => 
               "INSERT INTO ci_environment_secrets (environment_id, environment, name, value, created_at, updated_at) " +
                 "VALUES (1, 'production', 'DEPLOY', 'sealed', 1, 1)",
             );
+            q.exec(
+              "INSERT INTO ci_environment_variables (environment_id, environment, name, value, created_at, updated_at) " +
+                "VALUES (1, 'production', 'REGION', 'us', 1, 1)",
+            );
           },
         );
         q.exec(
           "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
-        );
-        q.exec(
-          "INSERT INTO ci_environment_variables (environment_id, environment, name, value, created_at, updated_at) " +
-            "VALUES (1, 'production', 'REGION', 'us', 1, 1)",
         );
         q.exec("INSERT INTO ci_lends (id, allowed) VALUES (1, 1)");
         q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");

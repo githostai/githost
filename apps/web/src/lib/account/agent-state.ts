@@ -100,6 +100,8 @@ export interface AgentState {
    * and a message from someone who may start it does that (githost#813).
    */
   readonly unbegun?: true;
+  /** Its last start was called off before it began, so nothing sent before that is on its way to it (githost#1156). */
+  readonly calledOff?: true;
   /** With `unbegun`: it has nothing to run on yet, so nothing sent to it can start it (githost#870). */
   readonly noWay?: true;
   /**
@@ -356,6 +358,8 @@ export const UNHEARD = "Not getting messages";
 export const NOT_STARTED = "Not started";
 /** Its last start ended with its codespace, before it began there (githost#983). */
 const DIDNT_START = "Didn't start";
+/** Somebody ended its start, or what it was asked for was over, before it began (githost#1156). */
+const CALLED_OFF = "Called off";
 /** Stopped, to whoever isn't told by whom or why. */
 export const UNAVAILABLE = "Not available";
 
@@ -449,6 +453,8 @@ export function notHeard(
     return "Not read. It's revoked, so it reads this only if it's restored and started.";
   if (st.noWay === true)
     return "Not read yet. It starts by itself, and reads this, once it has a way to use Claude.";
+  if (st.calledOff === true)
+    return "Not read, and it won't be unless you start it or write to it.";
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
   if (st.went !== undefined)
@@ -870,10 +876,12 @@ export function agentState(f: AgentStateFacts): AgentState {
     // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
     return {
       state: "none",
-      label:
-        didntStart(newest) || e?.cause === "called-off"
+      label: calledOff(newest)
+        ? CALLED_OFF
+        : didntStart(newest)
           ? DIDNT_START
           : "Session ended",
+      ...(calledOff(newest) ? { calledOff: true as const } : {}),
       at: newest.endedAt,
       live: false,
       by: e?.cause === "stopped" ? newest.endedBy : null,
@@ -917,6 +925,15 @@ export function agentState(f: AgentStateFacts): AgentState {
 /** Whether a session went with its codespace before a conversation began in it (githost#983). */
 export const didntStart = (s: AgentSession): boolean =>
   s.deletedWith !== null && neverBeganOf(s) !== undefined;
+
+/** Its last session is over and nothing else holds it, so the page says how it starts again: one that ran, or a start called off before it began. */
+export const sessionOver = (st: AgentState): boolean =>
+  st.label === "Session ended" || st.calledOff === true;
+
+/** Whether a start was called off before it began: somebody ended it, or what it was asked for was over by then (githost#1156). */
+export const calledOff = (s: AgentSession): boolean =>
+  neverBeganOf(s) !== undefined &&
+  (s.stopCause === "stopped" || s.stopCause === "called-off");
 
 /**
  * What an ended session was asked, where no conversation ever began in it: as auth's everBegan tells one that ran, by

@@ -234,6 +234,8 @@ async function door(
   context: Repo.Context,
   jobId: string,
   opens: {
+    /** Whether `row` still wants what a fetch brings: its code, or closed pull requests' commits. */
+    readonly wants: (row: GithubImportSql.Row) => boolean;
     readonly mayGoOn: (row: GithubImportSql.Row) => Promise<boolean>;
     readonly tokenOf: (row: GithubImportSql.Row) => Promise<string | null>;
   },
@@ -243,7 +245,7 @@ async function door(
     const row = GithubImportSql.select(sql);
     return row !== undefined &&
       row.state === "running" &&
-      isComing(row) &&
+      opens.wants(row) &&
       GithubCode.fetchOf(row)?.jobId === jobId &&
       PacksSql.selectJob(sql, jobId)?.state === "running"
       ? row
@@ -500,6 +502,9 @@ function failed(
   switch (why) {
     case "not-found":
       return { why: "not-found", code: how };
+    case "unauthorized":
+      // Asked without a token, GitHub says this of a project that's private or isn't there.
+      return { why: row.token === null ? "not-found" : "token", code: how };
     case "moved":
       return { why: "unreadable", code: how };
     case "too-large":
@@ -775,4 +780,15 @@ function land(
 }
 
 export type { GithubCodeStop as Stop };
-export { begin, brings, door, drop, isComing, live, step, tellEngine };
+export {
+  begin,
+  brings,
+  door,
+  drop,
+  isComing,
+  letGo,
+  live,
+  resultOf,
+  step,
+  tellEngine,
+};

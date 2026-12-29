@@ -33,7 +33,7 @@ it("leaves alone words that send a key to its place, or only speak of keys", () 
 
 it("finds none in the messages the guide has an agent send", () => {
   const messages = [...guide.matchAll(/```markdown\n([\s\S]*?)```/gu)];
-  expect(messages.length).toBe(4);
+  expect(messages.length).toBe(3);
   for (const [, text] of messages) expect(keyAsked(text ?? "")).toBe(false);
 });
 

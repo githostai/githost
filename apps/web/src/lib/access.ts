@@ -86,19 +86,6 @@ export function refLimitWords(p: string): string {
   return `the ${rest} ${kind}`;
 }
 
-/**
- * What else lets someone write here, beside being added directly: a team, or the organization's base permission.
- * Roles add up, so their direct grant's limits do nothing while one does (the Tenant's `narrowing`).
- */
-export const liftedBy = (
-  sources: readonly PersonSource[],
-): PersonSource | undefined =>
-  sources.find(
-    (s) =>
-      s.kind !== "direct" &&
-      (s.role === "write" || s.role === "maintain" || s.role === "admin"),
-  );
-
 /** The teams a person's row names beside its first: past this many, the rest are counted. */
 const ALSO_NAMED = 3;
 

@@ -1,7 +1,12 @@
 // What the form for bringing a project from GitHub (/new/import) says where GitHub shows nothing (githost#1180).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lookRefused, typedIn } from "../src/lib/account/bring-words.ts";
+import {
+  lookRefused,
+  typedIn,
+  withheldWords,
+} from "../src/lib/account/bring-words.ts";
+import { whyStopped } from "../src/lib/repo/github-import-words.ts";
 
 const refused = (type: string, hasToken = false, message = "") =>
   lookRefused({ type, message, retryAfter: 540 }, hasToken);
@@ -43,4 +48,43 @@ void test("a project is private unless Public was chosen", () => {
   });
   form.set("visibility", "public");
   assert.equal(typedIn(form).visibility, "public");
+});
+
+void test("a token that may not read part of a private project is told which, and the one way on", () => {
+  assert.match(
+    withheldWords(["issues", "pulls"]),
+    /^This token can read the code, but not the issues or pull requests\. Make another with the link above/,
+  );
+  assert.match(
+    withheldWords(["issues"]),
+    /can read the code and pull requests, but not the issues\./,
+  );
+  assert.match(
+    withheldWords(["contents", "issues", "pulls"]),
+    /^This token can't read the project's code, issues, or pull requests\./,
+  );
+});
+
+void test("a copy that stopped at one list names it, and one with no code yet says what it said", () => {
+  const code = {
+    state: "here",
+    step: "checking",
+    bytes: 1,
+    heardAt: 1,
+  } as const;
+  assert.match(
+    whyStopped({ list: "pulls", code }, "forbidden"),
+    /doesn't show githost the pull requests/,
+  );
+  assert.match(
+    whyStopped(
+      { list: "issues", code: { ...code, state: "missing" } },
+      "forbidden",
+    ),
+    /refused to show githost this repository/,
+  );
+  assert.match(
+    whyStopped({ list: "pulls", code }, "token"),
+    /stopped accepting/,
+  );
 });

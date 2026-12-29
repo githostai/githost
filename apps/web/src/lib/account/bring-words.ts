@@ -1,5 +1,6 @@
 // What the form for bringing a project from GitHub (/new/import, githost#1180) was sent, and why GitHub showed nothing.
 import type { HttpError } from "@githost/lib/http-error";
+import type * as GithubLook from "@githost/repo/github-look";
 import { formText } from "../form.ts";
 
 /** The form as it was sent. The token is never written back to a page. */
@@ -28,6 +29,32 @@ export const typedIn = (form: FormData): Typed => ({
   visibility: formText(form, "visibility") === "public" ? "public" : "private",
 });
 
+const PARTS: Readonly<Record<GithubLook.Part, string>> = {
+  contents: "code",
+  issues: "issues",
+  pulls: "pull requests",
+};
+
+/**
+ * What a token can't read of a project that GitHub does show it. One way on, since the link above the field makes a
+ * token that can read all of it.
+ */
+export function withheldWords(withheld: readonly GithubLook.Part[]): string {
+  const any = (parts: readonly GithubLook.Part[]): string =>
+    new Intl.ListFormat("en-US", { type: "disjunction" }).format(
+      parts.map((part) => PARTS[part]),
+    );
+  const reads = (["contents", "issues", "pulls"] as const).filter(
+    (part) => !withheld.includes(part),
+  );
+  const can = new Intl.ListFormat("en-US").format(reads.map((p) => PARTS[p]));
+  const said =
+    reads.length === 0
+      ? `This token can't read the project's ${any(withheld)}.`
+      : `This token can read the ${can}, but not the ${any(withheld)}.`;
+  return `${said} Make another with the link above, which can read them all, and paste it here. Nothing has been copied yet.`;
+}
+
 /** Why GitHub showed nothing, for whoever is at the form. */
 export function lookRefused(
   e: Pick<HttpError, "type" | "message" | "retryAfter">,
@@ -55,7 +82,7 @@ export function lookRefused(
       return {
         at: "token",
         why: hasToken
-          ? "That token may not read this project. Make one that can, with the link below."
+          ? "That token may not read this project. Make one that can, with the link above."
           : "GitHub won't show this project to githost by itself. It takes a token of yours.",
       };
     case "github-unreadable":

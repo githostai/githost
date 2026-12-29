@@ -2811,7 +2811,7 @@ describe("pulls: threads and merging", () => {
     expect(out.timeline).toBe(1);
     expect(out.refused).toBe(403);
     expect(out.thread?.comments.length).toBe(2);
-    expect(out.thread?.resolved?.by.accountId).toBe(AGENT);
+    expect(out.thread?.resolved?.by).toMatchObject({ accountId: AGENT });
     expect(out.thread?.comments.map((c) => c.originalLine)).toEqual([1, 1]);
     expect(out.merged?.merged?.method).toBe("squash");
     expect(out.merged?.issue.state).toBe("closed");

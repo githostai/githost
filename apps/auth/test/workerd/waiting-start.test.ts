@@ -262,6 +262,22 @@ async function issueStands(stands: boolean): Promise<void> {
 
 const NONE = { total: 0, starts: [] };
 
+/** What the agent's home is told it waits for: `trying` of its last run told, or to be, once its queue has said it. */
+async function homeHears(of: "trying" | "goal" = "trying"): Promise<unknown> {
+  return await Money.inAccount(AGENT, (context) => {
+    const due = context.sql
+      .exec("DELETE FROM actor_queue WHERE type = 'session/told' RETURNING 1")
+      .toArray();
+    if (due.length > 0) SessionOps.tellMoved(context, Date.now());
+    const runs = context.sql
+      .exec<{ event: string }>("SELECT event FROM StreamEvent ORDER BY seq")
+      .toArray()
+      .map((r) => JSON.parse(r.event) as Record<string, unknown>)
+      .filter((e) => e["type"] === "account/run");
+    return runs.at(-1)?.[of] ?? null;
+  });
+}
+
 describe("a start with nowhere to run", () => {
   it("waits, says so, and starts by itself once a key is saved", async () => {
     await start(wrote());
@@ -769,6 +785,30 @@ describe("a start by hand with nowhere to run", () => {
     expect(await waiting()).toEqual(NONE);
   });
 
+  it("tells the agent's home that it waits and why, and nothing of what it was asked, until it starts or is stopped (githost#1194)", async () => {
+    const mona = await principalSeal("person", "session");
+    await pressed();
+    const since = (await sessions()).waitsToStart;
+    // Named whole: neither the goal nor the message goes with it.
+    expect(await homeHears()).toEqual({
+      cause: "no-way-to-run",
+      since,
+      until: null,
+    });
+    // Stopped, it waits for nothing, and lifting that brings nothing back.
+    await call(AGENT, mona, "PUT", "/stop");
+    expect(await homeHears()).toBeNull();
+    await call(AGENT, mona, "DELETE", "/stop");
+    expect(await homeHears()).toBeNull();
+
+    await pressed();
+    expect(await homeHears()).toMatchObject({ cause: "no-way-to-run" });
+    await savesKey();
+    expect(await triedAgain()).toBe(1);
+    expect((await sessions()).sessions).toHaveLength(1);
+    expect(await homeHears()).toBeNull();
+  });
+
   it("is what starts the agent, whatever was written before it or since", async () => {
     await start(wrote());
     await pressed();
@@ -794,6 +834,11 @@ describe("a start by hand with nowhere to run", () => {
     expect((await waiting()).starts).toMatchObject([
       { on: { repo: "mona/site", number: 7, pull: false } },
     ]);
+    // Its home too, so that issue's page says who was started on it (githost#1194). Not what it's asked in words.
+    expect(await homeHears("goal")).toBe("mona/site#7");
+    await pressed({ goal: { text: "Keep the tide tables right" } });
+    expect(await homeHears()).toMatchObject({ cause: "no-way-to-run" });
+    expect(await homeHears("goal")).toBeNull();
   });
 
   it("goes by what was pressed last", async () => {

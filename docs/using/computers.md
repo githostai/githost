@@ -212,6 +212,9 @@ Once the page adds the computer, `join` goes straight on running. After that, ru
 agents to work on the computer, however you like to run it: in a terminal, in tmux, or under a service of your own.
 While it isn't running, githost can't start or wake anything there.
 
+**It doesn't start by itself when you turn the computer on,** unless you've set up a service that does that. So after a
+restart, open a terminal there and run `githost-runner` again. What you asked for meanwhile begins then.
+
 **What it says.** Once githost has heard from it, it says "Standing by for your agents", with the account they come from
 and what this computer is called there. Until then it says it's still connecting. Without a Claude Code that agents can
 use there, it says that instead, and stands by once there is one. It says so too if Claude Code goes away while it runs,

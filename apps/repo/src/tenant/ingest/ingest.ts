@@ -184,7 +184,7 @@ interface AccountRunEvent extends StreamEventBase {
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
   readonly last: string | null;
-  /** The one that ended went with its codespace before a conversation began in it; absent where one did, or not told. */
+  /** The one that ended went with its codespace, or was called off, before a conversation began in it; absent where one did, or not told. */
   readonly unbegun?: true | undefined;
   /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
   readonly asks: number | null;
@@ -212,7 +212,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly answeredAt: number | null;
   /** Whether its last turn's end said it waits on something, or whether that isn't known. */
   readonly waits: boolean;
-  /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
+  /**
+   * What its live session is on (`owner/name#12`, or its words in quotes), or null. With none, and a start that waits for a
+   * way to run: the issue it was started on, and never what it was asked in words (githost#1194).
+   */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;

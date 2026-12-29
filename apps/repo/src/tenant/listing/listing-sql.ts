@@ -46,6 +46,7 @@ import listingLasts0001 from "../../../migrations/listing-lasts/0001-lasts.sql";
 import listingLasts0002 from "../../../migrations/listing-lasts/0002-asker.sql";
 import listingWords0001 from "../../../migrations/listing-words/0001-words.sql";
 import listingWindow0001 from "../../../migrations/listing-window/0001-window.sql";
+import listingGiven0001 from "../../../migrations/listing-given/0001-index.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -390,6 +391,13 @@ const listingMigrations: readonly Migration[] = [
     name: "index",
     sql: listingOnIssue0001,
   },
+  // All whose session or waiting start is on an issue, by its name: an index of agent_listing.
+  {
+    aspect: "listing-given",
+    version: 1,
+    name: "index",
+    sql: listingGiven0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -454,6 +462,28 @@ const selectOnIssue = (
       look,
     )
     .toArray();
+
+/**
+ * The agents given `issue` (`owner/name#12`), the oldest agent first, at most `limit`: those whose session is on
+ * it, however they stand, and those started on it that wait for a way to run. One whose goal is done isn't: it was, and
+ * something new it's started on waits with the old goal still beside it. The condition is the index's own
+ * (migrations/listing-given).
+ */
+const selectGiven = (
+  sql: SqlStorage,
+  issue: string,
+  limit: number,
+): readonly number[] =>
+  sql
+    .exec<{ id: number }>(
+      "SELECT account_id AS id FROM agent_listing INDEXED BY agent_listing_given WHERE goal = ? COLLATE NOCASE " +
+        "AND goal IS NOT NULL AND revoked_at IS NULL AND (run_state = 'none' OR goal_state IS NOT 'done') " +
+        "ORDER BY account_id LIMIT ?",
+      issue,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
 
 /** The agents asleep on a Claude limit: agent_listing_limit_waits' condition (migrations/listing-limit-waits), as it's written there. */
 const LIMIT_WAITS =
@@ -1155,7 +1185,8 @@ function fromRow(r: Row): Listing.Row {
             computer: r.runOffline,
             since: r.runOfflineSince,
           },
-    ...(state !== "asleep" || r.runTrying === null
+    // Or while it has no session: a start of its waits for something to run on (githost#1194).
+    ...((state !== "asleep" && state !== "none") || r.runTrying === null
       ? {}
       : { trying: Listing.tryingOf(JSON.parse(r.runTrying)) }),
     ...(state !== "asleep" || r.runWindow === null
@@ -1983,7 +2014,10 @@ function setSpend(
   return row.grew > 0 ? "grew" : "same";
 }
 
-/** Those of `ids` that `leaderId`, an agent, leads: it made them, or set the goal they last had. A row each. */
+/**
+ * Those of `ids` that `leaderId`, an agent, leads by a goal: it made them or set the goal they last had, and they've had
+ * one, so githost follows their work by it. A row each.
+ */
 const selectLed = (
   sql: SqlStorage,
   leaderId: number,
@@ -1995,7 +2029,7 @@ const selectLed = (
       : sql
           .exec<{ accountId: number }>(
             "SELECT account_id AS accountId FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?)) " +
-              "AND (creator_id = ? OR goal_set_by = ?)",
+              "AND goal_state IS NOT NULL AND (creator_id = ? OR goal_set_by = ?)",
             JSON.stringify(ids),
             leaderId,
             leaderId,
@@ -2540,9 +2574,12 @@ function teamOf(
     .exec<{ up: number; working: number | null }>(
       "SELECT COUNT(*) AS up, MAX(CASE run_state " +
         "WHEN 'starting' THEN run_asks_on IS NOT 'codespace' AND run_asks_on IS NOT 'computer' AND machine_state IS NOT 'Queued' " +
-        "ELSE run_resting IS NULL AND run_asks_on IS NOT 'session' END) AS working " +
-        "FROM (SELECT run_state, run_resting, run_asks_on, machine_state FROM agent_listing INDEXED BY agent_listing_team_live " +
+        "ELSE run_asks_on IS NOT 'session' AND (run_resting IS NULL OR " +
+        // Between turns, what it started still works for it for a while, as its own page says: a watch only waits (githost#1130).
+        "(run_resting > ? AND run_rests ->> '$.started.count' > 0 AND run_rests ->> '$.started.kind' IS NOT 'watch') IS TRUE) END) AS working " +
+        "FROM (SELECT run_state, run_resting, run_rests, run_asks_on, machine_state FROM agent_listing INDEXED BY agent_listing_team_live " +
         "WHERE path > ? AND path < ? AND run_state IN ('starting', 'running') LIMIT ?)",
+      Date.now() - Listing.LEFT_RUNNING_MS,
       from,
       to,
       Listing.TEAM_LOOK + 1,
@@ -2627,6 +2664,7 @@ export {
   asksMoved,
   selectLed,
   selectClaudeWaits,
+  selectGiven,
   selectOnIssue,
   selectLimitResets,
   selectLimitTrier,

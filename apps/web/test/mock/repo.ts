@@ -3,13 +3,14 @@
 // repository's view (GET /) and its refs (GET /refs); RepoService answers the code reads
 // (POST /code/:action) in the engine's shapes. A caller with no seal is refused the view as repo
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
-// imports nothing but the runtime and types.
+// imports nothing but the runtime, types and the page beside it (repo-worker.ts).
 import type * as Audit from "@githost/lib/audit";
+import { breakoutPage } from "./breakout-page.ts";
 import type * as Inbox from "@githost/repo/inbox";
 import type { Listing, Usage } from "@githost/repo/tenant";
 
 const H = 3600_000;
-/** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
+/** An agent's id, as the directory tells one (its isAgentId): nothing of githost's can be imported here but types. */
 const isAgentId = (id: number): boolean => id >= 2 ** 30;
 const NO_REACTIONS = {
   "+1": 0,
@@ -970,7 +971,14 @@ const LFS_REMOVED = "0badf11e".repeat(8);
 const LFS_HERE = "5e0c91b3".repeat(8);
 
 function blob(p: Record<string, unknown>): Response {
-  const site = SITE_FILES[typeof p.path === "string" ? p.path : ""];
+  const path = typeof p.path === "string" ? p.path : "";
+  // A page that tries to break out, by the port it calls and the tries it leaves out (page-wall.ts).
+  const [, calls, without = ""] =
+    /^breakout-(\d+)((?:-[a-z]+)*)\.html$/.exec(path) ?? [];
+  const site =
+    calls === undefined
+      ? SITE_FILES[path]
+      : breakoutPage(Number(calls), without.split("-").slice(1));
   if (site !== undefined)
     return new Response(site, {
       headers: {
@@ -6480,6 +6488,8 @@ const TENANTS: Record<
     // The agents with a session in her codespace, by id (/codespaces/<name>), and a program's lead: builder-1, at work, which says its goal is met.
     if (method === "GET" && url.pathname === "/agents/asked-for")
       return Response.json({ agents: [], more: false, whole: {} });
+    if (method === "GET" && url.pathname === "/agents/listing/given")
+      return json({ agents: [] } satisfies Listing.Rows);
     if (method === "GET" && url.pathname === "/agents/listing/rows") {
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
       return json({

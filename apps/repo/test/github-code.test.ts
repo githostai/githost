@@ -282,7 +282,9 @@ const refusedWith = (
     | "too-long"
     | "host"
     | "refused"
-    | "moved",
+    | "moved"
+    | "not-found"
+    | "unauthorized",
   over: object = {},
 ): FetchResult => ({
   why,
@@ -477,6 +479,26 @@ describe("a project's code from GitHub", () => {
         expect(PacksSql.select(context.sql).map((p) => p.key)).toEqual([
           jobOf(world).job.key,
         ]);
+      });
+  });
+
+  it("says that the token ended, and not that the project is gone, where git is refused one", async () => {
+    for (const [token, why, stopped] of [
+      [TOKEN, "unauthorized", "token"],
+      [TOKEN, "not-found", "not-found"],
+      [undefined, "unauthorized", "not-found"],
+    ] as const)
+      await inNew(async (context, world) => {
+        await start(context, world, token);
+        await step(context, world);
+        await report(context, world, refusedWith(why));
+        await step(context, world);
+        expect(viewOf(context)).toMatchObject({
+          state: "stopped",
+          stopped,
+          code: { state: "missing" },
+        });
+        expectNothingLeft(context, world);
       });
   });
 

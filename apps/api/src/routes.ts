@@ -2793,7 +2793,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} as gh secret set --env sends it (secrets:write). 201 new, 204 replaced; 404 for no such environment: the repository (1), the Repo (1).",
+      "{encrypted_value, key_id} as gh secret set --env sends it (secrets:write). 201 new, 204 replaced; 404 for no such environment, 403 for one with rules unless an administrator asks: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -2802,7 +2802,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete an environment's secret (secrets:write). 204: the repository (1), the Repo (1).",
+      "Delete an environment's secret (secrets:write). 204; 403 where it has rules, unless an administrator asks: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -2820,7 +2820,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name, value}: create one, as gh variable set --env does (variables:write). 201; 409 when it exists; 404 for no such environment; 422 past 48 KB, 100 variables or 256 KB in all: the repository (1), the Repo (1).",
+      "{name, value}: create one, as gh variable set --env does (variables:write). 201; 409 when it exists; 404 for no such environment, 403 for one with rules unless an administrator asks; 422 past 48 KB, 100 variables or 256 KB in all: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -2838,7 +2838,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name?, value?}: update or rename an environment's variable (variables:write). 204; 404, 409 onto another, 422 as a create's: the repository (1), the Repo (1).",
+      "{name?, value?}: update or rename an environment's variable (variables:write). 204; 403 where it has rules, unless an administrator asks; 404, 409 onto another, 422 as a create's: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -2847,7 +2847,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete an environment's variable (variables:write). 204: the repository (1), the Repo (1).",
+      "Delete an environment's variable (variables:write). 204; 403 where it has rules, unless an administrator asks: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",

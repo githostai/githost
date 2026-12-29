@@ -65,6 +65,8 @@ const past = moreFolders(r.looked?.more ?? 0);
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
 const affected = onIt(live.length, working);
 const one = live.length === 1;
+/** Starts that wait for it to come back. */
+const wait = on ? 0 : live.filter((s) => s.state === "starting").length;
 /** A session has ended whose folder githost-runner hasn't reported on since: that comes seconds later. */
 const reporting = looked.some((f) => f.session && !f.retired && !live.some((s) => s.agent === f.agent));
 /** What "Stop … first" would stop: those not stopping already (githost#245). Only while it's online. */
@@ -108,6 +110,12 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
       <p><strong>The key for {inWords(r)} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
       <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It first saves what your agents hadn't pushed from their repositories. Files they left anywhere else in their folders aren't saved, so look there before you delete them. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
+    </div>
+  )}
+  {/* Home and an agent that waits for it lead here: a new reader found nothing on this page that says how to start it (githost/githost#1156). */}
+  {!on && r.kind === "local" && (
+    <div class="flash small">
+      <p><strong>To bring it back online,</strong> wake it or turn it on. If it still shows as offline after a minute, open a terminal there and run <code>githost-runner</code>, in the project's folder if it's for one project.{wait === 1 ? " The agent that waits for it starts by itself then." : wait > 1 && ` The ${String(wait)} agents that wait for it start by themselves then.`}</p>
     </div>
   )}
   {/* Not certain, as stops is: Claude may be signed in some way githost-runner can't see. */}
@@ -302,13 +310,13 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   <Follow on={on && (reporting || live.some((s) => s.state === "stopping"))} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
   {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
-    <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
+    <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{[live.length > wait && `${String(live.length - wait)} live`, wait > 0 && `${String(wait)} waiting`].filter((x) => x !== false).join(", ")}</p></div>
     <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="rv-sess-h">
           {live.map((s) => (
             <li data-live-key={s.id} data-standing={s.state}><div class="rv-row">
               <Who name={s.agent} kind="agent" link />
-              <StateLabel kind="session" state={s.state} size="sm" />
+              {!on && s.state === "starting" ? <StateLabel kind="session" state="waiting" label="Waiting for this computer" size="sm" /> : <StateLabel kind="session" state={s.state} size="sm" />}
               {s.since !== null && <span class="rv-small">since <Time at={s.since} /></span>}
               <a class="rv-small rv-open" href={sessionPath(s.agent, s.id)}>Open session</a>
             </div></li>

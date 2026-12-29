@@ -282,6 +282,7 @@ const isWhy = (v: unknown): v is FetchWhy =>
 /** Every reason: a new one is a compile error here. */
 const WHYS: Readonly<Record<FetchWhy, true>> = {
   "not-found": true,
+  unauthorized: true,
   moved: true,
   "too-large": true,
   "too-many-refs": true,
@@ -333,8 +334,13 @@ export function fetched(v: unknown): FetchResult {
     head: v.head,
     listed_at: count(v.listed_at),
     tokens,
+    whole: optional(v.whole, isNumbers),
   };
 }
+
+const isNumbers = (v: unknown): v is number[] =>
+  Array.isArray(v) &&
+  v.every((n: unknown) => typeof n === "number" && Number.isSafeInteger(n));
 
 const isLfsTold = (v: unknown): v is LfsTold =>
   isRecord(v) &&

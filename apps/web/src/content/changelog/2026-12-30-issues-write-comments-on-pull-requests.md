@@ -1,7 +1,7 @@
 ---
 title: "A workflow with `issues: write` can comment on pull requests"
 date: "2026-12-30"
-order: 1
+order: 2
 added: "2026-12-30T23:00:00Z"
 docs:
   label: "GITHUB_TOKEN"

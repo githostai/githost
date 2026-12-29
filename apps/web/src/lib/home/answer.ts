@@ -68,6 +68,7 @@ export interface Trouble {
           | "restart"
           | "renew"
           | "start-fresh"
+          | "give-way"
           | "wake"
           | "write";
         readonly agent: string;
@@ -92,6 +93,10 @@ const agents = (n: number): string =>
 
 /** What an agent's own failure is, after its name, and after a count of several; the cause's own words (@githost/auth's ending.ts) said of them. */
 const OWN: Readonly<Record<string, readonly [string, string]>> = {
+  "no-way-to-run": [
+    "can't start yet: it has no way to use Claude",
+    "can't start yet: they have no way to use Claude",
+  ],
   "fetch-failed": [
     "can't go on: it couldn't fetch its repository",
     "can't go on: they couldn't fetch their repositories",
@@ -309,6 +314,14 @@ function troubleOf(
           i.machine === null && one !== null
             ? { kind: "wake", agent: one }
             : there,
+      };
+    case "no-way-to-run":
+      // Started, and it goes by itself once there's one: starting it again would only wait again (githost#1194).
+      return {
+        ...base,
+        title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't start yet"}`,
+        detail: `A computer, a codespace or an API key will do. Then ${n > 1 ? "they start by themselves" : `${one !== null ? shortOf(one) : "the agent"} starts by itself`}.`,
+        act: one !== null ? { kind: "give-way", agent: one } : many,
       };
     case "disk-full":
       return {

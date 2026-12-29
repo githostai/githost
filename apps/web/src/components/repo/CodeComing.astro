@@ -10,7 +10,7 @@ import type * as GithubImport from "@githost/repo/github-import";
 import Button from "../Button.astro";
 import Time from "../Time.astro";
 import { comingWords, quietSince, shareOf } from "../../lib/repo/code-words";
-import { count, STOPPED } from "../../lib/repo/github-import-words";
+import { count, whyStopped } from "../../lib/repo/github-import-words";
 interface Props {
   copied: GithubImport.Standing;
   /** The copy's own page; undefined on that page. */
@@ -39,7 +39,7 @@ const quiet = code === undefined ? undefined : quietSince(code, Date.now());
       ) : (
         <>
           <h2 id="cc-h">The code didn't come</h2>
-          <p class="cc-p">{stopped === null ? "It stopped." : STOPPED[stopped]}{code.refused !== undefined && ` ${code.refused}`}{code.refs !== undefined && ` It has ${count(code.refs, "of them", "of them")}. Delete those nobody needs on GitHub, and try again.`}</p>
+          <p class="cc-p">{stopped === null ? "It stopped." : whyStopped(copied, stopped)}{code.refused !== undefined && ` ${code.refused}`}{code.refs !== undefined && ` It has ${count(code.refs, "of them", "of them")}. Delete those nobody needs on GitHub, and try again.`}</p>
           <p class="cc-p">None of it is here{code.step === "fetching" && share !== undefined && `, though ${String(share)}% had arrived`}, and nothing changed on GitHub. {admin ? "Trying again starts the code over." : "Someone who administers this repository can try again."}</p>
         </>
       )}

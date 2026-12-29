@@ -261,6 +261,8 @@ function sentence(
       return "its account's cloud machines reached their limit for the month";
     case "no-place":
       return "waiting for another of its owner's agents to finish: as many are running as may at once";
+    case "no-way-to-run":
+      return "it has no way to use Claude yet. A computer, a codespace or an API key will do, and then it starts by itself";
     case "never-taken":
       return "couldn't start: its computer was off";
     case "called-off": {
@@ -415,6 +417,8 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "billing",
   },
   "no-place": { words: null, act: "look" },
+  // Whoever started it was told as the start began to wait (session-ops.ts waitsLine).
+  "no-way-to-run": { words: null, act: "look" },
   "never-taken": {
     words: "couldn't start: its computer was off",
     act: "start",

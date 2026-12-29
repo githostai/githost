@@ -343,3 +343,62 @@ describe("when GitHub gives no page", () => {
     });
   });
 });
+
+describe("what a token for a private project lacks", () => {
+  /** A GitHub that answers for each part by its path. */
+  const parts = (
+    answers: Readonly<Record<string, () => Response>>,
+  ): { readonly send: GithubRead.Send; readonly asked: Asked[] } => {
+    const asked: Asked[] = [];
+    return {
+      asked,
+      send: (url, init) => {
+        asked.push({ url, headers: init.headers, redirect: init.redirect });
+        const part = new URL(url).pathname.split("/").at(-1) ?? "";
+        return Promise.resolve(answers[part]?.() ?? Response.json([]));
+      },
+    };
+  };
+  const status =
+    (n: number, headers = {}) =>
+    (): Response =>
+      new Response("{}", { status: n, headers });
+
+  it("is what GitHub forbids it, asked once each, of the same project and with no redirect followed", async () => {
+    const { send, asked } = parts({ issues: status(403), pulls: status(403) });
+    expect(await GithubRead.readWithheld(send, KY, TOKEN, NOW)).toEqual([
+      "issues",
+      "pulls",
+    ]);
+    expect(asked.map((a) => new URL(a.url).pathname).toSorted()).toEqual([
+      "/repos/sindresorhus/ky/branches",
+      "/repos/sindresorhus/ky/issues",
+      "/repos/sindresorhus/ky/pulls",
+    ]);
+    for (const a of asked) {
+      expect(new URL(a.url).origin).toBe("https://api.github.com");
+      expect(a.headers["authorization"]).toBe(`Bearer ${TOKEN}`);
+      expect(a.redirect).toBe("manual");
+    }
+  });
+
+  it("is nothing where the answer isn't clearly about the token", async () => {
+    for (const unclear of [
+      status(404),
+      status(410),
+      status(500),
+      status(429),
+      status(403, { "retry-after": "60" }),
+      status(403, { "x-ratelimit-remaining": "0" }),
+    ]) {
+      const { send } = parts({
+        branches: unclear,
+        issues: unclear,
+        pulls: unclear,
+      });
+      expect(await GithubRead.readWithheld(send, KY, TOKEN, NOW)).toEqual([]);
+    }
+    const gone: GithubRead.Send = () => Promise.reject(new Error("no answer"));
+    expect(await GithubRead.readWithheld(gone, KY, TOKEN, NOW)).toEqual([]);
+  });
+});
