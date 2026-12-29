@@ -16,6 +16,7 @@ import Flash from "../../../components/Flash.astro";
 import Follow from "../../../components/Follow.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
+import TitleText from "../../../components/TitleText.astro";
 import GithubToken from "../../../components/repo/GithubToken.astro";
 import KeyWhy from "../../../components/keys/KeyWhy.astro";
 import Who from "../../../components/Who.astro";
@@ -133,7 +134,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               <section aria-labelledby="gi-give">
                 <h2 id="gi-give">Put an agent on an issue</h2>
                 <ul class="set-sheet gi-list gi-open">
-                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}>{i.title} <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
+                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}><TitleText text={i.title} /> <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
                   <li><a href={repoIssuesPath(name)}>All its issues</a></li>
                 </ul>
               </section>
@@ -205,7 +206,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                 <h2 id="gi-open">Still open on GitHub</h2>
                 <p class="gi-p gi-lead sec-sub">Somebody has to finish these there, or push their branches here and open them again.</p>
                 <ul class="set-sheet gi-list gi-open">
-                  {elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}>{p.title}</a> <span class="muted">#{p.number}</span></li>)}
+                  {elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}><TitleText text={p.title} /></a> <span class="muted">#{p.number}</span></li>)}
                   {more > 0 && <li><a href={`${there}/pulls`}>{count(more, "more on GitHub", "more on GitHub")}</a></li>}
                 </ul>
               </section>

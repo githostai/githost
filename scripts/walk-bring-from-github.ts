@@ -21,7 +21,7 @@ const TITLES = [
   "Reader loses its place after a reload",
   "Add tide times for the southern harbors",
   "Dates before 1970 read as today",
-  "Say which station a reading came from",
+  "`stationOf` names the wrong harbor",
 ];
 const issues = TITLES.map((title, i) => ({
   number: i + 1,
