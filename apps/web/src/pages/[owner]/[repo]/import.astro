@@ -153,7 +153,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
                   <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied) : "Waiting for GitHub"}</h2>
-                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and copies begun without a token share githost's. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}{waitAgainWords(copied)}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
+                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and a copy begun without a token shares them with others.{admin && " If this one was, you can stop it and go on with a token, and it won't have to wait as long."} {admin ? "Left alone, it" : "It"} goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}{waitAgainWords(copied)}.</p>}
                   <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
                   {copied.commits?.state === "coming" ? <p class="gi-p">Everything else is here but the reviews, which come last.</p> : copied.list === "reviews" && <p class="gi-p">Everything else is here. GitHub gives one pull request's reviews at a time, so these come last.</p>}
                 </div>

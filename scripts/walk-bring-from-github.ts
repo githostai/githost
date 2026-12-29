@@ -305,7 +305,8 @@ export default async function walk(w: Walk): Promise<void> {
           }),
         });
       let put = await commit();
-      for (let i = 0; !put.ok && i < 60; i++) {
+      // Several are begun together, and one that isn't fetched at its first try is tried again a minute later.
+      for (let i = 0; !put.ok && i < 150; i++) {
         await page.waitForTimeout(1000);
         put = await commit();
       }
