@@ -30,20 +30,28 @@ function hourPasses(state: string): number {
     if (!name.endsWith(".sqlite")) continue;
     const db = new DatabaseSync(join(state, name));
     try {
-      // A repository has a table by that name too, of what reviewers said.
-      const has = db
-        .prepare(
-          "SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'waiting_since'",
-        )
-        .get();
-      if (has === undefined) continue;
-      moved += Number(
+      const holds = (table: string, column: string): boolean =>
         db
-          .prepare(
-            "UPDATE reviews SET waiting_since = waiting_since - ?1, updated_at = updated_at - ?1 WHERE title = ?2 AND state = 'open'",
-          )
-          .run(61 * MINUTE, PLACE).changes,
-      );
+          .prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?")
+          .get(table, column) !== undefined;
+      // Home's own list of what waits for whom (a repository has a table by that name too, of what reviewers said).
+      if (holds("reviews", "waiting_since"))
+        moved += Number(
+          db
+            .prepare(
+              "UPDATE reviews SET waiting_since = waiting_since - ?1, updated_at = updated_at - ?1 WHERE title = ?2 AND state = 'open'",
+            )
+            .run(61 * MINUTE, PLACE).changes,
+        );
+      // The change itself, in its repository, which its page reads.
+      if (holds("issues", "title") && holds("issues", "updated_at"))
+        moved += Number(
+          db
+            .prepare(
+              "UPDATE issues SET updated_at = updated_at - ?1 WHERE title = ?2",
+            )
+            .run(61 * MINUTE, PLACE).changes,
+        );
     } finally {
       db.close();
     }
@@ -199,7 +207,11 @@ export default async function walk(w: Walk): Promise<void> {
   await w.whileDown((state) => {
     moved = hourPasses(state);
   });
-  check("an hour has passed for it", moved > 0, moved);
+  check(
+    "an hour has passed for it, on Home and in its repository",
+    moved > 1,
+    moved,
+  );
   await computer.connect();
   let said = await home();
   for (let i = 0; i < 10 && (await row.count()) === 0; i++) {
@@ -253,6 +265,7 @@ export default async function walk(w: Walk): Promise<void> {
       );
       check(`its page fits ${String(width)}`, over <= 0, over);
     }
+  await computer.sleep("fair-lead");
   await next.getByRole("button", { name: "Ask fair-lead again" }).click();
   await page.waitForLoadState("domcontentloaded");
   await page
@@ -266,6 +279,13 @@ export default async function walk(w: Walk): Promise<void> {
     after,
   );
   await shot("asked-again-390");
+  for (let i = 0; i < 30 && !computer.told("fair-lead").includes("wake"); i++)
+    await nap(1_000);
+  check(
+    "and fair-lead, asleep, is woken for it",
+    computer.told("fair-lead").includes("wake"),
+    computer.told("fair-lead"),
+  );
   await nap(5_000);
   said = await home();
   check("she asked again, so it has moved", (await row.count()) === 0, said);
