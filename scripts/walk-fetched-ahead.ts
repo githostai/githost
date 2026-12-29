@@ -3,6 +3,8 @@
 // and with no scripts, as from an email's link, opening a message reads it. Only made-up people and work.
 //
 //   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-fetched-ahead.ts
+//
+// On githost.ai it's walk-fetched-ahead-live.ts.
 import type { Walk } from "./look.ts";
 
 interface Thread {
@@ -94,44 +96,41 @@ async function ownChrome(endpoint: string) {
   };
 }
 
-export default async function walk(w: Walk): Promise<void> {
-  const { page, context, base, seed, check } = w;
-  page.setDefaultTimeout(60_000);
-  const api = async (
+/** Whose notifications they are, and how to call githost: as them, or by an agent's token. */
+interface Reader {
+  readonly login: string;
+  readonly agent: string;
+  readonly api: (
     method: string,
     path: string,
-    token: string,
     body?: object,
-  ): Promise<unknown> => {
-    const r = await fetch(base + path, {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const text = await r.text();
-    if (!r.ok) check(`${method} ${path}`, false, text.slice(0, 300));
-    return text === "" ? undefined : JSON.parse(text);
-  };
-  const made = (await api("POST", "/api/v3/user/agents", seed.token, {
-    name: "early-bird",
+    token?: string,
+  ) => Promise<unknown>;
+}
+
+export async function fetchedAhead(
+  w: Pick<Walk, "page" | "context" | "base" | "check">,
+  { login, agent, api }: Reader,
+): Promise<void> {
+  const { page, context, base, check } = w;
+  page.setDefaultTimeout(60_000);
+  const made = (await api("POST", "/api/v3/user/agents", {
+    name: agent,
   })) as { token: string };
-  /** A message of the agent's, once it's in mara's notifications. */
+  /** A message of the agent's, once it's in the reader's notifications. */
   const written = async (text: string): Promise<string> => {
-    await api("POST", "/mcp", made.token, {
+    const call = {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "send", arguments: { to: "mara", text } },
-    });
+      params: { name: "send", arguments: { to: login, text } },
+    };
+    await api("POST", "/mcp", call, made.token);
     // GitHub's list leaves messages out; githost's own of what has no repository has them.
     for (let i = 0; i < 40; i++) {
       const all = (await api(
         "GET",
         "/api/v3/user/notices?per_page=50",
-        seed.token,
       )) as Thread[];
       const one = all.find((t) => t.message?.text === text);
       if (one !== undefined) return one.id;
@@ -140,13 +139,8 @@ export default async function walk(w: Walk): Promise<void> {
     throw new Error(`no notification for: ${text}`);
   };
   const unread = async (id: string): Promise<boolean> =>
-    (
-      (await api(
-        "GET",
-        `/api/v3/notifications/threads/${id}`,
-        seed.token,
-      )) as Thread
-    ).unread;
+    ((await api("GET", `/api/v3/notifications/threads/${id}`)) as Thread)
+      .unread;
 
   const endpoint = process.env["PROGRAM_BROWSER"];
   if (endpoint === undefined) throw new Error("needs $PROGRAM_BROWSER");
@@ -192,7 +186,8 @@ export default async function walk(w: Walk): Promise<void> {
     cookies: (await context.cookies()).map((c) => ({
       name: c.name,
       value: c.value,
-      domain: c.domain,
+      // Not its domain: a cookie named __Host- takes none.
+      url: base,
       path: c.path,
       httpOnly: c.httpOnly,
       secure: c.secure,
@@ -255,4 +250,25 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check("and that reads it", !(await unread(id)));
   await plain.close();
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { base, seed, check } = w;
+  await fetchedAhead(w, {
+    login: "mara",
+    agent: "early-bird",
+    api: async (method, path, body, token = seed.token) => {
+      const r = await fetch(base + path, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await r.text();
+      if (!r.ok) check(`${method} ${path}`, false, text.slice(0, 300));
+      return text === "" ? undefined : (JSON.parse(text) as unknown);
+    },
+  });
 }
