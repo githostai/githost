@@ -12,6 +12,7 @@ import {
   siteLeftThere,
   siteThere,
   unreadYet,
+  waitAgainWords,
 } from "../src/lib/repo/github-import-words.ts";
 
 void test("names the most telling thing that didn't come, and that there's more", () => {
@@ -80,6 +81,21 @@ void test("says how far through the reviews it is", () => {
   assert.equal(
     readingWords({ list: "comments", reviewed: 0, came: {} }),
     "Reading comments",
+  );
+});
+
+void test("a copy that waits for GitHub's limit says it may wait again, and for how much", () => {
+  assert.equal(
+    waitAgainWords({ list: "reviews", reviewed: 36, came: { pulls: 336 } }),
+    ", and may have to wait again: the reviews of 300 of 336 pull requests are still to come",
+  );
+  assert.equal(
+    waitAgainWords({ list: "reviews", reviewed: 6, came: { pulls: 6 } }),
+    "",
+  );
+  assert.equal(
+    waitAgainWords({ list: "comments", came: {} }),
+    ", and may have to wait again",
   );
 });
 
