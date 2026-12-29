@@ -85,6 +85,29 @@ export default async function more(t: GhCtx) {
     },
   );
   await check(
+    "gh variable set, get, list, delete: an environment's",
+    async () => {
+      const path = `repos/${full}/environments/staging`;
+      await me.gh(["api", "-X", "PUT", path]);
+      const its = [...at, "--env", "staging"];
+      await me.gh(["variable", "set", "V_ENV", ...its, "--body", "one"]);
+      await me.gh(["variable", "set", "V_ENV", ...its, "--body", "two"]);
+      eq(
+        (await me.gh(["variable", "get", "V_ENV", ...its])).stdout.trim(),
+        "two",
+        "get",
+      );
+      const l = await me.gh(["variable", "list", ...its]);
+      expect(/V_ENV\s+two/.test(l.stdout), `list:\n${l.stdout}`);
+      expect(
+        await gone(`repos/${full}/actions/variables/V_ENV`),
+        "the repository has it too",
+      );
+      await me.gh(["variable", "delete", "V_ENV", ...its]);
+      expect(await gone(`${path}/variables/V_ENV`), "still there");
+    },
+  );
+  await check(
     "gh variable set, get, list, delete: an organization's",
     async () => {
       const all = ["--org", org];

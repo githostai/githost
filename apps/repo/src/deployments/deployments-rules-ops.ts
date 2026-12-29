@@ -9,6 +9,7 @@ import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CiReviewsOps from "../ci/ci-reviews-ops.ts";
+import * as CiEnvironmentVariablesSql from "../ci/ci-environment-variables-sql.ts";
 import * as CiReviewsSql from "../ci/ci-reviews-sql.ts";
 import { can } from "../repo/can.ts";
 import { validPattern } from "../repo/patterns.ts";
@@ -230,8 +231,8 @@ const removeRef = (
   );
 
 /**
- * `DELETE /environments/:name`: the environment goes, with its rules and secrets; its deployments stay,
- * and a new deployment to it makes it again with neither. A job that waits there fails, rather than
+ * `DELETE /environments/:name`: the environment goes, with its rules, secrets and variables; its deployments stay,
+ * and a new deployment to it makes it again with none of them. A job that waits there fails, rather than
  * deploy to one that asks for nothing.
  */
 async function remove(
@@ -248,6 +249,7 @@ async function remove(
     if (CiReviewsSql.countSecrets(sql, environmentId) > 0)
       SavedNamesMark.changed(sql);
     CiReviewsSql.deleteSecrets(sql, environmentId);
+    CiEnvironmentVariablesSql.removeAll(sql, environmentId);
   });
 }
 

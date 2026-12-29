@@ -539,6 +539,113 @@ describe("an environment's secrets", () => {
   });
 });
 
+describe("an environment's variables", () => {
+  const VARS = "/ci/environments/production/variables";
+  const set = async (w: World, at: string, name: string, value: string) =>
+    expect((await call(w, "POST", at, { name, value })).status).toBe(201);
+
+  it("go to the job that met its rules, over the repository's, and to no other", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    await set(w, "/ci/variables", "REGION", "the repository's");
+    await set(w, "/ci/variables", "TIER", "one");
+    // Set while it waits: it's given what's there as it goes.
+    await set(w, VARS, "REGION", "production's");
+    await set(w, VARS, "ADDRESS", "https://example.com");
+    await review(w, environment, "approved");
+    await drive(w);
+    const by = Object.fromEntries(w.started.map((j) => [j.key, j.vars]));
+    expect(by["build"]).not.toHaveProperty("ADDRESS");
+    expect(by["ship"]).toEqual({
+      REGION: "production's",
+      TIER: "one",
+      ADDRESS: "https://example.com",
+    });
+  });
+
+  it("go to no run that's given none of the repository's secrets, which still reads the repository's", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    await set(w, "/ci/variables", "TIER", "one");
+    await set(w, VARS, "TIER", "production's");
+    await set(w, VARS, "ADDRESS", "https://example.com");
+    await withAccess(w, ({ context }) => {
+      context.sql.exec(
+        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL) ON CONFLICT DO NOTHING",
+        A,
+      );
+    });
+    w.filesAt.set(B, [
+      workflow({ jobs: { mine: { environment: production } } }),
+    ]);
+    const writer: Repo.Actor = { accountId: 78, ownerId: null };
+    await pushed(w, "refs/heads/topic", ZERO, B, writer, {
+      kind: "token",
+      id: "t-1",
+      scopes: { contents: "write" },
+      refs: [],
+      paths: [],
+    });
+    await drive(w);
+    expect((await runNow(w)).noSecrets).not.toBeNull();
+    await review(w, environment, "approved");
+    await drive(w);
+    expect(w.started.find((j) => j.key === "mine")?.vars).toEqual({
+      TIER: "one",
+    });
+  });
+
+  it("are listed, renamed and deleted by name over HTTP, and go with the environment", async () => {
+    const { w } = await ready({ reviewers: [account(REVIEWER)] });
+    await set(w, VARS, "region", "eu");
+    await set(w, VARS, "TIER", "one");
+    expect(
+      (await call(w, "POST", VARS, { name: "REGION", value: "x" })).status,
+    ).toBe(409);
+    expect(
+      (await call(w, "PATCH", VARS + "/region", { name: "PLACE" })).status,
+    ).toBe(204);
+    expect(
+      (await call(w, "PATCH", VARS + "/PLACE", { name: "TIER" })).status,
+    ).toBe(409);
+    expect((await call(w, "GET", VARS + "/PLACE")).body).toMatchObject({
+      name: "PLACE",
+      value: "eu",
+    });
+    expect((await call(w, "DELETE", VARS + "/TIER")).status).toBe(204);
+    expect((await call(w, "DELETE", VARS + "/TIER")).status).toBe(404);
+    expect((await call(w, "GET", VARS)).body).toMatchObject({
+      totalCount: 1,
+      variables: [{ name: "PLACE", value: "eu" }],
+    });
+    expect(
+      (await call(w, "GET", "/ci/environments/none/variables")).status,
+    ).toBe(404);
+    expect((await call(w, "GET", "/ci/environments")).body).toEqual({
+      environments: [{ name: "production", secrets: [], variables: ["PLACE"] }],
+      more: false,
+    });
+    expect((await call(w, "DELETE", "/environments/production")).status).toBe(
+      204,
+    );
+    await withAccess(w, ({ context }) => {
+      DeploymentsSql.ensureEnvironment(context.sql, w.repoId, "production", 1);
+    });
+    expect((await call(w, "GET", VARS)).body).toMatchObject({ totalCount: 0 });
+  });
+
+  it("are at most 100, and 256 KiB in all", async () => {
+    const { w } = await ready({ reviewers: [account(REVIEWER)] });
+    const big = "x".repeat(48 * 1024);
+    for (const n of [1, 2, 3, 4, 5]) await set(w, VARS, `BIG_${n}`, big);
+    expect(
+      (await call(w, "POST", VARS, { name: "BIG_6", value: big })).status,
+    ).toBe(422);
+    for (let n = 5; n < 100; n++) await set(w, VARS, `V_${n}`, "");
+    expect(
+      (await call(w, "POST", VARS, { name: "ONE_MORE", value: "" })).status,
+    ).toBe(422);
+  });
+});
+
 describe("who may approve", () => {
   /** Whether `by` may approve a run `starter` started, with these rules. */
   const may = async (

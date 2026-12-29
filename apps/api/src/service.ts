@@ -1362,6 +1362,22 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s.slice(2),
     );
     if (answer !== undefined) return answer;
+    // gh variable set --env asks by the repository's id.
+    const [, , area, environment, kind, one] = s;
+    if (
+      (s.length === 5 || s.length === 6) &&
+      area === "environments" &&
+      environment !== undefined &&
+      kind === "variables" &&
+      PATH_ID.test(b)
+    )
+      return await variablesRoute(
+        call,
+        routing.request.method,
+        { id: Number(b) },
+        environment,
+        one,
+      );
   }
   if (s.length === 3 && a === "repos" && b !== undefined && c !== undefined) {
     const method = routing.request.method;
@@ -2028,20 +2044,7 @@ async function routeSecrets(
   if (area === "secrets") {
     return await secretsRoute(call, method, owner, name, undefined, one);
   }
-  if (one === undefined) {
-    if (method === "GET")
-      return await SecretsOps.getVariables(call, owner, name);
-    if (method === "POST")
-      return await SecretsOps.postVariable(call, owner, name);
-    return notAllowed();
-  }
-  if (method === "GET")
-    return await SecretsOps.getOneVariable(call, owner, name, one);
-  if (method === "PATCH")
-    return await SecretsOps.patchVariable(call, owner, name, one);
-  if (method === "DELETE")
-    return await SecretsOps.deleteOneVariable(call, owner, name, one);
-  return notAllowed();
+  return await variablesRoute(call, method, { owner, name }, undefined, one);
 }
 
 /**
@@ -2374,6 +2377,28 @@ async function secretsRoute(
   return notAllowed();
 }
 
+/** The repository's Actions variables, or `environment`'s: the list, a new one, or one. */
+async function variablesRoute(
+  call: RestOps.RestCall,
+  method: string,
+  of: SecretsOps.RepoOf,
+  environment: string | undefined,
+  one: string | undefined,
+): Promise<Response> {
+  if (one === undefined) {
+    if (method === "GET")
+      return await SecretsOps.getVariables(call, of, environment);
+    if (method === "POST")
+      return await SecretsOps.postVariable(call, of, environment);
+    return notAllowed();
+  }
+  const at = [call, of, one, environment] as const;
+  if (method === "GET") return await SecretsOps.getOneVariable(...at);
+  if (method === "PATCH") return await SecretsOps.patchVariable(...at);
+  if (method === "DELETE") return await SecretsOps.deleteOneVariable(...at);
+  return notAllowed();
+}
+
 /** …/environments/:name/deployment-branch-policies[/:branch_policy_id] */
 async function routeRefPolicies(
   call: RestOps.RestCall,
@@ -2413,6 +2438,8 @@ async function routeDeployments(
     if (b === undefined || s.length > 4) return notFound();
     if (c === "secrets")
       return await secretsRoute(call, method, owner, name, b, d);
+    if (c === "variables")
+      return await variablesRoute(call, method, { owner, name }, b, d);
     if (c === "deployment-branch-policies")
       return await routeRefPolicies(call, method, owner, name, b, d);
     if (s.length !== 2) return notFound();

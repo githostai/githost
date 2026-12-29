@@ -1119,6 +1119,7 @@ describe("pick", () => {
       at: number,
       capacity = 4,
       cannotStart: CannotStart | null = null,
+      version?: string,
     ): Promise<void> => {
       const told = await call(
         "person",
@@ -1136,6 +1137,7 @@ describe("pick", () => {
           cannotStart,
           capacity,
           taken: 0,
+          version,
           at,
         },
       );
@@ -1158,7 +1160,7 @@ describe("pick", () => {
     expect(await listed()).toMatchObject(out);
     await tell(true, [], 10);
     expect(await listed()).toMatchObject(out);
-    await tell(true, [], 30, 9, "signing-in");
+    await tell(true, [], 30, 9, "signing-in", "0.9.12");
     expect(await listed()).toMatchObject({
       runners: [
         {
@@ -1167,9 +1169,13 @@ describe("pick", () => {
           conditions: [],
           capacity: 9,
           cannotStart: "signing-in",
+          version: "0.9.12",
         },
       ],
     });
+    // A queue on the release before says no version: none is known, rather than one that may be old.
+    await tell(true, [], 40, 9);
+    expect(await listed()).toMatchObject({ runners: [{ id, version: null }] });
   });
 
   it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {

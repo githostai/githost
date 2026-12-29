@@ -3234,7 +3234,7 @@ describe("references over HTTP", () => {
     /** What a parameter of a path names, when it's no issue, pull request or comment on one. */
     const OTHERS: ReadonlySet<string> = new Set(
       (
-        "id accountId homeId statusId reviewId threadId name oid file tag placeholder pattern secret attempt " +
+        "id accountId homeId statusId reviewId threadId name oid file tag placeholder pattern secret variable attempt " +
         "releaseId assetId deploymentId watchId webhook_id delivery_id"
       ).split(" "),
     );

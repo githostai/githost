@@ -57,6 +57,8 @@ pub struct RunEnv {
     pub token: Option<String>,
     /// Whether `secrets` is everything the run may have, not only what the job's part of the file names.
     pub all_secrets: bool,
+    /// Secrets the job names that nothing here gives it: the log says so, and its check too if it fails.
+    pub unset: Vec<String>,
     pub sha: gix::ObjectId,
     /// The branch checkout puts HEAD on (push to a branch), else detached.
     pub branch: Option<String>,
@@ -71,6 +73,18 @@ pub struct RunEnv {
     pub shadowed: Vec<String>,
     /// Whether it was given every saved key, its workflow not saying which (repo's).
     pub every_key: bool,
+}
+
+/// Names as a sentence lists them, the first few of many: "A", "A and B", "A, B and C".
+fn listed(names: &[String]) -> String {
+    const SHOWN: usize = 10;
+    let (last, rest) = match names {
+        [] => return String::new(),
+        [one] => return one.clone(),
+        many if many.len() > SHOWN => (format!("{} more", many.len() - SHOWN), &many[..SHOWN]),
+        [rest @ .., last] => (last.clone(), rest),
+    };
+    format!("{} and {last}", rest.join(", "))
 }
 
 /// One job to run: a workflow job, or one matrix combination of it.
@@ -803,6 +817,17 @@ impl Runner<'_> {
         for name in &self.env.shadowed {
             self.line(&format!("Secrets: {name} came from the workflow's secrets; a saved key by that name is there too, and is used once that secret is removed."));
         }
+        if !self.env.unset.is_empty() {
+            self.line(&format!(
+                "Secrets: nothing here is saved as {}, so what reads {} gets an empty value.",
+                listed(&self.env.unset),
+                if self.env.unset.len() == 1 {
+                    "it"
+                } else {
+                    "them"
+                }
+            ));
+        }
         self.line("##[endgroup]");
 
         let fail = |r: &mut Self, msg: &str| {
@@ -1071,6 +1096,16 @@ impl Runner<'_> {
                     "skipped".into()
                 });
             }
+        }
+        if conclusion == "failure" && !self.env.unset.is_empty() {
+            let at = |k: &str| self.env.github[k].as_str().unwrap_or_default();
+            let why = format!(
+                "This job reads secrets that have no value here: {}. That may be why it failed. Secrets don't come along with a repository, so set them again: {}/{}/settings/secrets/actions",
+                listed(&self.env.unset),
+                at("server_url"),
+                at("repository"),
+            );
+            self.annotations.push(Annotation::warning(&why));
         }
         self.kill_all();
         self.caches = None;
@@ -2755,8 +2790,12 @@ mod tests {
     fn githubs_address_for_release_files_is_known_for_this_repository_alone() {
         let named = |line: &str| names_github_uploads(line, "octo/hello");
         // As actions/github-script v7 prints an upload that failed.
-        assert!(named("    url: 'https://uploads.github.com/repos/octo/hello/releases/1/assets?name=built.txt&',"));
-        assert!(named("https://uploads.github.com/repos/Octo/Hello/releases/1/assets"));
+        assert!(named(
+            "    url: 'https://uploads.github.com/repos/octo/hello/releases/1/assets?name=built.txt&',"
+        ));
+        assert!(named(
+            "https://uploads.github.com/repos/Octo/Hello/releases/1/assets"
+        ));
         for other in [
             "https://uploads.github.com/repos/octo/hello-world/releases/1/assets",
             "https://uploads.github.com/repos/octo/hell",
