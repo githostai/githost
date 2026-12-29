@@ -1192,7 +1192,11 @@ void describe("engine clients", () => {
       job_id: "no-such-job",
       stop: true,
     });
-    assert.deepEqual(await look.json(), { running: false, progress: null });
+    assert.deepEqual(await look.json(), {
+      running: false,
+      progress: null,
+      ended: false,
+    });
   });
 
   void it("takes a mirror job only well formed, and reports one with no Container to push from as failed", async () => {

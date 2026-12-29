@@ -2882,7 +2882,19 @@ class TenantDomain extends DurableObject<Env> {
             FeedOps.agentNow(context, agentId, reader, words, teamWorksOf),
           );
         }
-        return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
+        const needing = url.searchParams.get("needing");
+        if (needing === null || reader === null || !words)
+          return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
+        return json({
+          agents,
+          refused,
+          needing: FeedOps.needing(
+            context,
+            reader,
+            needing === "all" ? null : (optionalId(url, "needing") ?? null),
+            (id) => ListingOps.readsStatus(access, id),
+          ),
+        } satisfies Feed.AgentsNowAnswer);
       }
       case "GET /feed/agents":
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.

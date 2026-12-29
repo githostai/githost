@@ -7212,15 +7212,17 @@ describe("the supervisor tools", () => {
       world
         .repoCalls()
         .find((c) => c.to === "account" && c.path.startsWith("/agents?"))?.path;
-    expect(asked(w)).toBe("/agents?tree=1&limit=50");
+    expect(asked(w)).toBe("/agents?tree=1&limit=50&state=active");
     // An agent: below itself; with `under`, below that one (auth judges it's below the caller).
     const a = fakeWorld({ account: accountAnswer });
     await callTool(a, a.accounts.agent.token, "agents", { depth: 2 });
-    expect(asked(a)).toMatch(/^\/agents\?tree=1&under=\d+&depth=2&limit=50$/);
+    expect(asked(a)).toMatch(
+      /^\/agents\?tree=1&under=\d+&depth=2&limit=50&state=active$/,
+    );
     const u = fakeWorld({ account: accountAnswer });
     await callTool(u, u.accounts.person.token, "agents", { under: "scout" });
     expect(asked(u)).toBe(
-      "/agents?tree=1&under=" + String(SCOUT) + "&limit=50",
+      "/agents?tree=1&under=" + String(SCOUT) + "&limit=50&state=active",
     );
     expect(
       at(
@@ -7238,7 +7240,7 @@ describe("the supervisor tools", () => {
     const tree = w
       .repoCalls()
       .find((c) => c.to === "account" && c.path.startsWith("/agents?"));
-    expect(tree?.path).toBe("/agents?tree=1&limit=50");
+    expect(tree?.path).toBe("/agents?tree=1&limit=50&state=active");
     expect(tree?.name).toContain("103");
     // A bare `under` with `org` is that organization's agent.
     const u = fakeWorld({ account: accountAnswer });
@@ -7689,6 +7691,99 @@ describe("the supervisor tools", () => {
       stands,
     });
     expect(at(one.body, "result", "content", 0, "text")).toContain(says);
+  });
+
+  it("agents says who waits for the caller on another page, whom one waits for, and that revoked ones are left out (githost#1178)", async () => {
+    const stands = {
+      is: "waiting",
+      since: null,
+      need: null,
+      cause: null,
+      until: null,
+      waits: { started: null, on: ["review"], who: 102 },
+      teamWorks: null,
+      unread: false,
+      forYou: false,
+      madeByYou: true,
+    } satisfies Tenant.Feed.StandsSaid;
+    const at9 = Date.UTC(2026, 11, 16, 9);
+    const w = fakeWorld({
+      account: (s) =>
+        s.path.startsWith("/agents?")
+          ? {
+              status: 200,
+              body: {
+                agents: [SCOUT_IN_TREE],
+                next: "0001",
+                revoked: 53,
+              } satisfies Agents.TreePage,
+            }
+          : accountAnswer(s),
+      reads: answerFor,
+      tenant: (s) => {
+        const answer = tenantAnswer(s);
+        if (!s.path.startsWith("/feed/agents/now?")) return answer;
+        const { agents, refused } = answer.body as Tenant.Feed.AgentsNowAnswer;
+        const page = agents.map((a) => ({ ...a, stands }));
+        return {
+          status: 200,
+          body: {
+            agents: page,
+            refused,
+            ...(s.path.includes("&needing=")
+              ? {
+                  needing: {
+                    agents: page.map((a) => ({
+                      ...a,
+                      agentId: 2 ** 40 + 2,
+                      stands: {
+                        ...stands,
+                        is: "says-done" as const,
+                        since: at9,
+                        need: "asks" as const,
+                        waits: null,
+                        forYou: true,
+                      },
+                    })),
+                    more: false,
+                  },
+                }
+              : {}),
+          } satisfies Tenant.Feed.AgentsNowAnswer,
+        };
+      },
+    });
+    const read = async (args: Record<string, unknown>) =>
+      at(
+        (await callTool(w, w.accounts.person.token, "agents", args)).body,
+        "result",
+        "structuredContent",
+      );
+    const done =
+      "says its goal is done, and waits for you to say whether it is: `answer_goal`";
+    const first = await read({});
+    expect(first).toMatchObject({
+      says: `Of all of them, on every page, 1 is waiting for you. mona/lookout ${done}. On this page: 1 waiting. 53 revoked ones are left out: \`revoked\` lists them.`,
+      elsewhere: [
+        {
+          login: "mona/lookout",
+          stands: {
+            says: done,
+            since: new Date(at9).toISOString(),
+            waits_for_you: true,
+          },
+        },
+      ],
+      agents: [{ stands: { says: "is waiting for hubot" } }],
+    });
+    // Once, on the first page; and the revoked where they're asked for.
+    expect(await read({ after: "0001" })).not.toHaveProperty("elsewhere");
+    await read({ revoked: true });
+    const paths = w.repoCalls().map((c) => c.path);
+    expect(paths.filter((p) => p.includes("&needing=all"))).toHaveLength(2);
+    expect(paths.filter((p) => p.startsWith("/agents?")).at(-1)).toBe(
+      "/agents?tree=1&limit=50",
+    );
   });
 
   it("agent still says how it stands when what it said and its pull requests can't be read", async () => {

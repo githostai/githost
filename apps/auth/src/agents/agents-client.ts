@@ -204,13 +204,15 @@ async function agentTree(
     readonly depth: number | null;
     readonly after: string | null;
     readonly limit: number | null;
+    /** Only those that aren't revoked. */
+    readonly state?: "active" | null | undefined;
   },
 ): Promise<Agents.TreePage> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/agents" + query({ tree: 1, ...q }),
+    "/agents" + query({ tree: 1, ...q, state: q.state ?? null }),
     null,
   );
   return response.json<Agents.TreePage>();
