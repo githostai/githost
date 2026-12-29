@@ -2218,11 +2218,12 @@ const TENANT_ROUTES: readonly Route[] = [
     // The newest ASKED_SCAN on a goal the caller set, one row each by index, and at most MAX_LED of them listed as the led are (githost#1130).
     // To the person whose account it is, the 40 open pull requests whose wait began last, by index, whether each approved one is
     // queued, and for those approved within TO_MERGE_MS the row of each agent that opened or approved one, and their repositories, ranked (githost#1197).
+    // And as many whose wait began an hour ago or more, with the row of each agent they wait for.
     rows: {
       read:
         40 * 2 +
         40 +
-        40 * (4 + 4) +
+        2 * 40 * (4 + 4) +
         812 +
         40 +
         6 * 11 +
@@ -2722,7 +2723,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp", "auth"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. 404 for anyone but an agent homed here.",
+      "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. auth, acting for an agent, gets only what it said: nothing in the list. 404 for anyone but an agent homed here.",
     // Its newest status and at most 20 things it did since: 11 read at 5 said and at 150, and 38 in
     // repo's suite with acts since.
     rows: { read: 60, written: 0 },

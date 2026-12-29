@@ -135,6 +135,33 @@ function parseOther(url: URL): number {
   return id;
 }
 
+/** How often it's asked what the agent last said, before the asker is told without that. */
+const ASKS_SAID = 3;
+
+/**
+ * What it said in its status since it was asked, as the message quotes it (1 call), or that it said nothing. "" where
+ * that can't be read: the asker sleeps until it's told that the other stopped, so nothing of the status may hold that up.
+ */
+async function statusWords(
+  context: Account.Context,
+  ownerId: number,
+  { asked, at, attempt }: GoalActor.GoalOverTell,
+): Promise<string> {
+  try {
+    const said = GoalOps.saidWords(asked, await lastSaid(context, ownerId), at);
+    return said === ""
+      ? "\n\nIt has said nothing in its status since you wrote."
+      : said;
+  } catch (error) {
+    if (!SessionOps.isFinalRefusal(error) && (attempt ?? 0) + 1 < ASKS_SAID)
+      throw error;
+    console.error(
+      failureLine("goal/over-tell: told without its status", error),
+    );
+    return "";
+  }
+}
+
 /** What it last said it was on, from its home (1 call); null where it never said. */
 async function lastSaid(
   context: Account.Context,
@@ -155,7 +182,7 @@ async function lastSaid(
 }
 
 /**
- * goal/over-tell: to one that wrote to it, if it still wants to hear (1), with what the agent last said (1), as a message
+ * goal/over-tell: to one that wrote to it, if it still wants to hear (1), with what the agent last said where that one is above it (1), as a message
  * from the agent (goal/message, which has its own tries and leaves the status out where they may not read it).
  */
 async function tell(
@@ -164,7 +191,7 @@ async function tell(
 ): Promise<void> {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
-  const { to, asked, at, how } = message;
+  const { to, at, how } = message;
   try {
     const { wants, ownerId } = await GoalClient.awaits(
       {
@@ -183,13 +210,12 @@ async function tell(
     if (!wants) return;
     // Why is its owner's affair: a spent budget, a machine, a sign-in. An agent of anybody else's that wrote to it, as on a
     // public repository, hears only that it stopped.
-    const ours =
-      ownerId === agent.ownerId || GoalOps.chainOf(context).includes(to);
-    const said = GoalOps.saidWords(
-      asked,
-      await lastSaid(context, agent.ownerId),
-      at,
-    );
+    const above = GoalOps.chainOf(context).includes(to);
+    const ours = ownerId === agent.ownerId || above;
+    // Nobody else is shown its status (tellMessage), so it isn't asked for.
+    const said = above
+      ? await statusWords(context, agent.ownerId, message)
+      : undefined;
     context.storage.transactionSync(() => {
       GoalOps.enqueueMessage(
         context,
@@ -198,10 +224,7 @@ async function tell(
           from: agent.accountId,
           at,
           text: `${agent.login} ${ours ? how : "has stopped"}. You wrote to it, so githost tells you, this once. What it did is where you asked, or in what it changed: look before you go on, and write to it again if there's more for it to do.`,
-          said:
-            said === ""
-              ? "\n\nIt has said nothing in its status since you wrote."
-              : said,
+          said,
         },
         Inbound.overMessageId(agent.accountId, at),
       );

@@ -133,6 +133,13 @@ const TO_MERGE_AT_REST_MS = 60_000;
  */
 const TO_MEND_MS = 5 * 60_000;
 
+/** How long nothing has happened on an agent's change before the person whose repository it's in is told that it stands still (githost#1197). */
+const STILL_MS = 60 * 60_000;
+/** And how long they're told: one that nobody has wanted for a week is in the list of pull requests, and would be here for good. */
+const STILL_FOR_MS = 7 * 24 * 60 * 60_000;
+/** Of those, how many are named: the latest. The rest are counted. */
+const MAX_STILL = 3;
+
 /**
  * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
  * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
@@ -289,6 +296,22 @@ interface ListingSaid {
    * Absent from an answer by a release before it.
    */
   readonly toMerge?: readonly ListingToMerge[] | undefined;
+  /** To the same person: what stands still in their repositories, whoever it waits for (githost#1197). */
+  readonly still?: ListingStillAll | undefined;
+}
+
+/** The agents' changes that nobody has moved for STILL_MS and whose next step is nobody's at work: the latest MAX_STILL, and how many more. */
+interface ListingStillAll {
+  readonly pulls: readonly ListingStill[];
+  readonly more: number;
+}
+
+/** One of them; `accountId` opened it. */
+interface ListingStill extends ListingUnasked {
+  /** What it waits for: a review, its author, who has something to do on it, or a merge that nobody in particular would do. */
+  readonly waits: "review" | "author" | "merge";
+  /** Whose review, by account id: none where nobody was asked. */
+  readonly on: readonly number[];
 }
 
 /** An agent's pull request that's approved and waits to be merged; `accountId` opened it. */
@@ -1085,6 +1108,9 @@ export {
   MAX_LED,
   MAX_TO_MERGE,
   TO_MERGE_MS,
+  MAX_STILL,
+  STILL_FOR_MS,
+  STILL_MS,
   TO_MEND_MS,
   TO_MERGE_AT_REST_MS,
   MAX_GIVEN,
@@ -1128,6 +1154,8 @@ export type {
   ListingOpened as Opened,
   ListingAskedFor as AskedFor,
   ListingPushed as Pushed,
+  ListingStill as Still,
+  ListingStillAll as StillAll,
   ListingToMerge as ToMerge,
   ListingUnasked as Unasked,
   ListingTeam as Team,
