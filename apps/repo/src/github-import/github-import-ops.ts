@@ -151,6 +151,15 @@ function standingOf(
     releases: row.releases === 1,
     reviewed: row.reviewed,
     site: siteOf(context, row, byAdmin),
+    // Our own JSON, read back as written.
+    code:
+      row.code === null
+        ? undefined
+        : (JSON.parse(row.code) as GithubImport.Code),
+    onlyThere:
+      row.onlyThere === null
+        ? undefined
+        : (JSON.parse(row.onlyThere) as GithubImport.OnlyThere),
   };
 }
 
@@ -225,13 +234,14 @@ function howLong(at: number, now: number): string {
   return minutes === 1 ? "a minute" : `about ${String(minutes)} minutes`;
 }
 
-/** Begin a copy, or have one that stopped go on. GitHub is asked once (as-the-app.ts: 2 calls at most). */
-async function start(
-  context: Repo.Context,
-  act: Acts.Def,
-  body: { readonly repository: unknown; readonly token: unknown },
-  send?: GithubRead.Send,
-): Promise<GithubImport.View> {
+/** The repository and the token somebody typed, or 422. */
+function requestOf(body: {
+  readonly repository: unknown;
+  readonly token: unknown;
+}): {
+  readonly repository: GithubRead.Repository;
+  readonly token: string | null;
+} {
   const repository =
     typeof body.repository === "string"
       ? GithubRead.repositoryOf(body.repository)
@@ -241,9 +251,19 @@ async function start(
   if (body.token !== undefined && typeof body.token !== "string")
     return invalid("token: a GitHub token, as text");
   const typed = body.token?.trim() ?? "";
-  const token = typed === "" ? null : typed;
   if (typed.length > MAX_TOKEN || !/^[\x21-\x7e]*$/.test(typed))
     return invalid("token: that isn't a GitHub token");
+  return { repository, token: typed === "" ? null : typed };
+}
+
+/** Begin a copy, or have one that stopped go on. GitHub is asked once (as-the-app.ts: 2 calls at most). */
+async function start(
+  context: Repo.Context,
+  act: Acts.Def,
+  body: { readonly repository: unknown; readonly token: unknown },
+  send?: GithubRead.Send,
+): Promise<GithubImport.View> {
+  const { repository, token } = requestOf(body);
   const full = `${repository.owner}/${repository.name}`;
   mustBeFree(context, full);
   const asked = Date.now();
@@ -719,4 +739,4 @@ async function step(
 }
 
 export type { GithubImportStepMessage as StepMessage };
-export { standing, start, step, stop, view };
+export { requestOf, standing, start, step, stop, view };

@@ -409,6 +409,9 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Bring a project from GitHub as a new repository, at GitHub's address for the same. */
+export const bringPath = (owner?: string) =>
+  `/new/import${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
 /** Create a repository from the template `name` (owner/name), at GitHub's address. */
 export const fromTemplatePath = (name: string) => {
   const [template_owner = "", template_name = ""] = name.split("/");

@@ -94,13 +94,15 @@ interface Props {
   setsGoal: string | null;
   /** What they asked another agent for, in the box for them to change; null for nothing. */
   ask: AskedAgain | null;
+  /** The issue it was made to start on, `owner/repo#12`, in the form for them to send; null for none. */
+  issue: string | null;
   /** Its organization's owners have heard that it waits. */
   told: boolean;
   /** The agent's own page. */
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, setsGoal, ask, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, setsGoal, ask, issue, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -187,16 +189,16 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {!waiting && <div class="field">
       <label for="start-message">What should it do?</label>
       <textarea id="start-message" name="message" rows={ask === null ? 3 : 8} maxlength={START_MAX} aria-describedby="start-message-hint">{values?.what ?? before ?? ask?.words ?? ""}</textarea>
-      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : setsGoal === null ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}{owner.org && setsGoal !== null && ` Everyone in ${owner.login} can read the first line.`}</span>
+      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : issue !== null && values === null ? `Leave this empty and it works from ${issue}. Write here only what the issue doesn't say.` : setsGoal === null ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}{owner.org && setsGoal !== null && ` Everyone in ${owner.login} can read the first line.`}</span>
       {/* What it was told here is what the press does, whatever has changed since: nobody's words are read more widely than this said. */}
       {setsGoal !== null && <input type="hidden" name="sets-goal" autocomplete="off" value={setsGoal} />}
     </div>}
     {!waiting && (
-    <details class="form-more" open={roles !== null || (byRepo !== null && waits) || (values !== null && values.goal !== "")}>
+    <details class="form-more" open={roles !== null || (byRepo !== null && waits) || (values !== null ? values.goal !== "" : issue !== null)}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
-        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") === undefined ? "start-goal-hint" : addTo === undefined ? "start-goal-why start-goal-hint" : "start-goal-why"} aria-invalid={at("goal") !== undefined ? "true" : undefined} {...(at("goal") !== undefined ? { "data-focus-on-load": "" } : {})} />
+        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? issue ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") === undefined ? "start-goal-hint" : addTo === undefined ? "start-goal-why start-goal-hint" : "start-goal-why"} aria-invalid={at("goal") !== undefined ? "true" : undefined} {...(at("goal") !== undefined ? { "data-focus-on-load": "" } : {})} />
         {at("goal") !== undefined && <span class="sf-why" id="start-goal-why">{at("goal")}</span>}
         {addTo !== undefined && (
           <fieldset class="sf-add" data-sf-add={addTo}>

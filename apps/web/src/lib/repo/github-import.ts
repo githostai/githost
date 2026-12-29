@@ -23,14 +23,21 @@ async function onRepo<T>(
 }
 
 /** Begin it, or have one that stopped go on (1). → why not, in words for the form; undefined once it runs. */
-export async function startImport(
+export const startImport = (
   s: Services,
   r: FoundRepo,
+  body: GithubImport.Start,
+): Promise<string | undefined> => beginCopy(s, r.repoId, body);
+
+/** The same, in a repository just made (lib/account/bring.ts). */
+export async function beginCopy(
+  s: Services,
+  repoId: number,
   body: GithubImport.Start,
 ): Promise<string | undefined> {
   try {
     await onRepo(s, "repo start github import", (a) =>
-      GithubImportClient.start(a, r.repoId, body),
+      GithubImportClient.start(a, repoId, body),
     );
     return undefined;
   } catch (e) {

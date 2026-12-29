@@ -1,5 +1,5 @@
 // Repo's `/github-import` (github-import-http.ts): the copy of a GitHub repository's issues made here.
-import { principal, type Route } from "@githost/lib/route-table";
+import { principal, service, type Route } from "@githost/lib/route-table";
 
 const GITHUB_IMPORT_ROUTES: readonly Route[] = [
   {
@@ -36,4 +36,17 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { GITHUB_IMPORT_ROUTES };
+/** RepoService's (github-look-service.ts): before there's a repository to ask. */
+const GITHUB_LOOK_ROUTES: readonly Route[] = [
+  {
+    aspect: "github-import",
+    method: "POST",
+    path: "/github-look",
+    accepts: [service(["api", "mcp", "web"], "create")],
+    subrequests: 2,
+    summary:
+      "What GitHub shows of a project somebody means to bring here ({repository, token?} → GithubLook.Look), for whoever may make a repository. 422 github-<why GitHub refused>, or what was typed; 503 github-limit or github-down. The token is asked with once and kept nowhere. GitHub (2: through auth, then itself where githost has no app there).",
+  },
+];
+
+export { GITHUB_IMPORT_ROUTES, GITHUB_LOOK_ROUTES };
