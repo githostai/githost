@@ -33,6 +33,8 @@ type LogRow = {
   new: string | null;
   at: number;
   on_behalf_of?: { login: string } | null;
+  /** What moved it, where it wasn't a push. */
+  reason?: string | null | undefined;
 };
 
 /**
@@ -74,6 +76,8 @@ export function recentPushes(
     )
       continue;
     seen.add(l.ref); // only a branch's latest update counts: someone else's later push takes it
+    // A copy from GitHub brought it: nobody has worked on it here (githost#1180).
+    if (l.reason === "github") continue;
     if (now - l.at > RECENT_MS) continue;
     const mine = l.agent === viewer;
     const forViewer = !mine && l.on_behalf_of?.login === viewer;

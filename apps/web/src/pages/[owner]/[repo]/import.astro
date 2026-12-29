@@ -26,7 +26,7 @@ import { formText } from "../../../lib/form";
 import { flash } from "../../../lib/page";
 import { codeMissed, hereTitle, hereWords, onlyThereWords, submodulesLeft } from "../../../lib/repo/code-words";
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
-import { githubImportPath, newIssuePath, repoIssuesPath, repoSettingsPath, settingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
+import { githubImportPath, newAgentPath, newIssuePath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
 import { cameWords, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
@@ -78,7 +78,6 @@ const only = copied === undefined ? [] : [...codeMissed(code?.here), ...(copied.
 const leftShort = leftInShort(only);
 const has = (found.view.openIssues ?? 0) > 0;
 const give = admin && !noCode && copied !== undefined && copied.state !== "stopped" && has ? await issuesToGive(s, found) : [];
-const newAgent = (issue?: number) => `${settingsPath("agents")}?${new URLSearchParams({ new: "1", repo: name, ...(issue === undefined ? {} : { issue: `${name}#${String(issue)}` }) })}`;
 // Just made, and the copy didn't begin.
 const note = copied === undefined ? flash(Astro.url) : null;
 // The code comes too, into a repository that has none.
@@ -134,7 +133,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               <section aria-labelledby="gi-give">
                 <h2 id="gi-give">Put an agent on an issue</h2>
                 <ul class="set-sheet gi-list gi-open">
-                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}>{i.title} <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgent(i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
+                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}>{i.title} <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
                   <li><a href={repoIssuesPath(name)}>All its issues</a></li>
                 </ul>
               </section>
@@ -145,7 +144,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                   <h2 id="gi-start">Put an agent to work</h2>
                   <p class="gi-p">No issue is open here. Say what you'd like done as an issue first, or tell an agent yourself.</p>
                 </div>
-                <div class="set-foot"><Button size="sm" href={newIssuePath(name)}>Open an issue</Button><Button size="sm" href={newAgent()}>Start an agent</Button></div>
+                <div class="set-foot"><Button size="sm" href={newIssuePath(name)}>Open an issue</Button><Button size="sm" href={newAgentPath(name)}>Start an agent</Button></div>
               </section>
             )}
             {!noCode && copied.state === "running" && (
