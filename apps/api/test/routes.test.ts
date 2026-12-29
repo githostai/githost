@@ -44,6 +44,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as AgentsRest from "@githost/rest/agents";
 import * as HomeRest from "@githost/rest/home";
+import * as IssueSpendRest from "@githost/rest/issue-spend";
 import * as SpentRest from "@githost/rest/spent";
 import * as DeletedProjects from "../src/rest/deleted-projects-ops.ts";
 import * as DeletedRest from "@githost/rest/deleted";
@@ -2132,6 +2133,7 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["DELETE", R_ + "/issues/:number/lock", PIN_ + "/issues/1/lock", undefined],
   ["GET", R_ + "/issues/:number/events", PIN_ + "/issues/1/events", undefined],
+  ["GET", R_ + "/issues/:number/spend", PIN_ + "/issues/1/spend", undefined],
   [
     "GET",
     R_ + "/issues/:number/timeline",
@@ -6881,6 +6883,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Issues.BOUNDS.lockIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/events":
         CALLER + Issues.BOUNDS.listEvents,
+      "GET /api/v3/repos/:owner/:repo/issues/:number/spend":
+        CALLER + IssueSpendRest.BOUNDS.issueSpend,
       "GET /api/v3/repos/:owner/:repo/issues/:number/timeline":
         CALLER + Issues.BOUNDS.listTimeline,
       "GET /api/v3/repos/:owner/:repo/labels":

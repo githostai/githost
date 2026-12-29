@@ -2713,6 +2713,8 @@ async function routeIssues(
         IssuesOps.removeBlockedBy(call, owner, name, b, by),
       );
   }
+  if (s.length === 3 && c === "spend")
+    return await only("GET", () => IssuesOps.getSpend(call, owner, name, b));
   if (s.length === 3 && c === "parent")
     return await only("GET", () => IssuesOps.getParent(call, owner, name, b));
   if (s.length === 3 && c === "lock")
