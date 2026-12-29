@@ -7931,7 +7931,7 @@ void describe("server rendering", () => {
     const unsaid = await get("/orgs/acceptance/settings/runners/r2");
     // The laptop is offline: how to start it, which Home's row for an agent that waits for it leads to. The rack is on.
     const start =
-      /To bring it back online,<\/strong> turn it on, then open a terminal there and run <code[^>]*>githost-runner<\/code>\./;
+      /To bring it back online,<\/strong> wake it or turn it on\. If it still shows as offline after a minute, open a terminal there and run <code[^>]*>githost-runner<\/code>, in the project(?:'|&#39;)s folder/;
     assert.match(one, start);
     assert.doesNotMatch(unsaid, start);
     assert.doesNotMatch(

@@ -133,7 +133,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check(
       "the computer's page says how to start it, and how many wait",
       laptop.includes(
-        "turn it on, then open a terminal there and run githost-runner. The 2 agents that wait for it start by themselves then.",
+        "run githost-runner, in the project's folder if it's for one project. The 2 agents that wait for it start by themselves then.",
       ),
       laptop.slice(0, 700),
     );

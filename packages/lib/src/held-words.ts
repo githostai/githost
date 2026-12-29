@@ -122,7 +122,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
-      line: `Waiting for you to start ${n}: turn it on, then open a terminal there and run githost-runner. ${then}`,
+      line: `Waiting for you to start ${n}: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. ${then}`,
     };
   if (h.on === "computer")
     return h.waits === "offline"

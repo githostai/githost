@@ -115,7 +115,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {/* Home and an agent that waits for it lead here: a new reader found nothing on this page that says how to start it (githost/githost#1156). */}
   {!on && r.kind === "local" && (
     <div class="flash small">
-      <p><strong>To bring it back online,</strong> turn it on, then open a terminal there and run <code>githost-runner</code>.{wait === 1 ? " The agent that waits for it starts by itself then." : wait > 1 && ` The ${String(wait)} agents that wait for it start by themselves then.`}</p>
+      <p><strong>To bring it back online,</strong> wake it or turn it on. If it still shows as offline after a minute, open a terminal there and run <code>githost-runner</code>, in the project's folder if it's for one project.{wait === 1 ? " The agent that waits for it starts by itself then." : wait > 1 && ` The ${String(wait)} agents that wait for it start by themselves then.`}</p>
     </div>
   )}
   {/* Not certain, as stops is: Claude may be signed in some way githost-runner can't see. */}
