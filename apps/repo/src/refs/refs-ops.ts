@@ -222,7 +222,7 @@ function applyRefs(
   // unpushed work isn't a push, whether it's made or deleted, so it leaves pushed_at as it was.
   if (results.some((r) => r.ok)) {
     if (
-      write.reason === "push" &&
+      (write.reason === "push" || write.reason === "github") &&
       commands.some((c, i) => results[i]?.ok === true && !isEnded(c.name))
     )
       RepoSql.setPushedAt(access.context.sql, now);

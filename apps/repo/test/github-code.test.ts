@@ -379,6 +379,13 @@ describe("a project's code from GitHub", () => {
       const pushed = EventsSql.selectAfter(context.sql, 0, 100).filter(
         (e) => e.type === "refs.pushed",
       );
+      // Nobody here made them, and the log says so.
+      expect(
+        context.sql.exec("SELECT DISTINCT reason FROM ref_log").toArray(),
+      ).toEqual([{ reason: "github" }]);
+      expect(
+        context.sql.exec("SELECT pushed_at FROM repo").one()["pushed_at"],
+      ).toEqual(expect.any(Number));
       expect(pushed).toHaveLength(1);
       expect(pushed[0]?.payload).toMatchObject({
         ref: "refs/heads/trunk",

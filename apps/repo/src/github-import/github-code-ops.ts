@@ -698,7 +698,7 @@ function land(
   else PacksSql.insertGarbage(sql, fetch.key, "nothing to bring", now);
   const write: Refs.Write = {
     act,
-    reason: "push",
+    reason: "github",
     session: null,
     visibleOnly: true,
     // GitHub's own names a branch that isn't there: one of those that came.
@@ -730,7 +730,8 @@ function land(
     RefsOps.recordPushed(
       access,
       { ref: tip.ref, old: ZERO_OID, new: tip.oid },
-      write,
+      // GitHub's own event for a branch that's there now, to whatever listens here.
+      { ...write, reason: "push" },
       now,
       false,
       true,

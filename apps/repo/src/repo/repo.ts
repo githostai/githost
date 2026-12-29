@@ -307,6 +307,8 @@ type RepoRefReason =
   | "review"
   | "release"
   | "fork"
+  /** Its project's code was brought from GitHub (githost#1180): nobody here made what it names. */
+  | "github"
   | "suggestion"
   | "bypass"
   | "queue"
