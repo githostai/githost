@@ -898,6 +898,25 @@ impl Behind {
         self.clones.iter().map(|(c, _)| c.clone()).collect()
     }
 
+    /// The smallest of them that have `most` bytes together, as they were saved.
+    pub fn quick(&self, most: u64) -> Vec<String> {
+        let mut sizes: Vec<(u64, &String)> = self
+            .clones
+            .iter()
+            .map(|(c, entries)| (size_of(entries).bytes, c))
+            .collect();
+        sizes.sort();
+        let mut all = 0;
+        sizes
+            .into_iter()
+            .take_while(|(bytes, _)| {
+                all += bytes;
+                all <= most
+            })
+            .map(|(_, c)| c.clone())
+            .collect()
+    }
+
     /// Whether trying again is no use for a clone that failed so: the disk has no room for it, or what
     /// was saved of it is gone.
     pub fn for_good(why: &str) -> bool {

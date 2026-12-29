@@ -4425,6 +4425,94 @@ fn a_wake_on_another_machine_goes_on_in_the_clone_and_brings_its_history() {
     assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "6");
 }
 
+/// githost#1201: an agent whose session doesn't begin in its clone, as in somebody else's repository, looks for the clone
+/// as soon as it wakes. A small one is there by then. One that's late keeps nobody waiting for long, and the agent hears
+/// when it's there.
+#[test]
+fn a_wake_finds_a_small_clone_there_and_waits_for_a_late_one_only_so_long() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let code = fake.repo("work");
+    let c = Contained::start(&fake, &home());
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren", "repos": [{ "url": code }] }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = c.folder("wren");
+    let readme = folder.join("work/README.md");
+    let there = |f: &Path| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while !f.exists() {
+            assert!(Instant::now() < until, "{} never came", f.display());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    there(&readme);
+    let asleep = |fake: &Fake| {
+        fake.calls("/api/runner/sessions/s-wren/state")
+            .iter()
+            .filter(|c| c["state"] == "asleep")
+            .count()
+    };
+    let sleeps_again = |before: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while asleep(&fake) <= before {
+            assert!(Instant::now() < until, "it never slept");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    sleeps_again(0);
+    let person = c.sleeps();
+    std::fs::create_dir_all(&person).unwrap();
+
+    let slept = asleep(&fake);
+    let restoring = folder.join(".work.githost-restoring");
+    fake.hold_disk(Some(restoring.clone()));
+    fake.push_job(json!({ "id": "b2", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    half_way(&c, "wren");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        fake.calls("/api/runner/jobs/b2/ack").is_empty(),
+        "launched before its small clone was back"
+    );
+    fake.hold_disk(None);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(readme.exists(), "it isn't there at the first look");
+    let told = || std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    assert!(
+        !told().contains("coming back from your saved"),
+        "{}",
+        told()
+    );
+    sleeps_again(slept);
+    let person_again = c.sleeps();
+    assert_eq!(person_again, person);
+    std::fs::create_dir_all(&person).unwrap();
+
+    fake.hold_disk(Some(restoring));
+    fake.push_job(json!({ "id": "b3", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    let a = ack_of(&fake, "b3", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(!readme.exists(), "it's still held");
+    assert!(told().contains("coming back from your saved"), "{}", told());
+    let word = person.join(".githostd/clone-word");
+    assert!(!word.exists());
+    fake.hold_disk(None);
+    there(&readme);
+    there(&word);
+    let said = std::fs::read_to_string(&word).unwrap();
+    assert!(
+        said.contains(&*folder.join("work").to_string_lossy()) && said.contains("is back"),
+        "{said}"
+    );
+    drop(c);
+}
+
 /// githost#970: a session that slept, and whose machine went, before its clones were finished. The next wake makes them
 /// and says so; one it has had isn't made again once it's deleted.
 #[test]
