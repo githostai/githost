@@ -1,4 +1,4 @@
-// An agent's ask for a key, told (the wiki's Secrets-variables-and-the-instance): to the people who may give it here,
+// An agent's ask for a key, told (docs/contributing/secrets.md): to the people who may give it here,
 // as an ask in their Notifications, and, once it's over, to those same people, whose line leaves what's waiting for them,
 // and to an agent that was refused. An agent that ended before anybody answered hears nothing.
 //

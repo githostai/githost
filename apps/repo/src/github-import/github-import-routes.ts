@@ -22,7 +22,7 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     // The import's row, the act, the first step queued and the newest number kept.
     rows: { read: 60, written: 20 },
     summary:
-      "Copy a GitHub repository here, its code first where there's none, or have a copy that stopped go on (members:admin, or contents:write for the agent that made the repository; someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1), GitHub (2: through auth, then itself where githost has no app there).",
+      "Copy a GitHub repository here, its code first where there's none, or have a copy that stopped go on (members:admin, or contents:write for the agent that made the repository; someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit, github-alone or github-down. can (1), GitHub (2: through auth, then itself where githost has no app there).",
   },
   {
     aspect: "github-import",
@@ -55,7 +55,7 @@ const GITHUB_LOOK_ROUTES: readonly Route[] = [
     accepts: [service(["api", "mcp", "web"], "create")],
     subrequests: 2,
     summary:
-      "What GitHub shows of a project somebody means to bring here ({repository, token?} → GithubLook.Look), for whoever may make a repository. 422 github-<why GitHub refused>, or what was typed; 503 github-limit or github-down. The token is asked with once and kept nowhere. GitHub (2: through auth, then itself where githost has no app there).",
+      "What GitHub shows of a project somebody means to bring here ({repository, token?} → GithubLook.Look), for whoever may make a repository. 422 github-<why GitHub refused>, or what was typed; 503 github-limit, github-alone or github-down. The token is asked with once and kept nowhere. GitHub (2: through auth, then itself where githost has no app there).",
   },
 ];
 

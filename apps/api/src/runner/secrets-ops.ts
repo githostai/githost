@@ -1,5 +1,5 @@
-// POST /api/runner/secrets: the codespace secrets an agent's container start gets (the wiki's
-// Secrets-variables-and-the-instance), on the engine's claim for
+// POST /api/runner/secrets: the codespace secrets an agent's container start gets
+// (docs/contributing/secrets.md), on the engine's claim for
 // that container alone, as the engine asks it in ContainerDomain's options().
 //
 // The agent, the person it answers to (P), its goal's repository (R) and Remote Control come only from auth,
@@ -687,7 +687,7 @@ interface UseQuestion {
  * and place, judged afresh by the start's own rule (resolve's three calls, then the one level's keys object, 4
  * in all). A level this start doesn't read, a secret deleted, deselected for its repository or agent, or no
  * longer held back: refused, in a sentence its person can act on. The door caches an answer for at most
- * SecretUse's 10 s, so a revocation applies within seconds (the wiki's How-an-agent-uses-a-key-it-never-sees).
+ * SecretUse's 10 s, so a revocation applies within seconds (docs/contributing/secrets.md).
  * An agent's session in a person's codespace is asked about as forAgent asks: 1 more.
  */
 async function useSecret(

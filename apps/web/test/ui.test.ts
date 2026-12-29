@@ -4427,7 +4427,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
     assert.doesNotMatch(idle, /billing#machines/);
-    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
+    assert.match(idle, /check_run<\/code>\./);
     // Somebody who writes here turns CI off, sees who did, and turns it back on; each button says which way.
     const turn = (cookie: string, action: string) =>
       fetch(`${base}/acceptance/atlas/actions?workflow=1`, {
@@ -7961,7 +7961,7 @@ void describe("server rendering", () => {
     assert.match(one, /<dt[^>]*>Claude Code<\/dt><dd[^>]*>2\.1\.300<\/dd>/);
     assert.match(
       one,
-      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, stop githost-runner there \(Ctrl-C\) and run <code[^>]*>githost-runner<\/code> again\./,
+      /githost-runner 0\.2\.0 is installed on this computer, but hasn(?:'|&#39;)t connected yet\. To start it, run <code[^>]*>githost-runner<\/code> there\./,
     );
     assert.match(
       one,
@@ -7975,7 +7975,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(unsaid, start);
     assert.doesNotMatch(
       unsaid,
-      />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
+      />githost-runner<\/dt>|>Claude Code<\/dt>|is installed on this computer/,
     );
     // Workflows (githost#463): the laptop runs atlas's, with what that means said beside it; the rack says why it runs none,
     // and offers nothing.
@@ -9713,7 +9713,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       held,
-      /ada\/old can(&#39;|')t be created: a deleted repository holds this name/,
+      /ada\/old was deleted, and its name is kept for 90 days[^<]*<a href="\/settings\/repositories"[^>]*>See deleted repositories<\/a>/,
     );
     // An owner she can't create for is refused before any call.
     const other = await (

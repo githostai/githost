@@ -19,7 +19,7 @@ import type { Env } from "../cloudflare.ts";
 import { requireCreateRepository } from "../repo/creator.ts";
 import { readJson } from "../repo/repo-service.ts";
 import * as AsTheApp from "./as-the-app.ts";
-import { requestOf, WHY } from "./github-import-ops.ts";
+import { requestOf, waitType, WHY } from "./github-import-ops.ts";
 import type * as GithubLook from "./github-look.ts";
 import * as GithubRead from "./github-read.ts";
 
@@ -46,7 +46,7 @@ async function look(
   if (got.kind === "wait")
     throw new HttpError({
       status: 503,
-      type: got.limited ? "github-limit" : "github-down",
+      type: waitType(got),
       message: "GitHub can't be asked just now",
       retryAfter: Math.max(1, Math.ceil((got.at - now) / 1000)),
     });
