@@ -351,6 +351,44 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shots("asked");
 
+  // Home knows what it waits for, and that it's hers to give (githost#1194).
+  const NO_WAY = /It can't start yet: it has no way to use Claude\./;
+  const atHome = await context.newPage();
+  const homeOf = async (want: (saw: string) => boolean): Promise<string> => {
+    let saw = "";
+    for (let i = 0; i < 30; i++) {
+      await atHome.goto(`${base}/`);
+      saw = (await atHome.locator("main").first().innerText())
+        .replace(/\s+/g, " ")
+        .replaceAll("’", "'");
+      if (want(saw)) break;
+      await atHome.waitForTimeout(1_000);
+    }
+    return saw;
+  };
+  const waitsAtHome = await homeOf((saw) => NO_WAY.test(saw));
+  check(
+    "Home says that it can't start yet, and what would let it",
+    NO_WAY.test(waitsAtHome) &&
+      !waitsAtHome.includes("may need something from you"),
+    waitsAtHome.slice(0, 1200),
+  );
+  // Its button opens where a way is given, not a page to look for it on.
+  const gives = await atHome
+    .getByRole("link", { name: /^Give it one/ })
+    .first()
+    .getAttribute("href")
+    .catch(() => null);
+  check(
+    "and its button opens the ways to give it one",
+    gives?.endsWith("?tab=sessions&start=1") === true,
+    String(gives),
+  );
+  for (const width of [1440, 390]) {
+    await atHome.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+    await shot(`home-no-way-${String(width)}`, true, atHome);
+  }
+
   // The key saved in a page beside this one, which says who starts.
   const [beside] = await Promise.all([
     context.waitForEvent("page"),
@@ -390,6 +428,13 @@ export default async function walk(w: Walk): Promise<void> {
   await page
     .waitForURL((u) => !u.search.includes("start=1"), { timeout: 20_000 })
     .catch(() => null);
+  const goesOn = await homeOf((saw) => !NO_WAY.test(saw));
+  check(
+    "and Home no longer says so once there's a key",
+    !NO_WAY.test(goesOn),
+    goesOn.slice(0, 1200),
+  );
+  await atHome.close();
   let begun = "";
   for (let i = 0; i < 30; i++) {
     await page.goto(`${base}/agents/ines/tide-keeper?tab=sessions`);

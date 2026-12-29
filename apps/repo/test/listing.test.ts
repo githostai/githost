@@ -4108,7 +4108,7 @@ describe("the owner's listing row", () => {
   it("keeps the computer it waits for while it sleeps, and none from an Account that doesn't say (githost#944)", async () => {
     const run = (
       seq: number,
-      state: "running" | "asleep",
+      state: "running" | "asleep" | "none",
       offline: Ingest.AgentOffline | null,
       trying?: Listing.Trying,
     ): Ingest.StreamEvent => ({
@@ -4118,7 +4118,7 @@ describe("the owner's listing row", () => {
       accountId: AGENT,
       state,
       since: 20,
-      session: "s1",
+      session: state === "none" ? null : "s1",
       resting: null,
       cause: null,
       last: null,
@@ -4191,19 +4191,14 @@ describe("the owner's listing row", () => {
     await deliver(AGENT, [run(8, "asleep", null)]);
     expect(await row()).not.toHaveProperty("trying");
     // Started with nothing to run on, it has no session, and somebody has to give it a way (githost#1194).
-    const none = (seq: number, noWay?: Listing.Trying): Ingest.StreamEvent => ({
-      ...run(seq, "asleep", null, noWay),
-      state: "none",
-      session: null,
-    });
     const noWay = { cause: "no-way-to-run", since: 95, until: null } as const;
-    await deliver(AGENT, [none(9, noWay)]);
+    await deliver(AGENT, [run(9, "none", null, noWay)]);
     expect(await row()).toMatchObject({ trying: noWay, incident: null });
     const needs = () =>
       within((sql) => sql.exec("SELECT needs FROM agent_listing").toArray());
     expect(await needs()).toEqual([{ needs: "stuck" }]);
     // It has begun, or was called off: nothing says it waits any more.
-    await deliver(AGENT, [none(10)]);
+    await deliver(AGENT, [run(10, "none", null)]);
     expect(await row()).not.toHaveProperty("trying");
     expect(await needs()).toEqual([{ needs: null }]);
   });
@@ -6077,6 +6072,17 @@ describe("the owner's listing row", () => {
     expect(stopped).toEqual(spent);
     expect(faulted).toEqual(spent);
     expect({ ...left, headId: spent.headId }).toEqual(spent);
+    // Started with nothing to run on: a member's row is the same as before anybody started it (githost#1194).
+    const before = await held(
+      "run_state = 'none', run_since = NULL, run_session = NULL, run_offline = NULL, run_offline_since = NULL, run_offline_of = NULL, run_window = NULL, spent = 0, needs = NULL",
+    );
+    const noWay = { cause: "no-way-to-run", since: 9, until: null };
+    const started = await held(
+      "needs = 'stuck', run_trying = '" + JSON.stringify(noWay) + "'",
+    );
+    expect(await row(A.person)).toMatchObject({ trying: noWay });
+    expect(before).toMatchObject({ unavailable: false });
+    expect(started).toEqual(before);
     // Nor which agents one cause stopped, which would say it another way.
     for (const path of [
       "/agents/incidents",

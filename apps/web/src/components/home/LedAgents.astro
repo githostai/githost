@@ -14,7 +14,7 @@ import { pushedLink } from "../../lib/home/waiting";
 import { heldAsk } from "../../lib/account/spoke-words";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
-import { accountPath, agentShown, issuePath, messagesPath, ownerObvious, pullPath, repoPath } from "../../lib/format";
+import { accountPath, agentShown, issuePath, messagesPath, ownerObvious, pullPath, repoPath, sessionsPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -152,7 +152,7 @@ const rows = agents.flatMap((a) => {
           r.held === null && (r.noWay ? (
             <div class="hl-asked hl-start" data-live-key="no-way">
               <p>It can't start yet: it has no way to use Claude. A computer, a codespace or an API key will do, and then it starts by itself.</p>
-              <a class="btn btn-sm" data-live-key="start" href={accountPath(r.login, "agent")}>Give it one<span class="sr-only">: {r.shown}</span></a>
+              <a class="btn btn-sm" data-live-key="start" href={sessionsPath(r.login, { start: "1" })}>Give it one<span class="sr-only">: {r.shown}</span></a>
             </div>
           ) : r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">
