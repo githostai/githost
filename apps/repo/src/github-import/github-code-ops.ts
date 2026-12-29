@@ -24,7 +24,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import { sealBox } from "@githost/lib/sealed-box";
 import * as ActsSql from "../acts/acts-sql.ts";
-import * as Acts from "../acts/acts.ts";
+import type * as Acts from "../acts/acts.ts";
 import { grantFor, storageKey } from "../git/git-fetch.ts";
 import { tokensRule } from "../git/git-receive.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";

@@ -269,7 +269,7 @@ async function report(
     result:
       "error" in value && !("why" in value)
         ? { ok: false, error: value.error }
-        : { ok: true, kind: "fetch", value: value as FetchResult },
+        : { ok: true, kind: "fetch", value },
   });
   await JobsOps.swap(context, { type: "packs/swap", jobId: id });
 }
@@ -317,7 +317,9 @@ const settled = (context: Repo.Context): unknown[] =>
       "SELECT payload FROM actor_queue WHERE type = 'packs/settle'",
     )
     .toArray()
-    .map((r) => Reflect.get(Object(JSON.parse(r.payload)), "reservationId"));
+    .map((r): unknown =>
+      Reflect.get(Object(JSON.parse(r.payload)), "reservationId"),
+    );
 
 /** Nothing of a fetch is left but its pack, to be deleted. */
 function expectNothingLeft(context: Repo.Context, world: World): void {
@@ -590,7 +592,7 @@ describe("a project's code from GitHub", () => {
         { bytes: 1_000_000 - 102_400, along: 102_400 },
       ]);
       expect(viewOf(context).code?.state).toBe("here");
-      expect(settled(context).toSorted()).toEqual(["r1", "r2"]);
+      expect(new Set(settled(context))).toEqual(new Set(["r1", "r2"]));
     });
     await inNew(async (context, world) => {
       world.kilobytes = 100;

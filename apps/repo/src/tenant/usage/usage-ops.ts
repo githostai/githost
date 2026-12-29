@@ -453,10 +453,7 @@ function reserve(
   checkReserve(body);
   const limits = limitsOf(sql);
   const before = metersOf(sql, now);
-  if (
-    body.fetching === true &&
-    UsageSql.countFetching(sql) >= MAX_FETCHING
-  )
+  if (body.fetching === true && UsageSql.countFetching(sql) >= MAX_FETCHING)
     throw new HttpError({
       status: 409,
       type: "fetching",
