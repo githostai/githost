@@ -2496,7 +2496,7 @@ class TenantDomain extends DurableObject<Env> {
           context.entity.kind === "User" &&
           context.entity.tenantId === p.id;
         return json(
-          ViewsOps.received(
+          await ViewsOps.receivedFromOthers(
             context,
             theirHome ? null : asked,
             url.searchParams.get("cursor"),

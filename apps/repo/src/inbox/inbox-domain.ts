@@ -68,6 +68,7 @@ import {
 } from "../tenant/tenant-parse.ts";
 import { agentEnded } from "../tenant/reach/agent-standing.ts";
 import * as BlockedOps from "./blocked/blocked-ops.ts";
+import * as PutAwayOps from "./blocked/put-away-ops.ts";
 import * as UnheardSql from "./blocked/unheard-sql.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as GoneSql from "./gone/gone-sql.ts";
@@ -1435,6 +1436,9 @@ class InboxDomain extends DurableObject<Env> {
     const sql = context.sql;
     const now = context.ports.now();
     switch (key) {
+      case "POST /blocked":
+        context.storage.transactionSync(() => PutAwayOps.begin(context));
+        return noContent();
       case "POST /deliver": {
         const d = deliveryOf(await readObject(request));
         if (typeof d === "string") return contract(d);

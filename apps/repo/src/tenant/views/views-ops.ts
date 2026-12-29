@@ -23,6 +23,8 @@ import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as NeedsSql from "../needs/needs-sql.ts";
 import * as Needs from "../needs/needs.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
+import { blockedAmong } from "@githost/directory/blocks";
+import * as BlocksSql from "../blocks/blocks-sql.ts";
 import * as ReachInvitedOps from "../reach/reach-invited-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as FeedOps from "../feed/feed-ops.ts";
@@ -897,6 +899,36 @@ function received(
 }
 
 /**
+ * `received`, without the invitations somebody this account or organization blocks sent, or an agent of theirs
+ * (githost/githost#1176): they wait, and are listed again if the block ends before they run out. A page may be short of
+ * them. The directory, for whose agents they are, only where anybody is blocked here (≤1).
+ */
+async function receivedFromOthers(
+  context: Tenant.Context,
+  accountId: number | null,
+  cursor: string | null,
+  now: number,
+): Promise<Views.ReceivedAnswer> {
+  const page = received(context, accountId, cursor, now);
+  if (page.invitations.length === 0 || BlocksSql.count(context.sql) === 0)
+    return page;
+  const theirs = await blockedAmong(
+    context.directory,
+    context.entity.tenantId,
+    page.invitations.map((i) => i.invitedBy),
+  );
+  return {
+    ...page,
+    invitations: page.invitations.filter(
+      ({ invitedBy }) =>
+        !theirs.has(invitedBy) &&
+        // Its own list has a block at once, where the directory hears of it a moment later.
+        !BlocksSql.anyBlocked(context.sql, [invitedBy]),
+    ),
+  };
+}
+
+/**
  * Whether being in an agent's chain still counts for `p` here: a person in an org's agent's chain
  * stays there after leaving the org, and counts only while they're a member (auth's isChainMember).
  */
@@ -1285,6 +1317,7 @@ export {
   publicWorked,
   receive,
   received,
+  receivedFromOthers,
   repoGone,
   wordsSince,
   requireAgentReader,

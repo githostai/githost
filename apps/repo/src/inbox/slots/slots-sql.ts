@@ -1115,6 +1115,43 @@ function pageSlots(
     .toArray();
 }
 
+/** A slot that waits for its owner, and its thread where it has one that's not put away. */
+type WaitingSlot = SlotRow & { readonly threadId: number | null };
+
+/**
+ * Of the `limit` slots after `after`, by key, those that wait for their owner: something is asked, it's still settling, or
+ * its thread is unread. `walked`: how many it looked at; `last`: the last of them, where there may be more.
+ */
+function pageWaiting(
+  sql: SqlStorage,
+  after: string,
+  limit: number,
+): {
+  readonly waiting: readonly WaitingSlot[];
+  readonly walked: number;
+  readonly last: string | undefined;
+} {
+  const rows = pageSlots(sql, after, limit);
+  const waiting = rows.flatMap(({ key }) => {
+    const slot = selectSlot(sql, key);
+    if (slot === undefined) return [];
+    const thread = sql
+      .exec<{ id: number; unread: number }>(
+        "SELECT thread_id AS id, unread FROM threads WHERE key = ? AND done = 0",
+        key,
+      )
+      .toArray()[0];
+    return slot.ask !== null || slot.due !== null || thread?.unread === 1
+      ? [{ ...slot, threadId: thread?.id ?? null }]
+      : [];
+  });
+  return {
+    waiting,
+    walked: rows.length,
+    last: rows.length === limit ? rows.at(-1)?.key : undefined,
+  };
+}
+
 /** The slots go: past retention, with nothing due. */
 function dropSlots(sql: SqlStorage, keys: readonly string[]): void {
   sql
@@ -1169,6 +1206,7 @@ export {
   heldMessages,
   dropSlots as dropAll,
   pageSlots as page,
+  pageWaiting,
   countHeld,
   countReady,
   LANE,

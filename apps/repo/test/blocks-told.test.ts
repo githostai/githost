@@ -1,6 +1,10 @@
 // The directory's copy of whom an account blocks (githost/githost#1176), told by its Tenant.
 import { env } from "cloudflare:workers";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { reads as directoryReads } from "@githost/directory/d1";
@@ -156,7 +160,13 @@ describe("whom an account blocks, told to the directory", () => {
       );
       sql.exec(migration0002);
     });
-    await at(OWNER, (context) => BlocksTell.queueUntold(context));
+    // The object starts afresh, and somebody asks it something that has nothing to do with telling.
+    await evictDurableObject(tenantOf(OWNER));
+    const asked = await tenantOf(OWNER).fetch("https://do.local/blocks", {
+      headers: { authorization: "Bearer " + (await signedIn()) },
+    });
+    await asked.text();
+    expect(asked.status).toBe(200);
     await settle(OWNER);
     expect(await told(OWNER)).toEqual([CROW]);
   });

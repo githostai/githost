@@ -93,6 +93,16 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 14 },
   },
   {
+    aspect: "blocked",
+    method: "POST",
+    path: "/blocked",
+    accepts: [service(["repo"], "deliver")],
+    subrequests: 0,
+    summary:
+      "This Inbox's person blocked somebody (their Tenant, once the directory has it): what already waits for them from that one, or an agent of theirs, is put away, a page at a time on the queue. Idempotent. 204.",
+    rows: { read: 10, written: 6 },
+  },
+  {
     aspect: "inbox",
     method: "PUT",
     path: "/retired",

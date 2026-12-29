@@ -613,8 +613,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api", "web"], "admin")],
     subrequests: 2 + TOLD_AT_ONCE,
     // The owners read twice, 100 at most each (OwnersSql.selectOwnerIds); measured at 247 and 27 with 150,
-    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363): 44 written since the log has an index by who (githost#916).
-    rows: { read: 270, written: 45 },
+    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363): 47 written since the log has an index by who
+    // (githost#916) and the directory is told that the block ended (githost#1176).
+    rows: { read: 270, written: 52 },
     summary:
       "A site administrator (whom api or web has asked auth about) names an owner of an organization nobody can run, at once and with no invitation: the directory says no owner can act and this person can (1), and their home hears it (1). Refuses has-owner, where any owner can act, owners-changed, when they did meanwhile, and not-a-user.",
   },
@@ -2416,10 +2417,11 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/views/invitations",
     accepts: [principal],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "At the principal's home: the invitations it has received from other Tenants, unexpired, oldest first, ≤100 a page with `cursor`. Each names its tenantId, where it's accepted or declined. With ?accountId=, an agent's homed here, for whoever answers for it (its person, or an owner of its org: the agent's owner from the directory, 1; the org's Tenant asked, 1); anyone else 404.",
-    rows: { read: 10, written: 0 },
+      "At the principal's home: the invitations it has received from other Tenants, unexpired, oldest first, ≤100 a page with `cursor`. Each names its tenantId, where it's accepted or declined. With ?accountId=, an agent's homed here, for whoever answers for it (its person, or an owner of its org: the agent's owner from the directory, 1; the org's Tenant asked, 1); anyone else 404. Those from somebody this account or organization blocks, or an agent of theirs, are left out: the directory says whose an agent is, where anybody is blocked (1).",
+    // The page (RECEIVED_PAGE), and the block list counted and looked in for each.
+    rows: { read: 1_310, written: 0 },
   },
   {
     aspect: "stops",

@@ -2885,6 +2885,29 @@ function readSubjects(
 }
 
 /**
+ * Whose doing it is that a slot waits for its owner: whoever asked what's asked, and whoever did what hasn't been heard.
+ * Where the slot doesn't say of a change whose it was, whoever changed it last.
+ */
+function sayersOf(row: SlotsSql.SlotRow): readonly number[] {
+  const now = SlotsSql.heldOf(row.now);
+  const ids = new Set(stored(row.by, idsOf) ?? []);
+  const last = stored(row.actor, actorOf)?.accountId;
+  const say = (id: number | null | undefined): void => {
+    const by = id ?? last;
+    if (by !== undefined) ids.add(by);
+  };
+  if (Asks.isAskKind(row.ask)) say(Asks.askedBy(row.ask, now));
+  for (const k of differing(SlotsSql.heldOf(row.seen), now)) {
+    // Beside the words they come with, which say whose they are.
+    if (k === "comments" || k === "mention") continue;
+    const held = now[k];
+    say(k.startsWith(WROTE) ? wroteOf(k, held?.[0] ?? "")?.by : held?.[3]);
+  }
+  if (ids.size === 0) say(last);
+  return [...ids];
+}
+
+/**
  * A thread its reader keeps for later is unread again (githost#793). The words last read there, and a mention
  * in them, are unread with it, so what it asked is ready again. Nothing rings: they know of it, and it says when it happened, not when they pressed.
  */
@@ -3039,6 +3062,7 @@ export {
   offer,
   pending,
   readSubjects,
+  sayersOf as sayers,
   setAside,
   unread,
   rewriteSlot as rewrite,

@@ -14724,6 +14724,62 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
     expect(await stored(name)).not.toContain(SECRET);
   });
 
+  it("puts away what already waits from them when its person blocks them, and tells nobody", async () => {
+    const name = await fresh("person");
+    const asks = (n: number, actor: Inbox.ActorRef): Inbox.Delivery =>
+      delivery(n, {
+        event: "ask" + String(n),
+        actor,
+        reason: "review_requested",
+        state: { v: 10, now: { review: "1" }, was: { review: "0" } },
+      });
+    const stranger = { ...member, accountId: A.stranger };
+    await deliver(name, asks(1, stranger));
+    await deliver(name, asks(2, bot));
+    await deliver(name, asks(3, member));
+    // Somebody else has written on this one since.
+    await deliver(name, asks(4, stranger));
+    await deliver(
+      name,
+      delivery(4, {
+        event: "since",
+        actor: member,
+        reason: "subscribed",
+        state: { v: 20, now: { comments: "1" }, was: { comments: "0" } },
+      }),
+    );
+    const sent = await ok(name, "POST", "/messages", as("stranger"), {
+      text: SECRET,
+      repoId: null,
+    });
+    const state = (): Promise<unknown> =>
+      ok(
+        name,
+        "GET",
+        "/messages/" + String(Reflect.get(Object(sent), "messageId")),
+        as("stranger"),
+      );
+    await settle(name);
+    const ready = async (): Promise<number[]> =>
+      (
+        (await ok(name, "GET", "/ready", as("person"))) as Inbox.ReadyAnswer
+      ).groups
+        .flatMap((g) => g.asks.map((a) => a.subject.number ?? 0))
+        .toSorted((a, b) => a - b);
+    expect(await ready()).toEqual(expect.arrayContaining([1, 2, 3, 4]));
+    expect((await titles(name, "person")).length).toBe(5);
+    const before = await state();
+    await block("person", A.stranger);
+    await ok(name, "POST", "/blocked", repoSvc("deliver"));
+    await settle(name);
+    expect(await ready()).toEqual([3, 4]);
+    expect((await titles(name, "person")).toSorted()).toEqual([
+      "Issue 3",
+      "Issue 4",
+    ]);
+    expect(await state()).toEqual(before);
+  });
+
   it("keeps a message's id and time alone, and answers its sender as one nobody has read", async () => {
     const sent = { text: SECRET, repoId: null, sentId: "s-1" };
     const answers: unknown[] = [];

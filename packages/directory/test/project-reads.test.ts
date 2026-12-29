@@ -1005,6 +1005,24 @@ void describe("the Projects of others that name somebody (githost#1175)", () => 
     assert.deepEqual((await sharedProjects(r, 8, undefined)).owners, []);
   });
 
+  void it("without anybody the account blocks, and with them again once it doesn't", async () => {
+    const d1 = given([
+      [3, 1, 10],
+      [4, 5, 30],
+    ]);
+    const owners = async () =>
+      (await sharedProjects(reads(d1), 9, undefined)).owners.map(
+        (o) => o.login,
+      );
+    // Somebody else's list is theirs.
+    d1.db.exec(
+      "INSERT INTO blocks (owner_id, blocked_id) VALUES (8, 3), (9, 4)",
+    );
+    assert.deepEqual(await owners(), ["acme"]);
+    d1.db.exec("DELETE FROM blocks WHERE owner_id = 9");
+    assert.deepEqual(await owners(), ["bob", "acme"]);
+  });
+
   void it("with the account's own agents that each names too, by name", async () => {
     const d1 = given([
       [3, 1, 10],

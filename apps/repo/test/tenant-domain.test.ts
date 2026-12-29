@@ -11814,10 +11814,10 @@ describe("an organization whose owners can't all act", () => {
     );
     expect((await ownersTold()).length).toBe(100);
     // Measured with the request's own rows and the alarm's: within each route's and the message's `rows`.
-    // Measured at 251 read and 44 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
+    // Measured at 251 read and 47 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
     // now (tenant-routes' and reach-actor's `rows`): the owners are read 100 at most, whatever there are.
     expect(named.read).toBeLessThanOrEqual(270);
-    expect(named.written).toBeLessThanOrEqual(45);
+    expect(named.written).toBeLessThanOrEqual(52);
     expect(queued.read).toBeLessThanOrEqual(115);
     expect(queued.written).toBeLessThanOrEqual(2);
     expect(told.read).toBeLessThanOrEqual(115);
@@ -20149,6 +20149,31 @@ describe("the feed and reviews, as a reader sees them", () => {
         invitedBy: A.person,
       }),
     ]);
+    // Not while they block whoever invited them, or whose agent did; and again once they don't.
+    for (const [who, by] of [
+      [A.person, A.person],
+      [A.person, A.agent],
+      [A.member, A.person],
+    ] as const) {
+      await runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_d: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql.exec(
+            "UPDATE received_invitations SET invited_by = ?",
+            by,
+          ),
+      );
+      const before = await received();
+      await ok(home, "PUT", "/blocks/" + String(who), as("stranger"));
+      await env.directory
+        .prepare("INSERT INTO blocks (owner_id, blocked_id) VALUES (?, ?)")
+        .bind(A.stranger, who)
+        .run();
+      expect(await received()).toEqual(who === A.member ? before : []);
+      await ok(home, "DELETE", "/blocks/" + String(who), as("stranger"));
+      await env.directory.prepare("DELETE FROM blocks").run();
+      expect(await received()).toEqual(before);
+    }
     // Only the invitee's own: another account at the same home reads none.
     expect(await ok(home, "GET", "/views/invitations", as("person"))).toEqual({
       invitations: [],
