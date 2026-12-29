@@ -1916,6 +1916,11 @@
       "commands": ["gh variable list"]
     },
     {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/variables/V_ENV",
+      "commands": ["gh api"]
+    },
+    {
       "method": "DELETE",
       "path": "/repos/gwen/more-{R}/actions/variables/V_REPO",
       "commands": ["gh variable delete"]
