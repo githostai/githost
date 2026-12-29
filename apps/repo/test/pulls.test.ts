@@ -1927,15 +1927,17 @@ describe("pulls: reviews", () => {
 
   it("somebody's word to the agent asked for a review leaves it that agent's move, and one that names the author doesn't (githost#1197)", async () => {
     const LEAD = AGENT_IDS + 9_001;
+    const MAKER = AGENT_IDS + 9_002;
     const lead = acting(LEAD, "read", OTHER);
+    const maker = acting(MAKER, "write", OWNER);
     const other = acting(OTHER, "write");
     /** Whose move it is once `by` has written, naming `names`, where the lead was asked to review. */
     const after = (by: Issues.Acting, names: readonly number[]) =>
       withCollab((access) => {
-        const n = open(access).number;
+        const n = open(access, "feature", false, maker).number;
         PullsOps.requestReviewers(
           access,
-          agent,
+          maker,
           { number: n, accounts: [LEAD], teams: [], mode: "add" },
           T0 + 1,
         );
@@ -1948,11 +1950,11 @@ describe("pulls: reviews", () => {
         PullsOps.refreshWaiting(access, n);
         return PullsSql.select(access.context.sql, 1001, n)?.waitingOn;
       });
-    const author = { kind: "author", accounts: [AGENT] };
+    const author = { kind: "author", accounts: [MAKER] };
     const leads = { kind: "reviewers", accounts: [LEAD] };
     expect({
       toLead: await after(other, [LEAD]),
-      toBoth: await after(other, [LEAD, AGENT]),
+      toBoth: await after(other, [LEAD, MAKER]),
       toNobody: await after(other, []),
       // The lead's own answer is for the author, whomever it names.
       byLead: await after(lead, [LEAD]),
