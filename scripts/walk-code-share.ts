@@ -3,13 +3,13 @@
 //
 //   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 LOOK_OUT=<folder> node scripts/look.ts --walk scripts/walk-code-share.ts
 //
-// FROM is a public project whose code takes a minute or more.
+// FROM is a public project whose code takes minutes: a smaller one (git/git) has arrived within two looks.
 import type { Locator } from "playwright-core";
 import type { Walk } from "./look.ts";
 
 export const minutes = 20;
 
-const FROM = process.env["FROM"] ?? "git/git";
+const FROM = process.env["FROM"] ?? "kubernetes/kubernetes";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check } = w;
@@ -66,8 +66,20 @@ export default async function walk(w: Walk): Promise<void> {
     if (Date.now() - began > 12 * 60_000) break;
     await page.waitForTimeout(500);
   }
-  const shares = said.filter((s) => /\d+% of the code has arrived/.test(s));
-  check("the open page's share moves by itself", shares.length > 1, said);
+  const sharesOf = (words: RegExp): number[] =>
+    said.flatMap((s) => {
+      const share = words.exec(s)?.[1];
+      return share === undefined ? [] : [Number(share)];
+    });
+  const arriving = sharesOf(/^(\d+)% of the code has arrived/);
+  const checking = sharesOf(/^Checking the code: (\d+)%/);
+  check("the open page's share moves by itself", arriving.length > 1, said);
+  for (const [what, shares] of Object.entries({ arriving, checking }))
+    check(
+      `${what} never goes back`,
+      shares.every((share, i) => i === 0 || share > (shares[i - 1] ?? 0)),
+      shares,
+    );
   check("the front page says it too", /\d+%/.test(front), front);
   await page.goto(at);
   check(
