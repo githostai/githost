@@ -23,6 +23,7 @@ import * as JobsOps from "../src/packs/jobs-ops.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import { canStill } from "../src/repo/can.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
@@ -709,6 +710,11 @@ describe("a project's code from GitHub", () => {
         expect(viewOf(context).state).toBe("running");
         await report(context, world, twice);
         await step(context, world);
+        // As its row has it, though the landing had begun to make GitHub's the default.
+        expect(context.entity.defaultBranch).toBe(
+          RepoSql.select(context.sql)?.defaultBranch,
+        );
+        expect(context.entity.defaultBranch).not.toBe("trunk");
         expectNothingLeft(context, world);
         await step(context, world);
       }
