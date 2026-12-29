@@ -117,7 +117,7 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly budgets: boolean | null;
   /** A container's size, as the last start that chose one asked; null for the engine's default. */
   readonly size: AgentSize | null;
-  /** A container's image, as the last start that chose one asked; null for the engine's default. */
+  /** A container's image: the base its repository's file asks for, or what a start chose; null for the default. */
   readonly image: AgentImage | null;
   /** A self-hosted runner's: when its socket last closed with none left, ms; null if it never has. */
   readonly leftAt: number | null;
@@ -568,6 +568,11 @@ interface ContainerDef extends RunnerQueueRef {
   readonly size?: AgentSize | undefined;
   /** The image its start asked for, kept from then on; absent keeps what it has. */
   readonly image?: AgentImage | undefined;
+  /**
+   * The base its repository's devcontainer.json asks for, which runs in place of `image`; null when it asks for none,
+   * so one that an earlier file asked for goes (githost#1204). Absent, nobody read the file, and it keeps what it has.
+   */
+  readonly base?: AgentImage | null | undefined;
   /**
    * The least size its start needs (a devcontainer's hostRequirements): the size it has, or `size`, is
    * raised to it, and never lowered by it.
