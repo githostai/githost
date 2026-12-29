@@ -41,17 +41,20 @@ void test("says what closed pull requests' commits take, and which stayed on Git
   assert.deepEqual(commitsLeft(undefined), []);
   assert.deepEqual(commitsLeft(commits), []);
   assert.deepEqual(commitsLeft({ ...commits, state: "coming", left: 2 }), []);
-  const [left] = commitsLeft({
+  const left = commitsLeft({
     ...commits,
     state: "missing",
     left: 1,
     why: "no-room",
   });
-  assert.equal(left?.what, "Commits of 1 closed pull request");
-  assert.match(left?.why ?? "", /no storage left/);
+  assert.deepEqual(
+    left.map((one) => one.what),
+    ["Commits of 1 closed pull request"],
+  );
+  assert.match(left.map((one) => one.why).join(), /no storage left/);
   // In the line at the top, for whoever would delete the project on GitHub.
   assert.equal(
-    leftInShort(left === undefined ? [] : [left]),
+    leftInShort(left),
     "Some of it is only on GitHub: commits of 1 closed pull request.",
   );
 });

@@ -6,10 +6,14 @@
 //   on, its page says how many stayed on GitHub, and each of those links there.
 // - **A few thousand at a time,** each fetch one pack job as the code's own is (github-code-ops.ts), through the same door
 //   and with the same things asked first. What it stores is counted as the owner's, like everything else here.
-// - **No clone is given them.** Their pack is listed hidden, and the pull requests' heads are kept but not shown
-//   (PullsCopied.commitsCame).
+// - **No ordinary clone is given them.** Their pack is listed hidden, and the pull requests' heads aren't among what a
+//   clone may reach (PullsCopied.commitsCame). They do show as `refs/pull/<n>/head`, as GitHub's do, to whoever lists
+//   every ref or makes a mirror clone, and are sent to whoever asks for one.
 // - **A pull request comes whole or not at all:** its head, the commit it was compared with and its merge, since reclaim
 //   walks from each. The engine says which are (`whole`).
+// - **They bring nothing back that was removed here for good.** Nobody sends them, and one may still hold on GitHub what
+//   somebody had removed from this repository. Once there's a removal, the rest stay there: looked at before each fetch,
+//   and as it lands.
 // - **One that can't be taken doesn't keep the others away.** A fetch is refused whole, so a refused one is asked for
 //   again in halves, down to the pull request that caused it.
 //
@@ -115,6 +119,24 @@ function leaveRest(
   );
 }
 
+/**
+ * One line as a fetch of them begins and one as it ends, however it does, so one under way can be found. A release that
+ * doesn't know of them would never end its job, which holds up every repack and clean-up there (githost#1025). Ids alone.
+ */
+function logFetch(
+  context: Repo.Context,
+  run: string,
+  commits: "coming" | "ended",
+): void {
+  console.log(
+    JSON.stringify({
+      githubCommits: commits,
+      repo: `r${String(context.entity.repoId)}`,
+      run,
+    }),
+  );
+}
+
 /** The next step of a copy whose commits are next. Begins a fetch (the payer 1, the engine 1), or lands one (githost tokens 2). */
 async function step(
   access: Repo.ContextAccess,
@@ -144,6 +166,11 @@ async function step(
   storage.transactionSync(() => {
     if (!isStill(context, row)) return;
     const now = Date.now();
+    logFetch(context, row.run, "ended");
+    if (PacksSql.hasRemoval(sql)) {
+      GithubCodeOps.letGo(context, row, "a commit was removed here", now);
+      return leaveRest(context, row, "removal", now);
+    }
     if (result?.why === undefined && result?.whole !== undefined)
       return land(context, row, fetch, { ...result, whole: result.whole }, now);
     GithubCodeOps.letGo(context, row, "its commits didn't come", now);
@@ -177,6 +204,10 @@ async function fetchBegins(
       goOn(context, row, kept, now + IN_LINE_MS);
     });
   if (PacksSql.selectJobRunning(sql)) return inLine();
+  if (PacksSql.hasRemoval(sql))
+    return inTransaction((now) => {
+      leaveRest(context, row, "removal", now);
+    });
   const packs = PacksSql.select(sql);
   const stored = packs.reduce((n, p) => n + p.bytes, 0);
   const asked = Math.min(
@@ -238,6 +269,7 @@ async function fetchBegins(
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + deadline },
     );
     GithubImportSql.setCommits(sql, row.run, kept, fetch);
+    logFetch(context, row.run, "coming");
     return true;
   });
   if (!begun) return inLine();
@@ -277,6 +309,7 @@ async function fetchBegins(
         return;
       const then = Date.now();
       GithubCodeOps.letGo(context, at, "not started", then);
+      logFetch(context, at.run, "ended");
       tryAgain(context, at, then);
     });
   }
@@ -406,6 +439,7 @@ function drop(
 ): void {
   if (!isNext(row) || row.fetch === null) return;
   GithubCodeOps.letGo(context, row, "the copy ended", now);
+  logFetch(context, row.run, "ended");
   GithubImportSql.setCommits(context.sql, row.run, keptNow(row), null);
 }
 

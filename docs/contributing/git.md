@@ -76,6 +76,10 @@ git's client here: the engine asks GitHub for every branch and tag, and takes th
   refuses a whole request for one commit it doesn't have, before it sends any pack. So a base or a merge commit it refuses is left
   out and the rest are asked for again. The answer's `whole` says which pull requests have all of their commits here, and some can
   when no pack was needed.
+- **Going back to a release that doesn't know of that fetch means stopping the copies first.** Nothing there would ever end its job,
+  and until it ends the repository gets no repack, clean-up or removal of commits. Each has a line as it begins,
+  `{"githubCommits":"coming","repo":"r…","run":"…"}`, and one with `ended`. Stopping the copy on the newer release ends the fetch
+  properly. Any other copy still running is worth stopping too: one that finishes on the older release never gets these commits.
 
 ## Serving a clone
 

@@ -136,6 +136,8 @@ type GithubImportCommitsLeft =
   | "too-large"
   /** GitHub, or githost, had trouble again and again. */
   | "trouble"
+  /** Somebody has had a commit removed here for good, and one of them could bring it back. */
+  | "removal"
   /** Too many of them hold something that can't be taken here. */
   | "refused";
 

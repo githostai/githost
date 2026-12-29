@@ -139,7 +139,8 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
   the copy. Each pull request's head, base and merge have to be here before it holds any of them, since the clean-up walks from each
   (`PullsCopied.commitsCame`). Their pack is listed hidden, and `pulls.commits_apart` keeps their heads out of what a clone
   may reach, so clones stay the size they were. The engine takes a fetch whole or not at all, so a refused one is asked for again in
-  halves, down to the pull request that caused it.
+  halves, down to the pull request that caused it. Once somebody has had a commit removed from the repository for good, the rest stay
+  on GitHub, since one of them could bring it back.
 - **What's only on GitHub is found out beside a list's first page** (`findOnlyThere`), one question a list, so no step asks more than twice.
   Whether a wiki has pages is something only github.com says, so it's asked without the token, and for a public project alone.
 - **Whoever began it hears once when it ends** (`tellEnded`), unless somebody stopped it. A later end takes the earlier line's place.

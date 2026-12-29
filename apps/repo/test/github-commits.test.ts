@@ -454,6 +454,57 @@ describe("the commits of closed pull requests", () => {
     });
   });
 
+  it("land five thousand at a time", async () => {
+    const MANY = 5000;
+    await inCopy(MANY, async (context, world) => {
+      await step(context, world);
+      const { asked } = jobOf(world);
+      expect(asked).toHaveLength(MANY);
+      await report(context, world, brought(asked));
+      // Measured here at 49 ms, its transaction and all.
+      await step(context, world);
+      expect(viewOf(context).commits).toMatchObject({ came: MANY });
+    });
+  }, 120_000);
+
+  it("bring nothing back once somebody has a commit removed here for good", async () => {
+    const remove = (context: Repo.Context, state: string): void => {
+      context.sql.exec("DELETE FROM commit_removals");
+      context.sql.exec(
+        "INSERT INTO commit_removals (commit_oid, state, asked_by_id, asked_at) VALUES (?, ?, ?, 1)",
+        oid(40),
+        state,
+        OWNER,
+      );
+    };
+    const LEFT = {
+      state: "done",
+      stopped: null,
+      commits: { state: "missing", came: 0, left: 2, why: "removal" },
+    };
+    // Before they're asked for.
+    await inCopy(2, async (context, world) => {
+      remove(context, "gone");
+      await finish(context, world);
+      expect(world.started).toEqual([]);
+      expect(viewOf(context)).toMatchObject(LEFT);
+    });
+    // Asked for once one that came to nothing is there, and another begins before they land.
+    await inCopy(2, async (context, world) => {
+      remove(context, "refused");
+      await step(context, world);
+      const { job } = jobOf(world);
+      remove(context, "looking");
+      await report(context, world, brought([1, 2]));
+      await finish(context, world);
+      expect(holding(context)).toEqual([]);
+      expect(PacksSql.select(context.sql)).toEqual([]);
+      expect(garbage(context)).toContain(job.key);
+      expect(settled(context)).toEqual(["r1"]);
+      expect(viewOf(context)).toMatchObject(LEFT);
+    });
+  });
+
   it("takes no more than there's room for, and waits its turn without counting a try", async () => {
     await inCopy(1, async (context, world) => {
       world.busy = true;

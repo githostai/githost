@@ -266,6 +266,8 @@ const COMMITS_LEFT: Readonly<
   "too-large":
     "With them, this repository would be larger than githost can open.",
   trouble: "They couldn't be fetched, after several tries.",
+  removal:
+    "A commit was removed here for good, and one of them could bring it back.",
   refused: "Too many of them hold something that can't be taken here.",
 };
 
