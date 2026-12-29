@@ -84,7 +84,7 @@ const sender =
     const { AuthService } = env;
     return (
       (await getPage({ AuthService, token }, { url })) ??
-      (await fetch(url, init))
+      Object.assign(await fetch(url, init), { alone: true as const })
     );
   };
 

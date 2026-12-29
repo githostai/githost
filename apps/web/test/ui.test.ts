@@ -2999,7 +2999,7 @@ void describe("server rendering", () => {
         header,
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
-      assert.doesNotMatch(header, /Goal not done|goes on (?:when|once)/);
+      assert.doesNotMatch(header, /Goal open|goes on (?:when|once)/);
       // What it said last is told as before or after her words, never as before its rest alone.
       if (path === "")
         assert.match(
@@ -4427,7 +4427,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
     assert.doesNotMatch(idle, /billing#machines/);
-    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
+    assert.match(idle, /check_run<\/code>\./);
     // Somebody who writes here turns CI off, sees who did, and turns it back on; each button says which way.
     const turn = (cookie: string, action: string) =>
       fetch(`${base}/acceptance/atlas/actions?workflow=1`, {
@@ -4590,6 +4590,35 @@ void describe("server rendering", () => {
     );
     // The job's stored log, step by step; a long one says where the page stops reading it.
     const job = await (await get("/acceptance/atlas/actions/jobs/22")).text();
+    // What the job said of itself comes first, with githost's own address a link and no file named; then what it said
+    // of files, the first few and the rest a press away; then how many more there are. All before its steps.
+    const said = job.indexOf("no value here: DEPLOY_KEY");
+    assert.ok(said > 0, "why it may have failed");
+    assert.match(
+      job,
+      /<a href="\/acceptance\/atlas\/settings\/secrets\/actions">http[^<]*\/settings\/secrets\/actions<\/a>/,
+    );
+    assert.doesNotMatch(job, /\.github, line 1/);
+    const lines = [1, 2, 3, 7].map((n) =>
+      job.indexOf(`unused import ${String(n)}`),
+    );
+    const press = job.indexOf("Show 5 more annotations");
+    const order = [said, lines[0], lines[1], press, lines[2], lines[3]];
+    assert.deepEqual(
+      order,
+      order.toSorted((a, b) => Number(a) - Number(b)),
+    );
+    assert.match(
+      job,
+      /href="\/acceptance\/atlas\/blob\?ref=c{40}&amp;path=src%2Fparse\.ts#L4"/,
+    );
+    assert.match(job, /It made 1 more\./);
+    assert.ok(job.indexOf('id="log-h"') > press, "before its steps");
+    // A job that made none says nothing of them.
+    assert.doesNotMatch(
+      await (await get("/acceptance/atlas/actions/jobs/21")).text(),
+      /aria-label="Annotations"/,
+    );
     // A job whose run was deleted is still linked from its commit's checks: it says so, and how it ended.
     const ofDeleted = await get("/acceptance/atlas/actions/jobs/27");
     assert.equal(ofDeleted.status, 410);
@@ -9684,7 +9713,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       held,
-      /ada\/old can(&#39;|')t be created: a deleted repository holds this name/,
+      /ada\/old was deleted, and its name is kept for 90 days[^<]*<a href="\/settings\/repositories"[^>]*>See deleted repositories<\/a>/,
     );
     // An owner she can't create for is refused before any call.
     const other = await (
@@ -10644,12 +10673,12 @@ void describe("server rendering", () => {
     assert.ok(own.indexOf('data-agent="ada/builder-1"') < own.indexOf(lamp));
     assert.match(
       lamp.slice(0, lamp.indexOf("</li>")),
-      /Goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
+      /It stopped <time[\s\S]*? with its goal still open, and goes on when you write to it\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
     );
     const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
     assert.match(
       bell.slice(0, bell.indexOf("</li>")),
-      /class="sr-chosen"[^>]*>Goal not done\. It stopped for now <time[^>]*>[^<]*<\/time>\.[\s\S]*? set the goal, and was told that it stopped\./,
+      /class="sr-chosen"[^>]*>It stopped <time[^>]*>[^<]*<\/time> with its goal still open\.[\s\S]*? set the goal, and was told that it stopped\./,
     );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));

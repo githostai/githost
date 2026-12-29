@@ -1,5 +1,5 @@
 // A walk, not a test: what a saved key and a person's Claude key are, inside a real machine
-// (the wiki's How-an-agent-uses-a-key-it-never-sees). The real Claude Code runs in an agent's real container, its model a stand-in that has it run the
+// (docs/contributing/secrets.md). The real Claude Code runs in an agent's real container, its model a stand-in that has it run the
 // commands given here (tests/runner/container/stand-in.ts). Every value is made up, and nothing leaves this machine.
 //
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&

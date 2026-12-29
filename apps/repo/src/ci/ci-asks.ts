@@ -50,6 +50,7 @@ const STARTS: ReadonlyMap<string, ReadonlySet<string> | null> = new Map([
     ]),
   ],
   ["issue_comment", new Set(["created", "edited", "deleted"])],
+  ["workflow_run", new Set(WEBHOOK_EVENTS.workflow_run)],
 ]);
 
 /** The most events, types of one, and characters of a name kept: GitHub has 33 events and 21 types. */

@@ -70,7 +70,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(3_000);
   const need = async (name: string): Promise<string> => {
     await page.goto(`${base}/agents/harbor/${name}`);
-    const line = page.locator(".ah-need", { hasText: "It left off" });
+    const line = page.locator(".ah-need", { hasText: "goes on" });
     await line.waitFor().catch(async (e: unknown) => {
       const r = await fetch(`${base}/api/v3/users/harbor/${name}/goal`, {
         headers: { authorization: `Bearer ${seed.token}` },
@@ -90,8 +90,7 @@ export default async function walk(w: Walk): Promise<void> {
   const hers = await need(HERS);
   check(
     "the one whose goal is hers goes on when she writes to it",
-    hers ===
-      "It left off, and it goes on when you write to it. You can also change the goal.",
+    hers === "It goes on when you write to it.",
     hers,
   );
   const pictures = async (name: string, of?: Locator): Promise<void> => {
@@ -157,14 +156,19 @@ export default async function walk(w: Walk): Promise<void> {
   // The list knows it too, and asks nothing of her for it (githost#1130).
   const leads = page.locator(`[data-agent="harbor/${LEAD}"]`);
   let list = "";
-  for (let i = 0; i < 15 && !list.includes("Goal not done"); i++) {
+  for (
+    let i = 0;
+    i < 15 && !list.includes("while agents it started work");
+    i++
+  ) {
     await page.goto(`${base}/agents`);
     list = (await leads.first().innerText()).replace(/\s+/g, " ");
-    if (!list.includes("Goal not done")) await page.waitForTimeout(5_000);
+    if (!list.includes("while agents it started work"))
+      await page.waitForTimeout(5_000);
   }
   check(
     "the list says that its agents work, with nothing for her to do",
-    /Goal not done\. It stopped for now [^.]{1,30}, while agents it started work\./.test(
+    /It stopped for now [^.]{1,30}, while agents it started work\./.test(
       list,
     ) && !list.includes("when you write to it"),
     list,
@@ -174,8 +178,9 @@ export default async function walk(w: Walk): Promise<void> {
     .first()
     .innerText();
   check(
-    "the list says of one with nobody under it what its page says",
-    alone.includes("It left off"),
+    "the list says of one with nobody under it that it waits for her",
+    alone.includes("Waiting for you") &&
+      alone.includes("with its goal still open"),
     alone,
   );
   await pictures("lead-in-list", leads.first());
@@ -184,7 +189,7 @@ export default async function walk(w: Walk): Promise<void> {
   const row = page.locator(`[data-agent="harbor/${ITS}"]`);
   for (let i = 0; i < 15; i++) {
     await page.goto(`${base}/agents`);
-    if ((await row.getByText("Goal not done").count()) > 0) break;
+    if ((await row.getByText("with its goal still open").count()) > 0) break;
     await page.waitForTimeout(5_000);
   }
   await row.scrollIntoViewIfNeeded();

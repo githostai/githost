@@ -27,6 +27,7 @@ import migration0050 from "../../migrations/ci/0050-environment-variables.sql";
 import migration0051 from "../../migrations/ci/0051-workflow-run.sql";
 import migration0052 from "../../migrations/ci/0052-concurrency-queue.sql";
 import migration0053 from "../../migrations/ci/0053-environment-variables-by.sql";
+import migration0054 from "../../migrations/ci/0054-workflow-run-starts.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import type * as Merge from "../merge/merge.ts";
@@ -97,6 +98,12 @@ const ciMigrations: readonly Migration[] = [
     version: 53,
     name: "environment-variables-by",
     sql: migration0053,
+  },
+  {
+    aspect: "ci",
+    version: 54,
+    name: "workflow-run-starts",
+    sql: migration0054,
   },
 ];
 

@@ -97,7 +97,9 @@ Into an empty repository it brings the code first, then the rest.
   `repository` is `owner/name` on github.com. A private repository needs a `token`. Without one,
   githost asks GitHub as its own app, whose requests every such copy shares. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
   `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that githost has asked GitHub for as much as it
-  may for now (`github-limit`, and `message` says how long to wait) or can't ask it (`github-down`).
+  may for now (`github-limit`, and `message` says how long to wait), that it can't ask it (`github-down`), or that it needs
+  a `token` (`github-alone`): a githost with no GitHub app of its own shares what GitHub answers with everybody at its
+  internet address, so waiting may not help.
 - `GET …/github-import` (whoever may read the issues and pull requests) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, releases, reviewed, elsewhere, code?, onlyThere?}`,
   or `null` when nothing was copied. `state` is `running`, `stopped` or `done`; `came` and `missed` count
   things by kind; `waitUntil` is when it asks GitHub again. `pulls` is false for a copy made before pull
