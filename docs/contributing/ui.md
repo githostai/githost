@@ -287,6 +287,11 @@ and scripts read the status and not the words.
 **During a deploy** a Worker may briefly answer 503 with a `claims-*` type. A page waits it out once, then says "githost is
 updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it wasn't saved, and isn't reloaded away.
 
+**A page whose opening counts isn't given out before it's opened.** Browsers fetch pages ahead of a click, and say so in
+`Sec-Purpose`. Opening a notification reads it, and opening Home begins a visit, so those two answer such a request with an
+error before they read or write anything (`src/lib/fetched-ahead.ts`). The browser throws the error away and asks again once
+the person arrives, which also works with no scripts. Any page whose GET writes something needs the same line.
+
 **When a repository has more visitors than its engine has room for,** a page somebody signed out is opening says so, and opens
 by itself once there's room (`pages/-/busy.astro`). Nobody signed in is turned away.
 
