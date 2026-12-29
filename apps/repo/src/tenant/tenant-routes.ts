@@ -569,10 +569,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
       "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent of the org's or of a member's joins at once, as a member only, and its person is told where somebody else did it: its owner is read from the directory when it isn't known here (≤1); 422 not-a-member where they aren't one. An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
-    // Measured 41 read and 19 written changing a role, at 5 and 120 of everything. Inviting an account
+    // Measured 42 read and 23 written changing a role, at 5 and 120 of everything, the message that tells
+    // the person among them (told/person, githost#1175: 4 to 6 written). Inviting an account
     // counts the live invitations through invitations_live, as POST /reach/invitations does: 271 read
     // with 240 live, and 1,000 at most.
-    rows: { read: 1_060, written: 26 },
+    rows: { read: 1_060, written: 30 },
   },
   {
     aspect: "reach",
@@ -771,7 +772,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "Remove a team member (an org owner, or the team's maintainer); their home's source is cleared in the request (1).",
-    rows: { read: 30, written: 18 },
+    // Measured 28 read and 17 written at 5 and 120 of everything, and 29 and 21 whole in the system suite
+    // (access-removed, 2026-12-28): the message that tells the person is 3 and 6 of it (told/person, githost#1175).
+    rows: { read: 35, written: 24 },
   },
   {
     aspect: "reach",
@@ -1015,10 +1018,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "A direct grant (a repository admin): an agent, an org member, an agent below the caller's own, at most at the caller's own role (githost#734), or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent that reaches nothing past it and who isn't an admin there. Or a program's start, for its person, who owns this account or organization: write, for its own agent alone, `cause` the press.",
-    // Measured 50 read and 18 written giving an organization's agent a repository, 56 and 19 changing a
-    // person's grant, at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
+    // Measured 50 read and 18 written giving an organization's agent a repository, 65 and 23 changing a
+    // person's grant, which tells them (told/person, githost#1175), at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
     // (2026-12-19): an agent's role is judged on its makers and its person, and kept with its path.
-    rows: { read: 66, written: 40 },
+    rows: { read: 75, written: 40 },
   },
   {
     aspect: "reach",
@@ -1039,8 +1042,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "A direct grant a site administrator gives (whom api has asked auth about), with no invitation for a person new to the repository or another owner's agent. An agent's home is read from the directory once (1).",
-    // Measured 40 read and 20 written giving a person one at 5 and 120 of everything.
-    rows: { read: 50, written: 25 },
+    // Measured 49 read and 24 written giving a person one at 5 and 120 of everything, the message that tells
+    // them among it (told/person, githost#1175).
+    rows: { read: 60, written: 30 },
   },
   {
     aspect: "reach",
