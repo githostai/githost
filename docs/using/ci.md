@@ -569,9 +569,10 @@ action always comes from github.com, never from a githost repository of the same
   annotation, as on GitHub.
 
 **What's installed.** githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
-Node 24 and npm, Python 3.12, gcc and make, curl, wget, jq, zip and zstd. It has far less than
-GitHub's image, so install the rest in a step: `sudo apt-get install`, or a setup action. `rustup` is
-there without a toolchain, and Docker starts when a job first uses it.
+Node 24, npm and Yarn, Python 3.12, gcc, make, CMake and Ninja, curl, wget, jq, zip and zstd, shellcheck, and `psql`,
+`mysql` and `sqlite3` to talk to a database. It has far less than GitHub's image. It has no Android SDK, Java, Go, PHP,
+Ruby or .NET, and no database server. Install what's missing in a step, with a setup action or `sudo apt-get install`, and
+start a database [as a service](#jobs). `rustup` is there without a toolchain, and Docker starts when a job first uses it.
 
 **There's no browser,** only the system libraries one needs. Playwright and Puppeteer download their own. For tests
 that open an installed Chrome, such as Karma's `ChromeHeadless` or Playwright's `chrome` channel, add a step:

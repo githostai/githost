@@ -2250,6 +2250,12 @@ fn actions_from_github_and_the_workspace() {
                 "console.log('post for ' + process.env.STATE_who + ' ' + process.env.STATE_old + ' ' + process.env.INPUT_WHO_TO_GREET);",
             ),
             ("wrap/action.yaml", COMPOSITE),
+            // Its code is shared, beside its folder, as gradle/actions and github/codeql-action have theirs.
+            (
+                "shared/action.yml",
+                "runs: {using: node24, main: ../lib/shared.js}\n",
+            ),
+            ("lib/shared.js", "console.log('shared ran');"),
             ("wrap/data.txt", "from-the-action\n"),
         ],
     );
@@ -2277,6 +2283,7 @@ jobs:
         env: {STEP_ENV: given}
       - uses: ./.github/local
         with: {n: 3}
+      - uses: acme/tools/shared@v1
       - run: echo "said=${{ steps.w.outputs.said }} env=${{ steps.w.outputs.env }} later=$FROM_WRAP outer=${{ steps.outer.outputs.x }}"
       - run: print("from python")
         shell: python
@@ -2315,6 +2322,7 @@ jobs:
         "bad=failure/success inner=".into(),
         "from-the-action".into(),
         "local n=3 in workspace".into(),
+        "shared ran".into(),
         "said=hi-wrapped env=yes-given later=yes outer=1".into(),
         "from python".into(),
         "post for wrapped way wrapped".into(),
@@ -2858,6 +2866,11 @@ jobs:
           [ "$(readlink -f ~runner)" = "$HOME" ] && echo "home=same"
           pwd
       - run: sudo apt-get install -y sl && test -x /usr/games/sl && echo installed
+      - run: for t in python yarn psql mysql sqlite3 cmake ninja shellcheck pipx envsubst 7z dig; do command -v $t || exit 1; done && yarn --version
+      - uses: ruby/setup-ruby@v1
+        with: {ruby-version: "3.4"}
+      - run: |
+          echo 'a: yaml' > a.yml && ruby -ryaml -e 'puts "ruby reads " + YAML.load_file("a.yml")["a"]'
       - run: sudo apt-get install -y redis-server && sudo service redis-server start
       - run: redis-cli ping
       - run: sudo service redis-server stop
@@ -2882,6 +2895,7 @@ jobs:
         "me=runner 1001 user=runner shell=/bin/bash text=UTF-8 root=0",
         "home=same",
         "installed",
+        "ruby reads yaml",
         "PONG",
         "Z root-made",
         "/opt/hostedtoolcache/node/22",
