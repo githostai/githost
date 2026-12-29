@@ -113,6 +113,7 @@ async function receiveTenantMessage(
     case "told/role":
     case "told/agent-member":
     case "told/agent-role":
+    case "told/agent-project":
     case "told/below":
     case "told/person":
     case "told/project":

@@ -220,8 +220,10 @@ async function told(
       }
       for (const m of take("told/person"))
         await tellPerson(context, m as ReachPersonToldOps.PersonMessage);
-      for (const m of take("told/agent-role"))
-        await tellAgent(context, m as ReachAgentToldOps.AgentRoleMessage);
+      // The release before reads told/agent-role with no repository as all of them, so a Project's never goes in one.
+      expect(take("told/agent-role")).toEqual([]);
+      for (const m of take("told/agent-project"))
+        await tellAgent(context, m as ReachAgentToldOps.AgentProjectMessage);
       return looked;
     },
   );

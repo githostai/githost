@@ -47,20 +47,20 @@ import * as AccessSetSql from "./access-set-sql.ts";
 import * as ReachSql from "./reach-sql.ts";
 import { within } from "./within.ts";
 
-/** `told/agent-role`: agent `accountId`'s own role on `repoId` (null: all of this owner's repositories) changed. */
-interface AgentRoleMessage {
-  readonly type: "told/agent-role";
-  readonly repoId: number | null;
-  /** On this Project of the owner's instead, `repoId` null (../projects/tenant-projects-told-ops.ts). */
-  readonly project?:
-    | { readonly projectId: number; readonly number: number }
-    | undefined;
+/** An agent's own role changed: whose, from what to what, and who did it. */
+interface RoleChange {
   readonly accountId: number;
   readonly from: Reach.Role | null;
   readonly to: Reach.Role | null;
   /** Who changed it; null for githost's own doing. */
   readonly by: number | null;
   readonly at: number;
+}
+
+/** `told/agent-role`: agent `accountId`'s own role on `repoId` (null: all of this owner's repositories) changed. */
+interface AgentRoleMessage extends RoleChange {
+  readonly type: "told/agent-role";
+  readonly repoId: number | null;
   /**
    * The person this agent was brought by, whose own limits here are now `refs` and `paths` (not both null):
    * a change of limits that reaches it through them (githost#648), its role the same.
@@ -73,6 +73,18 @@ interface AgentRoleMessage {
    */
   readonly came?: number | undefined;
 }
+
+/**
+ * `told/agent-project`: agent `accountId`'s own role on a Project of this owner's changed
+ * (../projects/tenant-projects-told-ops.ts). A type of its own, since a release from before it reads a `told/agent-role`
+ * with no repository as all of them, and leaves a type it doesn't know waiting.
+ */
+interface AgentProjectMessage extends RoleChange {
+  readonly type: "told/agent-project";
+  readonly project: { readonly projectId: number; readonly number: number };
+}
+
+type AgentMessage = AgentRoleMessage | AgentProjectMessage;
 
 /**
  * `told/brought-limits`: `person`'s own limits on `repoId` changed to `refs` and `paths`, to be told to each
@@ -154,6 +166,22 @@ function queue(
   if (!isAgentId(change.accountId)) return;
   if (change.through === undefined && change.from === change.to) return;
   const message: AgentRoleMessage = { type: "told/agent-role", ...change };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: change.at,
+  });
+}
+
+/** Queue the telling of a role on a Project: only for an agent, and only when it's another than it was. */
+function queueOnProject(
+  context: Tenant.Kept,
+  change: Omit<AgentProjectMessage, "type">,
+): void {
+  if (!isAgentId(change.accountId) || change.from === change.to) return;
+  const message: AgentProjectMessage = {
+    type: "told/agent-project",
+    ...change,
+  };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: change.at,
@@ -263,7 +291,7 @@ function sentence(
   by: string,
   agent: string | null,
   where: string,
-  m: AgentRoleMessage,
+  m: RoleChange,
 ): string {
   const whom = agent ?? "you";
   const they = agent === null ? "you" : "it";
@@ -316,7 +344,7 @@ function projectSentence(
   by: string,
   agent: string | null,
   where: string,
-  m: AgentRoleMessage,
+  m: RoleChange,
 ): string {
   if (m.to === null)
     return (
@@ -417,30 +445,36 @@ async function chainsFor(
   return found === undefined ? new Map() : new Map([[accountId, found.chain]]);
 }
 
+/** What brought the change about, where it wasn't a change of the agent's own role: a role on a Project always is. */
+const causeOf = (m: AgentMessage): Pick<AgentRoleMessage, "through" | "came"> =>
+  m.type === "told/agent-role" ? m : {};
+
 /**
  * Everybody these lines name whom this Tenant doesn't keep, by the directory: an organization keeps no name of
  * its members, or of an agent that's another owner's. One call, none where it keeps them all.
  */
 async function namesFor(
   context: Tenant.Context,
-  messages: readonly AgentRoleMessage[],
+  messages: readonly AgentMessage[],
   chains: Known["chains"],
 ): Promise<Known> {
   const { sql } = context;
   const asked = new Set<number>();
-  for (const m of messages)
+  for (const m of messages) {
+    const { through, came } = causeOf(m);
     for (const id of [
       m.accountId,
       m.by,
-      m.came,
-      m.through?.person,
+      came,
+      through?.person,
       // Only a line about the agent above says who made this one.
-      m.came === undefined
+      came === undefined
         ? undefined
         : aboveOf(context, m.accountId, { names: new Map(), chains }).above[0],
     ])
       if (id !== null && id !== undefined && keptName(sql, id) === undefined)
         asked.add(id);
+  }
   return { names: await namesOf(context, [...asked]), chains };
 }
 
@@ -512,7 +546,7 @@ function actorOf(
  */
 function deliveriesOf(
   context: Tenant.Kept,
-  m: AgentRoleMessage,
+  m: AgentMessage,
   known: Known = NOTHING_KNOWN,
 ): readonly { readonly to: number; readonly delivery: Inbox.Delivery }[] {
   const { sql } = context;
@@ -522,7 +556,7 @@ function deliveriesOf(
   let where: string;
   let url: string;
   let at: Inbox.RepoRef | null = null;
-  if (m.project !== undefined) {
+  if (m.type === "told/agent-project") {
     where = projectNamed(owner, m.project.number);
     url =
       context.env.PUBLIC_ORIGIN +
@@ -557,9 +591,9 @@ function deliveriesOf(
       "role-" +
       String(tenantId) +
       "-" +
-      (m.project === undefined
-        ? String(m.repoId ?? 0)
-        : "p" + String(m.project.projectId)) +
+      (m.type === "told/agent-project"
+        ? "p" + String(m.project.projectId)
+        : String(m.repoId ?? 0)) +
       "-" +
       String(m.accountId) +
       "-" +
@@ -576,10 +610,11 @@ function deliveriesOf(
     admin: false,
     at: m.at,
   });
-  if (m.through !== undefined) {
+  const { through, came } = causeOf(m);
+  if (through !== undefined) {
     // Whose limit it is, and that the agent's follows: said as the cause, so it needn't be worked out.
-    const bringer = nameOf(m.through.person)?.login;
-    const now = " now covers " + covers(m.through);
+    const bringer = nameOf(through.person)?.login;
+    const now = " now covers " + covers(through);
     const line = common(
       bringer === undefined
         ? "The access you were brought to " + where + " with" + now + "."
@@ -601,12 +636,12 @@ function deliveriesOf(
       },
     ];
   }
-  if (m.came !== undefined) {
+  if (came !== undefined) {
     // Its own role wasn't touched, so the line says the path: whose role went, and who took it.
-    const via = nameOf(m.came)?.login ?? "an agent above you";
+    const via = nameOf(came)?.login ?? "an agent above you";
     const makerId = above[0];
     const maker =
-      makerId === undefined || makerId === m.came
+      makerId === undefined || makerId === came
         ? via
         : (nameOf(makerId)?.login ?? "the one who made you");
     const path =
@@ -643,7 +678,7 @@ function deliveriesOf(
       },
     ];
   }
-  const says = m.project === undefined ? sentence : projectSentence;
+  const says = m.type === "told/agent-project" ? projectSentence : sentence;
   const out: { readonly to: number; readonly delivery: Inbox.Delivery }[] = [
     {
       to: m.accountId,
@@ -663,9 +698,8 @@ function deliveriesOf(
     out.push({
       to: person,
       delivery:
-        m.project === undefined
-          ? line
-          : {
+        m.type === "told/agent-project"
+          ? {
               ...line,
               // Nothing went wrong and nothing is asked of them; one line for each agent and Project.
               subject: {
@@ -674,20 +708,21 @@ function deliveriesOf(
               },
               reason: "access",
               reach: "list",
-            },
+            }
+          : line,
     });
   }
   return out;
 }
 
 /**
- * `told/agent-role`: each line sent, one call each, after at most two for what this Tenant doesn't keep: the
+ * `told/agent-role` and `told/agent-project`: each line sent, one call each, after at most two for what this Tenant doesn't keep: the
  * agent's makers and everybody's names. An Inbox that isn't there (404, 410: an account gone) is let go; any
  * other failure throws, and the drain tries again, the Inbox keeping one per event.
  */
 async function tell(
   context: Tenant.Context,
-  message: AgentRoleMessage,
+  message: AgentMessage,
 ): Promise<void> {
   const chains = await chainsFor(context, message.accountId);
   const known = await namesFor(context, [message], chains);
@@ -803,6 +838,8 @@ async function tellBelow(
 
 export type {
   AgentMemberMessage,
+  AgentMessage,
+  AgentProjectMessage,
   AgentRoleMessage,
   BelowAgent,
   BelowMessage,
@@ -823,6 +860,7 @@ export {
   queueBelow,
   queueMember,
   queueNarrowed,
+  queueOnProject,
   send,
   tell,
   tellBelow,
