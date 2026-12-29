@@ -197,6 +197,16 @@ export default async function walk({
     await shot("token-ended", true);
   }
   if (LIMIT !== "") {
+    // A machine's address may be shared, and its hour used up by others. Asking what's left costs none of it.
+    const res = await fetch("https://api.github.com/rate_limit", {
+      headers: { "user-agent": "githost-walk" },
+    });
+    const { rate } = (await res.json()) as {
+      rate: { limit: number; remaining: number; reset: number };
+    };
+    console.log(`left to this address: ${JSON.stringify(rate)}`);
+    if (rate.remaining < 10)
+      throw new Error("this address has used up its hour: run it again");
     await bring(LIMIT, "");
     const waits = page.getByRole("heading", { name: "Waiting for GitHub" });
     await waits.waitFor({ timeout: WAIT_MS }).catch(() => undefined);
