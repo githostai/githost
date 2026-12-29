@@ -223,9 +223,11 @@ const reviewSaid = reviewed === null ? null
   : { before: "", after: reviewed.said === "merged" ? " was merged" : " was reviewed" };
 // The word for how it is, as everywhere else (lib's standing.ts). The lines under it say what else there is to know.
 const mark = stands === null ? null : standsLabel(stands, viewer);
+/** It stopped with a goal open that the viewer set: Done, Not yet and a word to it are theirs (githost#1199). */
+const openYours = viewer !== null && stands?.is === "goal-not-done" && stands.who === viewer && stands.teamWorks !== true;
 /** Something of it waits for the viewer, at work or not: "Nothing new" isn't said above that (SinceLooked, githost/githost#936). */
-const waitsOnYou = viewer !== null && stands?.who === viewer && (stands.need === "asks" || stands.is === "waiting");
-// Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it. It says whose
+const waitsOnYou = openYours || (viewer !== null && stands?.who === viewer && (stands.need === "asks" || stands.is === "waiting"));
+// Its turn ended with its goal open: a word to it is all it takes, from whoever may write to it. It says whose
 // move that is: two readers of two couldn't tell from "nothing is in its way" whether it needed them (githost#1155). An agent that
 // set the goal has always been told by then, and a person mostly (auth's goal-ops.ts justAnswered).
 const whyLine = stateKnown && !halted && !gone && heldHere === null && state.why !== null && state.next !== "fund" && state.limited !== true && state.trying !== true && state.waiting !== true && state.lost === undefined;
@@ -312,9 +314,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {name !== null && <p class="ah-titled">{name}</p>}
       <p class="ah-line">
         {mark !== null && <span class="ah-state" data-waits-on-you={waitsOnYou ? "" : undefined}>
-          {waitsOnGoal && stands?.is === "says-done" ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : state.session !== null && heldHere === null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : <StateLabel id="ah-state" kind="session" {...mark} size="sm" />}
+          {(waitsOnGoal && stands?.is === "says-done") || openYours ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : state.session !== null && heldHere === null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : <StateLabel id="ah-state" kind="session" {...mark} size="sm" />}
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
-          {stands != null && stands.since !== null && <slot name="since"><span>{state.by !== null && <>by {who(state.by)} · </>}<Time at={stands.since} format={state.live ? "lasting" : "relative"} /></span></slot>}
+          {stands != null && stands.since !== null && <slot name="since"><span>{state.by !== null && <>by {who(state.by)} · </>}{/* "Goal open for 4 minutes" is of the goal, open since it was set: this is since when the agent has stopped. */}{mark?.label === "Goal open" ? <>stopped <Time at={stands.since} format="words" /></> : <Time at={stands.since} format={state.live ? "lasting" : "relative"} />}</span></slot>}
           {stands?.is !== "unheard" && state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
           {finishing != null && <span class="ah-unheard">still finishing on {finishing}</span>}
           {machineOn && <span class="ah-unheard">its machine is still on</span>}
@@ -384,9 +386,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {state.first !== undefined && steer && !halted && stateKnown && <p class="ah-need">{state.first}</p>}
       {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">{stands.teamWorks === true
         ? <>Agents it started are at work. It goes on when one of them writes to it, or when {stands.who === viewer ? "you do" : "somebody else does"}.{stands.who === viewer && mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
-        : <>{stands.teamWorks === null ? "It has stopped for now" : "It left off"}{stands.who === viewer
-        ? <>, and it goes on when you write to it.{mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
-        : <>.{stands.who !== null && <> It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}.</>} It goes on once somebody writes to it.</>}</>}</p>}
+        : <>{openYours
+        ? <>{leadBelow ? "It goes on when you write to it." : "It stopped with its goal still open, and goes on when you write to it."}{!leadBelow && mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
+        : <>{stands.who !== null && <>It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}. </>}It goes on once somebody writes to it.</>}</>}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} short={short} stateAt={stands?.since ?? null} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
       {timer !== null && timer.wakes && <p class="ah-need">Wakes {timerToday ? "at" : "on"} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}

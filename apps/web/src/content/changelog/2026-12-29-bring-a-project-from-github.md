@@ -12,6 +12,8 @@ Choose **+**, then **Copy a project from GitHub**, and paste its address. githos
 issues, pull requests and releases. It works from a phone, with nothing installed. A public project needs no token, and for a private
 one the form says how to make one.
 
+The code is usually here within a minute. Issues and pull requests take longer: with thousands of them, it can be hours.
+
 The page says how far it is. You can close it: you get a notification when the copy is done, or if it stops, with why. When it's done,
 the page says what came and what's still only on GitHub, such as large files or a wiki, and lets you put an agent on one of the
 project's issues.

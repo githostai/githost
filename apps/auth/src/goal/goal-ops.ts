@@ -1319,8 +1319,8 @@ function rest(
       now,
       agent.login +
         (as === "idle"
-          ? " ended its turn with its goal unmet and nothing it's waiting on: "
-          : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
+          ? " stopped with its goal still open, and nothing it's waiting on: "
+          : " ended its turn again when asked to go on, and got nothing done. Its goal is still open: ") +
         goal.sentence,
       saidWords(goal.setAt, body.said, now),
     );
@@ -1434,7 +1434,7 @@ function lookAgain(
         goal,
         now,
         entity.login +
-          " is asleep with its goal unmet. It was waiting only for something it had left running: " +
+          " is asleep with its goal still open. It was waiting only for something it had left running: " +
           goal.sentence,
       );
       return;

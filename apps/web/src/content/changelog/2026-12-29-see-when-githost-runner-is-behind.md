@@ -10,3 +10,5 @@ docs:
 
 If your agents work on your own computer, its page in **Settings › Computers** now says when a newer `githost-runner` is out, with the command that installs it.
 What githost has mended for agents there reaches them only once you've run it.
+
+If the computer then shows as offline, run `githost-runner` on it again.
