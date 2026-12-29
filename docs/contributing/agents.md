@@ -317,6 +317,14 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   (`leavesTo` in `listing/standing.ts`), the newest of its 4 newest open pull requests that waits on reviewers and has none
   (`newestUnasked`). It doesn't lapse, since nobody has been told of it, and those agents have places of their own, at most
   `MAX_LED`, so old ones don't push anyone at work off the page. Only the `LED_SCAN` newest agents are looked at.
+- **An agent's approved change waits for the person whose repository it's in, whoever's agent it is**
+  ([#1197](https://githost.ai/githost/githost/issues/1197)): a team left the Merge to its person, and Home said that nothing waited for them. The
+  approval had taken the change out of `led.unasked`, and nothing looked at somebody else's agents at all. `toMerge` in `GET /agents/said`, only to
+  the person whose account it is, has the agents' open pull requests that wait on a merger (`selectToMerge`, of the 40 whose wait began last). Many
+  agents merge their own once it's approved, and what somebody else's agent means to do can't be seen, so each shows ten minutes after the
+  approval, or after one where the account sees that whoever opened and approved it have stopped. The account hears of failing required
+  checks, but not of ones still running or of a rule that wants more approvals, so its repository says whether it can be merged now
+  (`mergeState`, in the read Home makes of the titles). Reading it or answering doesn't take it away: "Looks lovely, thank you!" isn't a Merge.
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only
