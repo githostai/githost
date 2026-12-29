@@ -3549,6 +3549,7 @@ const NAMES =
  * answers one, so nobody would be waited on any more (githost#1113). Nor one brought from GitHub, as with reviews. Nor
  * somebody's word to an agent in `asked`, naming it and not the author: "@lead, could you look?" asks the author for nothing
  * (githost#1197). One of `asked` that names another is giving its own answer, which is the author's to read.
+ * Only agents named are kept by comment, so a person whose change it is, named beside one, isn't seen here.
  * Binds: ?1 the pull request's number, ?2 its author, ?3 `asked`.
  */
 const TAKES_TURN =
