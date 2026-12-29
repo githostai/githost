@@ -129,7 +129,7 @@ const line = (e: Session): Line => {
       return { icon: "x-circle", words: "Its session ended", tone: "quiet" };
     // Not wanted any more by then (githost/githost#1156): its header has why.
     case "called-off":
-      return { icon: "x-circle", words: "Not started once its computer was back: what it was asked for was over", tone: "quiet" };
+      return { icon: "x-circle", words: "Called off before it began", tone: "quiet" };
     case "budget":
       return { icon: "stop", words: "Stopped: its budget ran out", tone: "attention" };
     case "machine-lost":
