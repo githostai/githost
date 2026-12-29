@@ -102,7 +102,7 @@ export default async function walk(w: Walk): Promise<void> {
     .getByRole("link", { name: /^See what it needs\s*: tide-reader/ })
     .click();
   await page.waitForURL(/\/agents\/ines\/tide-reader/);
-  await page.getByRole("link", { name: "What should it do?" }).click();
+  await page.getByRole("link", { name: "Set one up" }).click();
   await page.waitForURL(/start=1/);
   check(
     "the press opens the box that asks",
@@ -125,8 +125,9 @@ export default async function walk(w: Walk): Promise<void> {
   check("Start can be pressed already", await start.isEnabled());
   const hint = await form.locator("[data-sf-spend]").innerText();
   check(
-    "the budget says nobody is billed by a way that isn't set up",
-    !hint.includes("bills"),
+    "the budget says who bills for each way, and that it's a limit",
+    hint.includes("With an API key, Anthropic bills you") &&
+      hint.includes("the agent stops after this much work"),
     hint,
   );
   await shots("ways");
@@ -368,11 +369,19 @@ export default async function walk(w: Walk): Promise<void> {
     }
     return saw;
   };
-  const waitsAtHome = await homeOf((saw) => NO_WAY.test(saw));
+  // Its row says so first, and what its person has to do a moment later.
+  const waitsAtHome = await homeOf(
+    (saw) => NO_WAY.test(saw) && saw.includes("Set up Claude for tide-keeper"),
+  );
   check(
     "Home says that it can't start yet, and what would let it",
-    NO_WAY.test(waitsAtHome) &&
-      !waitsAtHome.includes("may need something from you"),
+    waitsAtHome.startsWith(
+      "tide-keeper can't start yet: it has no way to use Claude.",
+    ) &&
+      waitsAtHome.includes("Then tide-keeper starts by itself.") &&
+      waitsAtHome.includes("Set up Claude for tide-keeper") &&
+      NO_WAY.test(waitsAtHome) &&
+      !/can't go on|Start tide-keeper again/.test(waitsAtHome),
     waitsAtHome.slice(0, 1200),
   );
   // Its button opens where a way is given, not a page to look for it on.
@@ -391,7 +400,8 @@ export default async function walk(w: Walk): Promise<void> {
     await shot(`home-no-way-${String(width)}`, true, atHome);
   }
 
-  // The key saved in a page beside this one, which says who starts.
+  // The key saved in a page beside this one, which says who starts. Behind another page, a press never settles.
+  await page.bringToFront();
   const [beside] = await Promise.all([
     context.waitForEvent("page"),
     ways.getByRole("link", { name: "Add an API key" }).click(),

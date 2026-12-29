@@ -151,7 +151,7 @@ const rows = agents.flatMap((a) => {
           : r.said === null ? (
           r.held === null && (r.noWay ? (
             <div class="hl-asked hl-start" data-live-key="no-way">
-              <p>It can't start yet: it has no way to use Claude. A computer, a codespace or an API key will do, and then it starts by itself.</p>
+              <p>It can't start yet: it has no way to use Claude.</p>
               <a class="btn btn-sm" data-live-key="start" href={sessionsPath(r.login, { start: "1" })}>Give it one<span class="sr-only">: {r.shown}</span></a>
             </div>
           ) : r.unstarted ? (

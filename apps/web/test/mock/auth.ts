@@ -2892,6 +2892,7 @@ async function sessionRoutes(
         begun: false,
         offline: null,
         lost: null,
+        waitsToStart: null,
         next: null,
         ...(ending === "refused"
           ? {
@@ -2994,6 +2995,7 @@ async function sessionRoutes(
         begun: true,
         offline: null,
         lost: null,
+        waitsToStart: null,
         afresh: at.name === `a${String(TIDY)}`,
         ...((ending === "refused" ||
           ending === "spent" ||

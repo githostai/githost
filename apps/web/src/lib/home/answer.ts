@@ -68,6 +68,7 @@ export interface Trouble {
           | "restart"
           | "renew"
           | "start-fresh"
+          | "give-way"
           | "wake"
           | "write";
         readonly agent: string;
@@ -313,6 +314,14 @@ function troubleOf(
           i.machine === null && one !== null
             ? { kind: "wake", agent: one }
             : there,
+      };
+    case "no-way-to-run":
+      // Started, and it goes by itself once there's one: starting it again would only wait again (githost#1194).
+      return {
+        ...base,
+        title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't start yet"}`,
+        detail: `A computer, a codespace or an API key will do. Then ${n > 1 ? "they start by themselves" : `${one !== null ? shortOf(one) : "the agent"} starts by itself`}.`,
+        act: one !== null ? { kind: "give-way", agent: one } : many,
       };
     case "disk-full":
       return {
