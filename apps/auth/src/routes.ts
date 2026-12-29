@@ -1901,7 +1901,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says whether the agent can read it (422 goal-unread, and nothing is started) and how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). A person's start of an agent with no live session and nowhere to run waits at its owner instead, and is answered 202 with `id` null, since when and why (githost#870). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
-    rows: { read: 30, written: 15 },
+    // An agent that starts it is kept as one that wrote to it: at most 42 read and 4 written of these (asker.test.ts).
+    rows: { read: 72, written: 19 },
   },
   {
     aspect: "session",
@@ -2228,8 +2229,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "{wrote: [{by, at, on: {repoId, number} | null, named?}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. An agent among them that wrote to it by name (`named`) is kept, the newest 10, to be told as this one stops (goal/over). 204.",
     // Past 12 only as it first reads a Not yet, or a goal given to a session under way, which its home then hears
-    // (githost#1142, githost#1130). And up to 20 agents kept, and 10 let go for them.
-    rows: { read: 85, written: 45 },
+    // (githost#1142, githost#1130). And 20 agents that wrote to it by name, ten of
+    // them kept in place of ten: 213 read and 42 written (asker.test.ts).
+    rows: { read: 245, written: 60 },
   },
   {
     aspect: "goal",
@@ -2921,8 +2923,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: {
       // Four of each the first answer since it woke, told its home (tellAnswered). Six read for a writer's mark, read and
       // raised: measured alone, 5 to 7. The suites sent ids with no writer until githost#695, so none had counted them.
-      read: 58,
-      written: 37,
+      // And whether anybody wrote to it by name, as its turn ends: a row, and one message queued where somebody did
+      // (asker.test.ts measures it), githost#1198.
+      read: 62,
+      written: 39,
       each: { read: 3, written: 1, most: 50 },
     },
   },

@@ -26,6 +26,7 @@ import {
   serviceSeal,
   storeRunner,
 } from "./replay.ts";
+import { spentBy } from "./rows-spent.ts";
 
 /** The one asked: mona/scout. */
 const HELPER = ACCOUNTS.agent;
@@ -454,8 +455,8 @@ describe("the one that asked", () => {
       (_instance, state) => state.storage.put("saidRefused", status),
     );
     const at = Date.now();
-    const once = (attempt: number): Promise<void> =>
-      within(HELPER, (c) =>
+    const once = async (attempt: number): Promise<void> => {
+      await within(HELPER, (c) =>
         AskerToldOps.tell(c, {
           type: "goal/over-tell",
           to: ASKER,
@@ -465,6 +466,7 @@ describe("the one that asked", () => {
           attempt,
         }),
       );
+    };
     if (attempt > 0) {
       await once(0);
       expect(await queued("goal/message")).toEqual([]);
@@ -504,5 +506,60 @@ describe("the one that asked", () => {
     expect(await tell(now)).toContain("> The tides are printed.");
     await says(now - 120_000);
     expect(await tell(now + 1)).toContain("said nothing in its status");
+  });
+});
+
+describe("what it costs, which the places it's added to declare on top of their own", () => {
+  /** The rows it reads and writes at the helper. */
+  const costs = (
+    run: (c: Account.Context) => void,
+  ): Promise<{ readonly read: number; readonly written: number }> =>
+    runInDurableObject(accountOf(HELPER), async (instance) => {
+      if (!(instance instanceof AccountDomain)) throw new Error("no context");
+      const context = instance.view(reads(env.directory), reads(env.signin));
+      if (context === undefined) throw new Error("no context");
+      return await spentBy(context, run);
+    });
+  /** Agents write to it by name, `count` at once, from the `first` on. */
+  const notes = (first: number, count: number) =>
+    costs((c) => {
+      AskerOps.note(
+        c,
+        Array.from({ length: count }, (_, n) => ({
+          by: ASKER + first + n,
+          at: Date.now() + first + n,
+          named: true as const,
+        })),
+      );
+    });
+  const looks = () =>
+    costs((c) => {
+      AskerOps.mayBeOver(c, Date.now());
+    });
+  const expectAtMost = (
+    spent: { readonly read: number; readonly written: number },
+    read: number,
+    written: number,
+  ): void => {
+    expect(spent.read).toBeLessThanOrEqual(read);
+    expect(spent.written).toBeLessThanOrEqual(written);
+  };
+
+  it("looks for a row or two, and queues one message where somebody wrote to it", async () => {
+    await start();
+    expectAtMost(await looks(), 1, 0);
+    expectAtMost(await notes(0, 1), 8, 1);
+    expectAtMost(await looks(), 2, 2);
+    expectAtMost(await looks(), 2, 2);
+  });
+
+  it("notes one that wrote beside as many as are kept, and a delivery's twenty", async () => {
+    await start();
+    await notes(0, AskerSql.MOST);
+    await looks();
+    const one = await notes(20, 1);
+    const twenty = await notes(40, 20);
+    expectAtMost(one, 42, 4);
+    expectAtMost(twenty, 213, 42);
   });
 });

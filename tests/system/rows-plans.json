@@ -13,6 +13,7 @@
     "AccountDomain scan: UPDATE Timer SET held = 0 WHERE held = 1": "as an agent's session sleeps or ends: the timers it has set itself, at most 50 rows (MAX_TIMERS)",
     "AccountDomain scan: UPDATE Timer SET waits = 0 WHERE waits = 1": "as a turn is answered: the timers one agent has set itself, at most 50 rows (MAX_TIMERS), and it writes only those githost has said",
     "AccountDomain sort: SELECT name, gone_why AS goneWhy FROM audit_names WHERE kind = ? AND id = ? ORDER BY since <= ? DESC, CASE WHEN since <= ? THEN -since ELSE since END, rowid DESC LIMIT 1": "one subject's names, a few: one for each rename",
+    "AccountDomain sort: DELETE FROM GoalAsker WHERE accountId = ?1 AND by NOT IN (SELECT by FROM GoalAsker WHERE accountId = ?1 ORDER BY at DESC LIMIT ?2) RETURNING by": "those that wrote to one agent by name: at most 10 kept (MOST) and a delivery's 20 beside them",
     "InboxDomain scan: SELECT 1 FROM put_back LIMIT 1": "one row at most, however many there are: whether any is",
     "InboxDomain scan: SELECT account_id AS accountId, created_at AS createdAt, retired_at AS retiredAt FROM inbox LIMIT 1": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "InboxDomain scan: SELECT device_id AS deviceId, endpoint, p256dh, auth, name, quiet_start AS quietStart, quiet_end AS quietEnd, quiet_zone AS quietZone, created_at AS createdAt, last_used_at AS lastUsedAt FROM devices ORDER BY created_at, device_id": "to sweep",

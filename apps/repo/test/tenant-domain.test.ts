@@ -14312,7 +14312,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(full).toMatchObject({ more: true });
     expect(JSON.stringify(full)).not.toContain("Carriers drop");
     // auth, telling who asked it that it stopped, by the seal its queue signs: what it said, and nothing it did (githost#1198).
-    const queue: Caller = { ...auth("status"), for: "agent" };
+    const queue = {
+      kind: "service",
+      iss: "auth",
+      purpose: "status",
+      for: "agent",
+    } as const satisfies Caller;
     const toAuth = { own: { id: said }, acted: [], more: false };
     expect(await ok(home, "GET", "/statuses/since", queue)).toMatchObject(
       toAuth,
