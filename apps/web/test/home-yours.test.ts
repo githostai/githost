@@ -103,7 +103,9 @@ void test("a lead that stopped while agents it started work hasn't left off (git
     ["going", "Stopped for now, while agents it started work"],
   ]);
   for (const team of ["still", "unknown", null] as const)
-    assert.deepEqual(says(team), [["waits", "Stopped, and waits for you to check"]]);
+    assert.deepEqual(says(team), [
+      ["waits", "Stopped, and waits for you to check"],
+    ]);
 });
 
 void test("one whose question the reader has answered or closed doesn't say that it waits for them (githost#1160)", () => {
