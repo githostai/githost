@@ -1155,7 +1155,8 @@ function fromRow(r: Row): Listing.Row {
             computer: r.runOffline,
             since: r.runOfflineSince,
           },
-    ...(state !== "asleep" || r.runTrying === null
+    // Or while it has no session: a start of its waits for something to run on (githost#1194).
+    ...((state !== "asleep" && state !== "none") || r.runTrying === null
       ? {}
       : { trying: Listing.tryingOf(JSON.parse(r.runTrying)) }),
     ...(state !== "asleep" || r.runWindow === null

@@ -429,6 +429,8 @@ export interface LedAgent extends AgentSaid {
    * own, so nothing says it's idle.
    */
   readonly unstarted: boolean;
+  /** Somebody started it, and it starts by itself once it has a way to use Claude, which it needs from a person (githost#1194). */
+  readonly noWay: boolean;
   /**
    * What it waits on the viewer for, as the Agents list reads it (spoke-words heldAsk, asked-in): a start
    * held on their machine, or where it asked them. Or a start held on anyone else's, which is nobody's to
@@ -1324,6 +1326,7 @@ export function ledOf(
         ? { noSession: true as const }
         : {}),
       asleep: a.run.state === "asleep",
+      noWay: a.trying?.cause === "no-way-to-run",
       unstarted:
         a.run.state === "none" &&
         a.run.last === null &&

@@ -128,6 +128,11 @@ const CAUSE_TABLE = {
   "machine-limit": { ...waits, move: "person" },
   /** As many of its owner's agents are running as may at once: it starts when one of them finishes. */
   "no-place": { ...waits, move: "nobody" },
+  /**
+   * Somebody started it before there was anything to run it on: no key, computer or codespace (githost#870). It has no
+   * session yet, and starts by itself once there is one, which is a person's to set up (githost#1194).
+   */
+  "no-way-to-run": { ...waits, move: "person" },
   /** No machine ever took its start. */
   "never-taken": { ...failed, move: "person" },
   /**

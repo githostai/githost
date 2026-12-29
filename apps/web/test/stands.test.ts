@@ -65,7 +65,7 @@ const read = (
   personLeft: false,
   goal: { state: "working", setBy: "ada", since: 50 },
   resting: null,
-  sessions: { live, newest: live, budget },
+  sessions: { live, newest: live, budget, waitsToStart: null },
   neverRan: false,
   lost: null,
   held: null,
@@ -125,7 +125,9 @@ void test("a session that went with its codespace before it began didn't start; 
     deletedWith: { why: "person", at: 400, found: null },
   });
   const lastOf = (newest: AgentSession) =>
-    read(undefined, { sessions: { live: undefined, newest, budget: null } });
+    read(undefined, {
+      sessions: { live: undefined, newest, budget: null, waitsToStart: null },
+    });
   assert.deepEqual(says(lastOf(gone)), ["Session ended", 400]);
   assert.deepEqual(says(lastOf({ ...gone, nativeId: null })), [
     "Didn't start",
@@ -282,7 +284,12 @@ void test("with no session up: stopped, ended or never started", () => {
   const ended = (a: Partial<AccountRead>) =>
     says({
       ...read(undefined, a),
-      sessions: { live: undefined, newest: over, budget: null },
+      sessions: {
+        live: undefined,
+        newest: over,
+        budget: null,
+        waitsToStart: null,
+      },
     });
   assert.deepEqual(ended({}), ["Session ended", 500]);
   assert.deepEqual(ended({ halt: { at: 510 } }), ["Stopped", 510]);

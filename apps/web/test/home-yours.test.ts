@@ -40,6 +40,7 @@ const agent = (
   saysDone: null,
   asleep: false,
   unstarted: false,
+  noWay: false,
   ask: null,
   wroteBack: null,
   heardYou: null,

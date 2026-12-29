@@ -117,6 +117,7 @@ export function aboutOf(
             live: shown.find((x) => x.id === current?.id),
             budget: spend === null ? null : budgetFrom(spend.state),
             yourLogin: list.yourLogin,
+            waitsToStart: list.waitsToStart,
           },
   };
 }

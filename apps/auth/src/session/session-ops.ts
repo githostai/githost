@@ -1070,6 +1070,17 @@ function againstOf(
           cause: session.stopCause,
           failedTurn: session.failedTurn,
         });
+  // Somebody started it since, and there's nothing to run it on: that's what it waits for, whatever ended the last one.
+  const waits =
+    open === undefined ? WaitingStartSql.selectHere(sql)[0] : undefined;
+  if (waits !== undefined && !spent)
+    return {
+      stopped: null,
+      trying: { cause: "no-way-to-run", since: waits.at, until: null },
+      retries: false,
+      spent,
+      newest: session,
+    };
   if (ending === null && spent)
     return {
       stopped: {
@@ -5428,12 +5439,15 @@ async function pickRunner(
     if (picked.startWaits !== true) {
       // Its owner forgot what waited of this kind: this one had taken its place there.
       WaitingStartSql.endKindHere(context.sql, ask.start.kind, ask.start.at);
+      WaitingStartQueue.told(context.sql);
       throw refused;
     }
     requireWaitsStill(context, agent, ask.start);
     // Tried again, it's here already, or was called off while its owner looked.
-    if (ask.start.waited === undefined)
+    if (ask.start.waited === undefined) {
       WaitingStartSql.putHere(context.sql, ask.start, asked);
+      WaitingStartQueue.told(context.sql);
+    }
     const { status, type, message } = refused;
     throw new StartWaits({ status, type, message });
   }

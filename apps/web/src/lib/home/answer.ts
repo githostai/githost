@@ -92,6 +92,10 @@ const agents = (n: number): string =>
 
 /** What an agent's own failure is, after its name, and after a count of several; the cause's own words (@githost/auth's ending.ts) said of them. */
 const OWN: Readonly<Record<string, readonly [string, string]>> = {
+  "no-way-to-run": [
+    "can't start yet: it has no way to use Claude",
+    "can't start yet: they have no way to use Claude",
+  ],
   "fetch-failed": [
     "can't go on: it couldn't fetch its repository",
     "can't go on: they couldn't fetch their repositories",

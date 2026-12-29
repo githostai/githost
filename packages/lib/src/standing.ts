@@ -385,6 +385,11 @@ const SPENT: Partial<Readonly<Record<Cause, StandingWords>>> = {
     says: "is at its machine limit",
   },
 };
+/** Somebody started it, and nothing has failed: it has yet to be given a way to run. */
+const NO_WAY: StandingWords = {
+  label: "Can't start yet",
+  says: "can't start yet",
+};
 const ranOut = (cause: Cause | null): boolean =>
   cause !== null && SPENT[cause] !== undefined;
 
@@ -440,10 +445,12 @@ const WORDS: Readonly<
       ? { label: "Out of Claude usage", says: "is out of Claude usage for now" }
       : { label: "Waiting", says: "is waiting, and goes on by itself" },
   stuck: ({ cause }) =>
-    (cause === null ? undefined : SPENT[cause]) ?? {
-      label: "Can't go on",
-      says: "can't go on",
-    },
+    cause === "no-way-to-run"
+      ? NO_WAY
+      : ((cause === null ? undefined : SPENT[cause]) ?? {
+          label: "Can't go on",
+          says: "can't go on",
+        }),
   unheard: both("Not getting messages", "isn't getting messages"),
   resting: both("Resting", "is resting"),
   ended: both("Session ended", "has no session now"),

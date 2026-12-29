@@ -4190,6 +4190,22 @@ describe("the owner's listing row", () => {
     expect(await row()).not.toHaveProperty("trying");
     await deliver(AGENT, [run(8, "asleep", null)]);
     expect(await row()).not.toHaveProperty("trying");
+    // Started with nothing to run on, it has no session, and somebody has to give it a way (githost#1194).
+    const none = (seq: number, noWay?: Listing.Trying): Ingest.StreamEvent => ({
+      ...run(seq, "asleep", null, noWay),
+      state: "none",
+      session: null,
+    });
+    const noWay = { cause: "no-way-to-run", since: 95, until: null } as const;
+    await deliver(AGENT, [none(9, noWay)]);
+    expect(await row()).toMatchObject({ trying: noWay, incident: null });
+    const needs = () =>
+      within((sql) => sql.exec("SELECT needs FROM agent_listing").toArray());
+    expect(await needs()).toEqual([{ needs: "stuck" }]);
+    // It has begun, or was called off: nothing says it waits any more.
+    await deliver(AGENT, [none(10)]);
+    expect(await row()).not.toHaveProperty("trying");
+    expect(await needs()).toEqual([{ needs: null }]);
   });
 
   it("names an offline computer to whose own it is, and an organization's to everyone (githost#994)", () => {
