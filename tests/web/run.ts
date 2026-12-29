@@ -17864,13 +17864,22 @@ export function register(on) {
           public: String(now === "public"),
           verify: "ada/valley-birds",
         });
-        const says = (await b.get(minute)).html;
-        expect(
-          turned.status === 303 &&
-            says.includes(open) === (now === "public") &&
-            says.includes("for everyone who can read ada/valley-birds.") ===
-              (now === "private"),
-          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        expect(turned.status === 303, `${birds}, ${now}: ${turned.status}`);
+        // The owner's directory, which this page reads it from, hears of it through the repository's own queue.
+        await until(
+          async () => {
+            const { html } = await b.get(minute);
+            return {
+              open: html.includes(open),
+              readers: html.includes(
+                "for everyone who can read ada/valley-birds.",
+              ),
+            };
+          },
+          (says) =>
+            says.open === (now === "public") &&
+            says.readers === (now === "private"),
+          `${minute}, ${now}, on who can read it`,
         );
       }
       await b.post("/agents/ada/birds-lead", {
