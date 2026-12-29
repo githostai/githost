@@ -78,8 +78,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await assignees.scrollIntoViewIfNeeded();
     await both(`${kind}-kept-up`);
     await press(assignees.locator("summary").first());
-    const box = assignees.locator(`input[type=checkbox][value='${agent(2)}']`);
-    await box.check({ force: true });
+    const input = page.locator(`input[type=checkbox][value='${agent(2)}']`);
+    const box = assignees.locator(input);
+    // By its label: a mouse press lands nowhere in Safari's engine here.
+    await press(assignees.locator("label.choice", { has: input }));
+    check(`${kind}: another is ticked`, await box.isChecked());
     await must("POST", `${at}/assignees`, { assignees: [agent(3)] });
     await page.waitForTimeout(12_000);
     check(`${kind}: what's being filled in stays`, await box.isChecked());

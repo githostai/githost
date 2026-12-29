@@ -127,8 +127,23 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     await four("waits");
 
+    await press(page.getByRole("link", { name: "Open moth-laptop" }).first());
+    await page.waitForURL(/settings\/runners\//);
+    const laptop = await main();
+    check(
+      "the computer's page says how to start it, and how many wait",
+      laptop.includes(
+        "turn it on, then open a terminal there and run githost-runner. The 2 agents that wait for it start by themselves then.",
+      ),
+      laptop.slice(0, 700),
+    );
+    await four("laptop");
+    await page.goto(`${base}/`);
+
     step("calls one off from Home");
-    const off = page.getByRole("button", { name: `Call it off: ${CAKES}` });
+    const off = page.getByRole("button", {
+      name: new RegExp(`Call it off ?: ${CAKES}`),
+    });
     await press(off.first());
     await page.waitForURL(/closed_at/);
     const pressed = await main();

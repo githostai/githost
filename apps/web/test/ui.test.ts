@@ -7917,6 +7917,11 @@ void describe("server rendering", () => {
       /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
     );
     const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    // The laptop is offline: how to start it, which Home's row for an agent that waits for it leads to. The rack is on.
+    const start =
+      /To bring it back online,<\/strong> turn it on, then open a terminal there and run <code[^>]*>githost-runner<\/code>\./;
+    assert.match(one, start);
+    assert.doesNotMatch(unsaid, start);
     assert.doesNotMatch(
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
