@@ -71,6 +71,11 @@ git's client here: the engine asks GitHub for every branch and tag, and takes th
   doesn't fetch code: that release would leave it waiting, or finish it without its code. Once the new one is back, it can go on.
 - **The branches here are compared with GitHub's list in the transaction that writes them,** because somebody may delete the
   original on the strength of the page saying they came.
+- **Closed pull requests' commits are a fetch of their own,** the same job given `pulls`. It asks for a head only where GitHub still
+  lists that head for the pull request, and names GitHub's own branches and tags that are here, so only what's new is sent. GitHub
+  refuses a whole request for one commit it doesn't have, before it sends any pack. So a base or a merge commit it refuses is left
+  out and the rest are asked for again. The answer's `whole` says which pull requests have all of their commits here, and some can
+  when no pack was needed.
 
 ## Serving a clone
 
