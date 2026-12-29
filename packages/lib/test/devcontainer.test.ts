@@ -116,13 +116,20 @@ void test("hostRequirements picks the smallest machine that meets it", async () 
   ok(gpu.devcontainer.notes.some((n) => n.includes("GPU")));
 });
 
-void test("a Dockerfile or compose isn't honored, and says so", async () => {
+void test("a file for another image applies nothing here, and says how to start its machine", async () => {
   const s = await start(
-    `{"build": {"dockerfile": "Dockerfile"}, "postCreateCommand": "x"}`,
+    `{"build": {"dockerfile": "Dockerfile"}, "postCreateCommand": "x", "features": {"ghcr.io/a/b:1": {}},
+      "containerEnv": {"A": "b"}, "remoteUser": "dev", "hostRequirements": {"memory": "7gb"}}`,
   );
   strictEqual(s.devcontainer.recovery, false);
-  strictEqual(s.devcontainer.postCreateCommand, "x");
-  ok(s.devcontainer.notes.some((n) => n.startsWith("build (a Dockerfile)")));
+  // Written for that image: run on githost's own, they would find none of its tools.
+  strictEqual(s.devcontainer.postCreateCommand, undefined);
+  deepStrictEqual(s.devcontainer.features, {});
+  deepStrictEqual(s.devcontainer.containerEnv, {});
+  // The machine it's started on is still as large as it asks.
+  strictEqual(s.size, "standard-3");
+  strictEqual(s.devcontainer.notes.length, 1);
+  ok(s.devcontainer.notes[0]?.includes("`devcontainer up`"));
   deepStrictEqual(s.imageAsked, { by: "build" });
   // Its agent is told, so the job says it, and reads the same on the other side of a Worker.
   deepStrictEqual(s.devcontainer.imageMissing, { by: "build" });
@@ -147,6 +154,11 @@ void test("a Dockerfile or compose isn't honored, and says so", async () => {
     by: "image",
     image: "ghcr.io/acme/dev:3",
   });
+  const js = await start(
+    `{"image": "mcr.microsoft.com/devcontainers/javascript-node:22"}`,
+  );
+  strictEqual(js.image, "devcontainers/typescript-node");
+  strictEqual(js.devcontainer.imageMissing, undefined);
 });
 
 void test("a broken file is a recovery: nothing applied, and why", async () => {

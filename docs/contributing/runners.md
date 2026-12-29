@@ -383,6 +383,16 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 - **A visit is on the agent's stream with its times,** because a shell there acts with the agent's token, and a reader has to tell the two apart.
 - **What a page asks by itself isn't on the stream, by the page's own word.** A page marks with `auto=1` a read it makes again because a file changed, and words it sends because somebody else's change came into them. A hidden tab that catches up when it's seen again would otherwise show as a visit each time. githost can't check that word, so the stream shows what a person did through githost's pages, and is no record of every read a page made.
 
+### The machine a repository describes
+
+**A file that asks for an image githost hasn't built applies nothing to githost's own.** Its features and commands were written for that image: run here they'd fail, or leave a half-made copy of what the real machine then makes in the same clone. lib's `devcontainer.ts` empties them, so nothing after it has to know, and keeps only the size. `imageMissing` says which kind it was, the agent is told the two commands (`image_missing_note`), and the page has an Image row.
+
+**The agent starts that machine, and githostd doesn't.** The official CLI builds it, in Docker, in the agent's own container. Built at every wake it would cost minutes on machines whose agent only answers a comment, and it would run a repository's Dockerfile that nobody asked for. What was measured and what else was considered is on githost/githost#572.
+
+**`docker` is a script until it's used** (`docker.sh`). Docker in the image would be pulled at every cold start, for the few that use it. The first call installs it and starts `githost-runner docker`, the job runner's `dockerd.rs` in a process of its own. That comes before Docker for one reason above all: a container's processes all begin in the top cgroup, and once Docker has started there, any container with a memory limit is refused until the machine is new. `docker-in-docker` is passed over for the same reason, and because its own start belongs to an entrypoint githost doesn't run.
+
+**A setup isn't kept from one wake to the next** (githost/githost#314). It runs in the background, so what waits is a tool and not the agent.
+
 ### Its terminals
 
 A terminal there belongs to the machine, not to the page showing it (`terminals.rs`). `machine_door.rs` opens with what a page and githostd say to each other.

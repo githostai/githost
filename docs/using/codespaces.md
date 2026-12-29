@@ -82,7 +82,7 @@ in. They say who decided, and how to change it if that's you or whom to ask if i
 A codespace runs the image its repository's `devcontainer.json` names, when it's one of these, at any tag:
 
 - `mcr.microsoft.com/devcontainers/base`
-- `mcr.microsoft.com/devcontainers/typescript-node`
+- `mcr.microsoft.com/devcontainers/typescript-node`, which `javascript-node` gets too
 - `mcr.microsoft.com/devcontainers/python`
 - `mcr.microsoft.com/devcontainers/rust`
 - `mcr.microsoft.com/devcontainers/go`
@@ -90,8 +90,8 @@ A codespace runs the image its repository's `devcontainer.json` names, when it's
 
 Each has Claude Code, `git`, `git-lfs` and `gh` added. A repository that names none gets the standard image, with Node, Python,
 Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
-`dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
-codespace keeps the image it was made on.
+`dockerComposeFile`: the codespace's page says which, and `devcontainer up` starts [that machine in
+it](devcontainer.md#a-machine-of-the-repositorys-own). A codespace keeps the image it was made on.
 
 ### Add Git LFS to an older codespace
 
