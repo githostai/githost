@@ -54,7 +54,10 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/${REPO}/settings/actions`);
   await says("no environment holds anything", /No environment holds/);
-  await main.getByRole("link", { name: "Environments", exact: true }).click();
+  await main
+    .locator("#environments")
+    .getByRole("link", { name: "Environments" })
+    .click();
   await main.getByRole("link", { name: "staging", exact: true }).click();
   await looks("environment-empty");
   await main.getByRole("link", { name: "Add variables" }).click();
