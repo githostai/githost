@@ -706,7 +706,7 @@ describe("opened at a moment (githost#801)", () => {
       expect(times(page.text + on).some((t) => t >= moment)).toBe(true);
       expect(page.before).toBe(page.from === 0 ? null : page.from);
     }
-    // 12 MB halves to within NEAR in 6 looks at most, one goes back a little, then its page, and who's asking (1 for some).
+    // 12 MB halves to within NEAR in 6 looks at most, one goes back a little, then its page in the two pieces it's in.
     const calls = await counted(await principalSeal("person", "session"), (a) =>
       TranscriptOps.readTranscript(
         a,
@@ -714,7 +714,7 @@ describe("opened at a moment (githost#801)", () => {
         new URLSearchParams({ at: String(START + 313 * MINUTE) }),
       ),
     );
-    expect(calls.filter((c) => c === "get").length).toBeLessThanOrEqual(8);
+    expect(calls.filter((c) => c === "get").length).toBeLessThanOrEqual(9);
     // Before all of it, its start; after all of it, its last lines.
     expect((await at(START - MINUTE)).from).toBe(0);
     const past = await at(START + 10_000 * MINUTE);
@@ -1470,9 +1470,11 @@ describe("each route's calls, within its row", () => {
       // A check's counts its person's answer, which only a machine's session asks for (below).
       if (!key.startsWith("GET"))
         expect(calls.length, key).toBeLessThanOrEqual(ceiling(key));
-      // A GET's counts what finding a moment may take (transcript-moment.ts), which a page alone doesn't.
+      // A GET's counts a page in as many pieces as one reads, and finding a moment comes out of those: this is in one.
       else
-        expect(calls.length + TranscriptMoment.READS, key).toBe(ceiling(key));
+        expect(calls.length - 1 + Transcript.PAGE_PARTS, key).toBe(
+          ceiling(key),
+        );
     }
     // The same session on a person's own machine, checked by its agent: its person's object is asked.
     await inAgent((context) => {
@@ -1762,7 +1764,7 @@ describe("merging small parts", () => {
       const old = await env.transcripts.get(oldKey);
       return { during, old: old === null ? null : await old.text() };
     });
-    expect(reader.during).toMatchObject({ from: 0, text: lines[0] });
+    expect(reader.during).toMatchObject({ from: 0, text });
     expect(reader.old).toBe(lines[0]);
     // The append landed after the merged parts, and nothing was lost.
     expect(await readAll()).toBe(text + late);

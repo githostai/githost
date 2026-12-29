@@ -206,7 +206,8 @@ function sessionAccount(s: Sent): Answer | undefined {
       body: {
         from: 0,
         text: '{"type":"user"}\n',
-        next: 16,
+        // The latest page ends at the end so far.
+        next: s.path.includes("latest=1") ? null : 16,
         before: null,
         final: false,
         pluginOld: false,

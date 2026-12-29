@@ -95,6 +95,9 @@ pub struct JobReq {
     /// The job has every secret its run may have, because the file doesn't say which it uses.
     #[serde(default)]
     pub all_secrets: bool,
+    /// Secrets the job names that nothing here gives it, so they're empty (repo's).
+    #[serde(default)]
+    pub unset: Vec<String>,
     #[serde(default)]
     pub github_token: Option<String>,
     /// Saved keys the workflow names that its own secrets have too (repo's), said in the log.
@@ -228,6 +231,7 @@ fn prepare(
         )),
         token: j.github_token.clone(),
         all_secrets: j.all_secrets,
+        unset: j.unset.clone(),
         sha,
         branch: j.branch.clone(),
         workflow: Arc::new(wf),

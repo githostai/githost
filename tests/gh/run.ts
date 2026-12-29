@@ -144,7 +144,7 @@ const catalog = JSON.parse(readFileSync(CATALOG, "utf8")) as {
   graphql: GraphqlOp[];
   rest: RestOp[];
 };
-/** A GraphQL document as the catalog keys it: whitespace runs collapsed, then SHA-256. */
+/** A GraphQL document as the catalog keys it: this run's names as {R}, whitespace runs collapsed, then SHA-256. */
 const normalize = (q: string) =>
   q
     .replace(/\s+/g, " ")
@@ -200,19 +200,20 @@ function traceOf(stderr: string): GhCall[] {
 
 /** A REST path as the catalog keys it: this run's names and numbers become placeholders. */
 let subst: [string, string][] = [];
-const template = (path: string) => {
-  let p = path;
-  for (const [from, to] of subst) p = p.split(from).join(to);
-  return p
+/** `text` with this run's names as placeholders: gh writes a repository's into the query that looks up its id. */
+const named = (text: string): string =>
+  subst.reduce((t, [from, to]) => t.replaceAll(from, to), text);
+const template = (path: string) =>
+  named(path)
     .replace(/\/[0-9a-f]{40}(?=\/|$)/g, "/{sha}")
     .replace(/\/\d+(?=\/|$)/g, "/{n}");
-};
 
 function checkCatalog(calls: GhCall[], command: string) {
   const problems: string[] = [];
   for (const c of calls) {
     if (c.kind === "graphql") {
-      const h = opHash(c.query);
+      const query = named(c.query);
+      const h = opHash(query);
       seen.graphql.add(h);
       if (byHash.has(h)) {
         const op = byHash.get(h)!;
@@ -224,8 +225,8 @@ function checkCatalog(calls: GhCall[], command: string) {
           operation: c.name,
           sha256: h,
           commands: [command],
-          query: c.query,
-          variables: JSON.parse(c.variables !== "" ? c.variables : "{}"),
+          query,
+          variables: JSON.parse(c.variables !== "" ? c.variables : "{}") ?? {},
         };
         catalog.graphql.push(op);
         byHash.set(h, op);

@@ -6877,6 +6877,48 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(JSON.stringify(last)).not.toContain("pressed");
   });
 
+  it.each(["turn-refused", "budget", "no-key"])(
+    "on %s, wakes the same session for the very same start, which answered it until then (githost#1186)",
+    async (cause) => {
+      await world();
+      const said = { message: "Mend the tides page." };
+      const id = await started(said);
+      await move(moveOf(id, 1, "running"));
+      expect(await start(said)).toMatchObject({
+        status: 200,
+        body: { id, again: true },
+      });
+      // Its turn over, nothing stopped it: that start is still answered.
+      await move(moveOf(id, 2, "asleep"));
+      expect(await start(said)).toMatchObject({
+        status: 200,
+        body: { id, again: true },
+      });
+      await move(moveOf(id, 3, "running"));
+      await move(moveOf(id, 4, "asleep", { why: "failed: refused", cause }));
+      const queued = (await jobs()).length;
+      const again = await start(said);
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+      expect((await jobs()).slice(queued)).toMatchObject([
+        { spec: { kind: "wake", session: id } },
+      ]);
+      // Pressed twice, it's one press: what it says is said once, and it's woken once.
+      const goalVersion = num(await newest(), "goalVersion");
+      expect(await start(said)).toMatchObject({
+        status: 200,
+        body: { id, again: true },
+      });
+      expect(await jobs()).toHaveLength(queued + 1);
+      expect(await newest()).toMatchObject({ goalVersion });
+      // Woken, and stopped once more, the same words are a start again.
+      await move(moveOf(id, 5, "running"));
+      await move(moveOf(id, 6, "asleep", { why: "failed: refused", cause }));
+      expect((await start(said)).status).toBe(202);
+      expect(await jobs()).toHaveLength(queued + 2);
+    },
+  );
+
   it("hears what the start says, and keeps the goal it has", async () => {
     const id = await stoppedOn("turn-refused");
     const before = await newest();

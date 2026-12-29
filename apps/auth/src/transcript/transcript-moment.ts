@@ -51,13 +51,16 @@ function firstDated(
   }
 }
 
-/** The byte a line starts at, before the first one written at `moment` or after, by some of what led there. */
+/**
+ * The byte a line starts at, before the first one written at `moment` or after, by some of what led there; and the R2
+ * reads that took.
+ */
 async function byteAt(
   sql: SqlStorage,
   bucket: R2Bucket,
   t: Transcript.Val,
   moment: number,
-): Promise<number> {
+): Promise<{ readonly from: number; readonly reads: number }> {
   let reads = 0;
   /** At most `length` bytes from `from`, as far as the part that holds it goes. */
   const read = async (from: number, length: number): Promise<Uint8Array> => {
@@ -94,10 +97,10 @@ async function byteAt(
       high = middle;
     else low = middle + line.offset;
   }
-  if (low - LEAD <= t.keptFrom) return t.keptFrom;
+  if (low - LEAD <= t.keptFrom) return { from: t.keptFrom, reads };
   const back = low - LEAD;
   const line = (await read(back, LEAD)).indexOf(NEWLINE);
-  return line === -1 ? low : back + line + 1;
+  return { from: line === -1 ? low : back + line + 1, reads };
 }
 
 export { byteAt, LEAD, NEAR, READS };
