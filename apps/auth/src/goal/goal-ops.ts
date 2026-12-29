@@ -766,7 +766,8 @@ function claim(
             body.evidence
               .map((e) => "- " + e.kind.replace("_", " ") + ": " + e.ref)
               .join("\n")) +
-        "\n\nYou set the goal, so it's yours to call done or not yet, with a reason" +
+        // Whoever takes over from the one who set it reads this too, and may answer it (githost#1174).
+        "\n\nIt's yours to call done or not yet, with a reason" +
         (isAgentId(goal.setBy) ? ": `answer_goal`." : "."),
     );
   });
