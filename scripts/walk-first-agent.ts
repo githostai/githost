@@ -356,6 +356,8 @@ export default async function walk(w: Walk): Promise<void> {
 
   // Home knows what it waits for, and that it's hers to give (githost#1194).
   const NO_WAY = /It can't start yet: it has no way to use Claude\./;
+  const BOTH =
+    /^2 agents can't start yet: they have no way to use Claude\. .*Then they start by themselves\./;
   const atHome = await context.newPage();
   const homeOf = async (want: (saw: string) => boolean): Promise<string> => {
     let saw = "";
@@ -371,17 +373,13 @@ export default async function walk(w: Walk): Promise<void> {
   };
   // Its row says so first, and what its person has to do a moment later.
   const waitsAtHome = await homeOf(
-    (saw) => NO_WAY.test(saw) && saw.includes("Set up Claude for tide-keeper"),
+    (saw) => NO_WAY.test(saw) && BOTH.test(saw),
   );
   check(
     "Home says that it can't start yet, and what would let it",
-    waitsAtHome.startsWith(
-      "tide-keeper can't start yet: it has no way to use Claude.",
-    ) &&
-      waitsAtHome.includes("Then tide-keeper starts by itself.") &&
-      waitsAtHome.includes("Set up Claude for tide-keeper") &&
+    BOTH.test(waitsAtHome) &&
       NO_WAY.test(waitsAtHome) &&
-      !/can't go on|Start tide-keeper again/.test(waitsAtHome),
+      !/can't go on|Start \S+ again/.test(waitsAtHome),
     waitsAtHome.slice(0, 1200),
   );
   // Its button opens where a way is given, not a page to look for it on.
@@ -440,10 +438,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page
     .waitForURL((u) => !u.search.includes("start=1"), { timeout: 20_000 })
     .catch(() => null);
-  const goesOn = await homeOf((saw) => !NO_WAY.test(saw));
+  const goesOn = await homeOf((saw) => !saw.includes("can't start yet"));
   check(
     "and Home no longer says so once there's a key",
-    !NO_WAY.test(goesOn),
+    !goesOn.includes("can't start yet"),
     goesOn.slice(0, 1200),
   );
   await atHome.close();
