@@ -69,8 +69,7 @@ export interface Trouble {
           | "renew"
           | "start-fresh"
           | "give-way"
-          | "wake"
-          | "check";
+          | "wake";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -428,12 +427,7 @@ function incidentOf(
 }
 
 /** Theirs to put right, or to answer: what the opening line counts as wrong. */
-export const isWrong = (t: Trouble): boolean =>
-  t.kind === "wrong" || t.kind === "idle";
-
-/** Of several entries: one that only stopped with its goal open has nothing wrong with it, and is there to be checked (githost#1199). */
-const toCheck = (of: readonly Trouble[]): boolean =>
-  of.some((t) => t.kind === "idle");
+export const isWrong = (t: Trouble): boolean => t.kind === "wrong";
 
 /** The most agents an entry about several names. */
 const SOME = 3;
@@ -589,19 +583,49 @@ export function lessOver(needs: Needs, over: ReadonlySet<number>): Needs {
   };
 }
 
+/** Whether every agent the needs count is named. */
+const allNamed = (needs: Needs): boolean =>
+  needs.agents.length === needs.groups.reduce((n, g) => n + g.agents_count, 0);
+
+/**
+ * Those that stopped with their goals open, for the reader to say whether they're done: nothing is wrong with them, so
+ * each has its row in what waits for the reader (githost#1199). One that others wait for is on the line about them.
+ * `unnamed`: how many more there are.
+ */
+export function toCheck(needs: Needs): {
+  readonly agents: Needs["agents"];
+  readonly unnamed: number;
+} {
+  const under = underLeads(needs, allNamed(needs));
+  const idle = <T extends Parameters<typeof isOwnNeed>[0]>(x: T): boolean =>
+    x.need === "idle" && isOwnNeed(x);
+  const named = needs.agents.filter(idle);
+  const count = needs.groups
+    .filter(idle)
+    .reduce((n, g) => n + g.agents_count, 0);
+  return {
+    agents: named.filter((a) => !under.has(a.agent.login ?? "")),
+    unnamed: Math.max(0, count - named.length),
+  };
+}
+
 /**
  * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
  * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
- * that right is what they need. `when` says a moment after "lifts": "at 5:00 AM".
+ * that right is what they need. `when` says a moment after "lifts": "at 5:00 AM". Those that only stopped with their
+ * goals open aren't among them: `toCheck`.
  */
-export function troublesOf(
+export const troublesOf = (
+  ...of: Parameters<typeof entriesOf>
+): readonly Trouble[] => entriesOf(...of).filter((t) => t.kind !== "idle");
+
+/** An entry for each need and cause, those that only stopped too. */
+function entriesOf(
   needs: Needs,
   viewer: string | null,
   when: (ms: number) => string,
 ): Trouble[] {
-  const whole =
-    needs.agents.length ===
-    needs.groups.reduce((n, g) => n + g.agents_count, 0);
+  const whole = allNamed(needs);
   const under = underLeads(needs, whole);
   const groupFor = (a: Needs["agents"][number]) => groupOf(needs.groups, a);
   const troubles = needs.groups.flatMap((g): Trouble[] => {
@@ -636,7 +660,7 @@ export function troublesOf(
                 ? "Its goal is still open. Look at what it said last, and say whether it's done."
                 : `Its goal is still open. ${windowWords(who, window)}`,
           agent,
-          act: agent === null ? { kind: "agents" } : { kind: "check", agent },
+          act: { kind: "agents" },
         },
       ];
     }
@@ -802,7 +826,7 @@ export function needSaid(
       : null,
     owner: groups.every((g) => g.owner === first.owner) ? first.owner : null,
   };
-  const [said] = troublesOf(
+  const [said] = entriesOf(
     {
       ...needs,
       groups: [group],
@@ -851,8 +875,7 @@ export function foldedOf(
 
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
 export function moreWords(more: readonly Trouble[]): string {
-  const theirs = more.filter(isWrong);
-  const wrong = theirs.length;
+  const wrong = more.filter(isWrong).length;
   const parts = (
     [
       [more.filter((t) => t.kind === "unheard"), "not getting messages"],
@@ -872,9 +895,7 @@ export function moreWords(more: readonly Trouble[]): string {
   return `Also: ${[
     ...(wrong === 0
       ? []
-      : [
-          `${String(wrong)} more ${wrong === 1 ? "thing" : "things"} ${toCheck(theirs) ? "to look at" : "wrong"}`,
-        ]),
+      : [`${String(wrong)} more ${wrong === 1 ? "thing" : "things"} wrong`]),
     ...parts.map(
       ({ n, words }, k) =>
         `${String(n)} ${k > 0 ? "" : n === 1 ? "agent " : "agents "}${words}`,
@@ -1268,29 +1289,13 @@ export function answerOf(i: {
   if (stuck.length > 0 || failing.length > 0) {
     // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
     // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
-    // One that only stopped with its goal open isn't among them, and is said after them (githost#1199).
-    const wrong = stuck.filter((t) => t.kind === "wrong");
-    const n = failing.length + wrong.length;
-    const [only] = wrong;
-    const gone =
-      only === undefined
-        ? branchesWords(failing)
-        : n === 1
-          ? only.title
-          : `${String(n)} things have gone wrong`;
-    const [check, ...others] = stuck.filter((t) => t.kind === "idle");
-    const k = [check, ...others].reduce(
-      (sum, t) => sum + (t?.incident.agents_count ?? 0),
-      0,
-    );
+    const [only] = stuck;
     const lead =
-      check === undefined
-        ? `${gone}.`
-        : n > 0
-          ? `${gone}, and ${k === 1 ? "an agent waits" : `${String(k)} agents wait`} for you to check.`
-          : others.length === 0
-            ? `${check.title}.`
-            : `${String(k)} agents stopped, and wait for you to check.`;
+      only === undefined
+        ? `${branchesWords(failing)}.`
+        : failing.length + stuck.length === 1
+          ? `${only.title}.`
+          : `${String(failing.length + stuck.length)} things have gone wrong.`;
     return {
       lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
@@ -1301,7 +1306,7 @@ export function answerOf(i: {
       left,
       spends,
       wrong: lead,
-      bad: n > 0,
+      bad: true,
     };
   }
   // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.

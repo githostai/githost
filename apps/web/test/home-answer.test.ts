@@ -9,6 +9,7 @@ import {
   moreWords,
   needSaid,
   lessOver,
+  toCheck,
   troublesOf,
 } from "../src/lib/home/answer.ts";
 import {
@@ -181,55 +182,54 @@ void test("a spent budget is one thing, however many agents it stopped, with who
   assert.deepEqual(theirs!.act, { kind: "agents" });
 });
 
-void test("a lead that stopped with its goal open is said to whoever set the goal, and leads to where they say whether it's done (githost#1199)", () => {
+void test("one that stopped with its goal open is nothing gone wrong: it's the reader's to check, and Agents says so (githost#1199)", () => {
   const idle = { need: "idle" as const };
+  const said = (of: Needs) =>
+    needSaid(of, { need: "idle", why: null }, "mara", when);
   const quiet = needs(
     [group(null, 1, idle)],
     [agent("harbor/shop-lead", null, idle)],
   );
-  assert.equal(say(quiet), "shop-lead stopped, and waits for you to check.|");
-  const [t] = troublesOf(quiet, "mara", when);
+  assert.deepEqual(troublesOf(quiet, "mara", when), []);
+  assert.deepEqual(toCheck(quiet), { agents: quiet.agents, unnamed: 0 });
   assert.equal(
-    t!.detail,
+    said(quiet)?.title,
+    "shop-lead stopped, and waits for you to check",
+  );
+  assert.equal(
+    said(quiet)?.detail,
     "Its goal is still open. Look at what it said last, and say whether it's done.",
   );
-  assert.deepEqual(t!.act, { kind: "check", agent: "harbor/shop-lead" });
-  assert.equal(
-    say(needs([group(null, 3, idle)])),
-    "3 agents stopped, and wait for you to check.|",
-  );
-  // Several are one entry, which says who, after whatever is wrong with fewer.
-  const many = Array.from({ length: 15 }, (_, i) =>
+  // Several beside what is wrong, past those that are named.
+  const many = Array.from({ length: 12 }, (_, i) =>
     agent(`harbor/a${String(i)}`, null, idle),
   );
-  const both = troublesOf(
-    needs(
-      [group(null, 15, idle), group("no-key", 1)],
-      [agent("harbor/scout", "no-key"), ...many],
-    ),
-    "mara",
-    when,
+  const both = needs(
+    [group(null, 15, idle), group("no-key", 1)],
+    [agent("harbor/scout", "no-key"), ...many],
   );
   assert.deepEqual(
-    both.map((x) => x.title),
-    [
-      "scout can't go on: there's no Claude secret for it to use",
-      "15 agents stopped, and wait for you to check",
-    ],
+    troublesOf(both, "mara", when).map((x) => x.title),
+    ["scout can't go on: there's no Claude secret for it to use"],
+  );
+  assert.deepEqual(toCheck(both), { agents: many, unnamed: 3 });
+  assert.equal(
+    said(both)?.title,
+    "15 agents stopped, and wait for you to check",
   );
   assert.equal(
-    both[1]!.detail,
+    said(both)?.detail,
     "a0, a1, a2 and 12 more. Their goals are still open. Each one's page has what it said last, and is where you say whether it's done.",
   );
   // Its goal was set by a lead somebody stopped: that lead is the one to put right.
   const lead = bot("harbor/launch-lead");
+  const under = needs(
+    [group(null, 1, { ...idle, lead })],
+    [agent("harbor/shop-lead", null, { ...idle, lead })],
+  );
+  assert.deepEqual(toCheck(under), { agents: [], unnamed: 0 });
   assert.equal(
-    say(
-      needs(
-        [group(null, 1, { ...idle, lead })],
-        [agent("harbor/shop-lead", null, { ...idle, lead })],
-      ),
-    ),
+    say(under),
     "launch-lead is stopped, and shop-lead is waiting for launch-lead.|",
   );
 });
@@ -253,16 +253,6 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
       ]),
     ),
     "4 things have gone wrong.|",
-  );
-  // One that stopped with its goal open has nothing wrong with it, and is said apart (githost#1199).
-  const idle = (n: number) => group(null, n, { need: "idle" });
-  assert.equal(
-    say(needs([group("budget", 5), group("disk-full", 2), idle(1)])),
-    "2 things have gone wrong, and an agent waits for you to check.|",
-  );
-  assert.equal(
-    say(needs([group("turn-refused", 3), idle(2)])),
-    "3 agents can't go on: Claude refused their last turns, and 2 agents wait for you to check.|",
   );
   // A cause this version doesn't know is said without one, never left out.
   assert.equal(say(needs([group(null, 2)])), "2 agents can't go on.|");
@@ -1206,16 +1196,17 @@ void test("agents whose computer was removed lead to the list that says why, as 
 void test("an agent in a window githost can't open is said to read its words only once that's open (githost#981)", () => {
   const idle = { need: "idle" as const };
   const detail = (...windows: Agent["window"][]) =>
-    troublesOf(
+    needSaid(
       needs(
         [group(null, windows.length, idle)],
         windows.map((window, i) =>
           agent(`mara/reef-${String(i)}`, null, { ...idle, window }),
         ),
       ),
+      { need: "idle", why: null },
       "mara",
       when,
-    )[0]?.detail;
+    )?.detail;
   const mine = { yours: true, owner: "mara", computer: "reef-laptop" };
   const monas = { yours: false, owner: "mona", computer: null };
   assert.equal(
@@ -1416,10 +1407,7 @@ void test("one whose goal was closed since isn't counted as gone wrong, and the 
   const one = lessOver(both, new Set([a.agent.id]));
   assert.deepEqual(one.agents, [b]);
   assert.equal(one.idle_count, 1);
-  assert.equal(
-    troublesOf(one, "ada", String)[0]?.title,
-    "scout stopped, and waits for you to check",
-  );
+  assert.deepEqual(toCheck(one).agents, [b]);
   const none = lessOver(both, new Set([a.agent.id, b.agent.id]));
   assert.deepEqual(none.groups, []);
   // What stopped one for another reason still does.

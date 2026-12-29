@@ -297,44 +297,86 @@ export default async function walk(w: Walk): Promise<void> {
       ...(on === undefined ? {} : { on: [on] }),
     });
   };
-  const says = /^tide-lead stopped, and waits for you to check$/m;
+  const row = page.locator('[data-live-key="harbor/tide-lead"]');
+  const says =
+    /It stopped with what you asked for still open: .*, and waits for your Done or Not yet\./;
+  /** Its row in what waits for her, once it reads as `like`, or as it is after a minute; "" for none. */
+  const rowOnce = async (like: (r: string) => boolean): Promise<string> => {
+    let said = "";
+    for (let n = 0; n < 30; n++) {
+      await page.goto(`${base}/`);
+      said =
+        (await row.count()) === 0
+          ? ""
+          : (await row.first().innerText()).replace(/\s+/g, " ");
+      if (like(said)) break;
+      await page.waitForTimeout(2_000);
+    }
+    return said;
+  };
   await goal("The tide tables are right for every harbor we list.");
+  await tool(token, "status", {
+    text: "All 14 tables match the harbor masters' own now. Five were an hour off.",
+  });
   await rests("idle");
-  const quiet = await until((h) => says.test(h));
+  const quiet = await rowOnce((r) => says.test(r));
   check("a lead that stopped with its goal open is said", says.test(quiet), {
     quiet,
     told: await told(),
   });
+  check(
+    "with the last thing it said",
+    quiet.includes("The last thing it said: “All 14 tables match") ||
+      quiet.includes('The last thing it said: "All 14 tables match'),
+    quiet,
+  );
+  check(
+    "and not among what's gone wrong",
+    !(await entries()).includes("tide-lead"),
+    await entries(),
+  );
   await views("needs-lead-idle");
 
   // She writes to it from there, and has answered: it goes, and isn't said again until it has worked and stopped anew.
   await page.goto(`${base}/`);
-  const write = page.getByRole("link", { name: "Check tide-lead" });
-  if (!(await write.isVisible()))
-    await page.locator("details.tr-more summary").click();
-  await write.click();
+  await row.getByRole("link", { name: "Answer tide-lead" }).click();
+  check(
+    "it leads to its goal, with Done and Not yet",
+    /Done[\s\S]*Not yet/.test(await page.locator("#goal").innerText()),
+    await page.locator("#goal").innerText(),
+  );
   await page.locator("#write-text").fill("Please do the northern ones first.");
   await shot("write-to-idle-lead");
   await page.getByRole("button", { name: "Send" }).click();
   await page.waitForTimeout(800);
-  const answered = await until((h) => !says.test(h));
+  const answered = await rowOnce((r) => !says.test(r));
   check("once she writes to it, it's gone", !says.test(answered), {
     answered,
     told: await told(),
   });
   await rests("idle");
   await page.waitForTimeout(6_000);
-  check("and stays gone", !says.test(await entries()), await told());
+  await page.goto(`${base}/`);
+  check("and stays gone", (await row.count()) === 0, await told());
   await rests("waiting", "check");
   await rests("idle");
-  const again = await until((h) => says.test(h));
+  const again = await rowOnce((r) => says.test(r));
   check("it's said again once it has worked and stopped", says.test(again), {
     again,
     told: await told(),
   });
   await goal("The tide tables are right for the northern harbors.");
-  const changed = await until((h) => !says.test(h));
+  const changed = await rowOnce((r) => !says.test(r));
   check("a changed goal answers it too", !says.test(changed), await told());
+  await rests("waiting", "check");
+  await rests("idle");
+  const silent = await rowOnce((r) => says.test(r));
+  check(
+    "one that has said nothing since she asked says that",
+    silent.includes("No new status since you asked."),
+    silent,
+  );
+  await views("needs-lead-silent");
 
   // The same agent asks her something with only its token, no session of its own: its row says so, with the question.
   const issue = await call(
@@ -353,7 +395,6 @@ export default async function walk(w: Walk): Promise<void> {
     markdown: "@mara Should the tables use feet or meters? I recommend meters.",
     asks: true,
   });
-  const row = page.locator('[data-live-key="harbor/tide-lead"]');
   let asks = "";
   for (let n = 0; n < 20 && !asks.includes("I recommend meters"); n++) {
     await page.waitForTimeout(1_500);

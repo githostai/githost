@@ -199,6 +199,104 @@ void test("those stopped until the reader answers come first, then what was aske
   );
 });
 
+void test("one that stopped with its goal open waits among those that say they're done, with the last it said since it was asked (githost#1199)", () => {
+  const idle = (login: string, id: number, over: Partial<Agent> = {}): Agent =>
+    asks(login, {
+      agent: bot(login, id),
+      need: "idle",
+      why: null,
+      asked_on: null,
+      started_by: null,
+      ...over,
+    });
+  const goal = (over: object = {}): Led["goal"] => ({
+    sentence: "Fix the broken links",
+    state: "open",
+    shows: [],
+    doneBy: null,
+    byYou: true,
+    setAt: T0 - HOUR,
+    ...over,
+  });
+  const said = (hours: number, text: string): Led["said"] => ({
+    text,
+    at: T0 + hours * HOUR,
+    issue: null,
+  });
+  const agents = [
+    idle("mara/links", 11, { since: at(1) }),
+    idle("mara/boats", 12, {
+      since: at(2),
+      window: { yours: true, owner: "mara", computer: "reef-laptop" },
+    }),
+    // They've pressed Done, and its account is yet to hear.
+    idle("mara/hours", 13),
+  ];
+  const rows = waitingOf(
+    from({
+      led: [
+        led("mara/links", {
+          agentId: 11,
+          asksYou: null,
+          ask: null,
+          goal: goal(),
+          said: said(0, "All **twelve** are fixed."),
+        }),
+        led("mara/boats", {
+          agentId: 12,
+          asksYou: null,
+          ask: null,
+          goal: goal({ sentence: "Late boats", byYou: undefined }),
+          said: said(-2, "The queue is empty."),
+        }),
+        led("mara/hours", {
+          agentId: 13,
+          asksYou: null,
+          ask: null,
+          goal: goal({ state: "done" }),
+        }),
+      ],
+      needs: {
+        ...needs(asks("mara/ebb", { since: at(3) }), ...agents),
+        groups: [
+          {
+            need: "idle",
+            why: null,
+            agents_count: 3,
+            since: at(0),
+            until: null,
+            yours: false,
+            about: null,
+            lead: null,
+            machine: null,
+            owner: "mara",
+          },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.words, r.stopped?.said, r.act?.href]),
+    [
+      [
+        "mara/links",
+        "It stopped with what you asked for still open: “Fix the broken links”, and waits for your Done or Not yet.",
+        "All **twelve** are fixed.",
+        "/agents/mara/links#goal",
+      ],
+      ["mara/ebb", "Asked you on", undefined, "/mara/tides/issues/1"],
+      [
+        "mara/boats",
+        "It stopped with its goal still open: “Late boats”, and waits for your Done or Not yet.",
+        null,
+        "/agents/mara/boats#goal",
+      ],
+    ],
+  );
+  assert.match(rows[2]?.stopped?.hint ?? "", /on reef-laptop\. Open it there/);
+  assert.equal(briefOf(rows[0]!).says, "stopped, and waits for you to check");
+});
+
 void test("a question is quoted in its asker's words, and its links open at the comment it's in", () => {
   const [row] = waitingOf(
     from({ needs: needs(asks("mara/ebb")), asked: [there()] }),
