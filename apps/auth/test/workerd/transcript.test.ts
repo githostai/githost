@@ -333,15 +333,15 @@ describe("an append's body", () => {
 });
 
 describe("reading", () => {
-  it("pages a part at a time, from where it's asked; the agent reads, and no one outside the chain: not an administrator, a fine-grained token or a stranger", async () => {
+  it("reads from where it's asked; the agent reads, and no one outside the chain: not an administrator, a fine-grained token or a stranger", async () => {
     await world();
     await append(0, LINE1);
     await append(LINE1.length, LINE2, true);
     const first = await read(0);
     expect(first.body).toEqual({
       from: 0,
-      text: LINE1,
-      next: LINE1.length,
+      text: LINE1 + LINE2,
+      next: null,
       before: null,
       final: true,
       pluginOld: false,
@@ -355,10 +355,10 @@ describe("reading", () => {
       final: true,
       pluginOld: false,
     });
-    // From within a part: the rest of it.
+    // From within a line: the rest of it, and on.
     expect((await read(5)).body).toMatchObject({
       from: 5,
-      text: LINE1.slice(5),
+      text: LINE1.slice(5) + LINE2,
     });
     expect((await read(1000)).body).toEqual({
       from: 1000,
@@ -503,6 +503,75 @@ describe("reading", () => {
     expect(page.from + new TextEncoder().encode(page.text).length).toBe(size);
   });
 
+  it("answers a page whatever pieces it's in: the newest to the end, back up to where it's asked, on past each (githost#402)", async () => {
+    await world();
+    await emptyBucket();
+    const get = async (q: string) =>
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "GET",
+          "/transcripts/s1?" + q,
+          null,
+        )
+      ).body as {
+        from: number;
+        text: string;
+        next: number | null;
+        before: number | null;
+      };
+    const turns = Array.from({ length: 10 }, (_, i) => saidAt(1_001 + i));
+    const starts: number[] = [];
+    let end = 0;
+    for (const turn of turns) {
+      starts.push(end);
+      await append(end, turn);
+      end += new TextEncoder().encode(turn).length;
+    }
+    const all = turns.join("");
+    expect(await get("latest=1")).toMatchObject({
+      from: 0,
+      text: all,
+      next: null,
+      before: null,
+    });
+    expect(await get("before=" + String(starts[9]))).toMatchObject({
+      from: 0,
+      text: turns.slice(0, 9).join(""),
+      next: starts[9],
+    });
+    expect(await get("from=" + String(starts[4]))).toMatchObject({
+      from: starts[4],
+      text: turns.slice(4).join(""),
+      next: null,
+      before: starts[4],
+    });
+    expect(
+      await get(
+        "from=" + String(starts[4]) + "&limit=" + String(1_005 + 1_006),
+      ),
+    ).toMatchObject({ text: turns.slice(4, 6).join(""), next: starts[6] });
+    // A piece gone from R2: the newest page starts after it, and what's before it is still read back to.
+    const gone = (await objects()).toSorted()[6]!;
+    await env.transcripts.delete(gone);
+    expect(await get("latest=1")).toMatchObject({
+      from: starts[7],
+      text: turns.slice(7).join(""),
+      next: null,
+      before: starts[7],
+    });
+    // Asked for what ends where it did, there's nothing, and the way on back.
+    expect(await get("before=" + String(starts[7]))).toMatchObject({
+      text: "",
+      next: starts[7],
+      before: starts[6],
+    });
+    expect(await get("before=" + String(starts[6]))).toMatchObject({
+      text: turns.slice(0, 6).join(""),
+      before: null,
+    });
+  });
+
   it("reads back from the latest page to the first kept byte, every line once (githost#801)", async () => {
     await world();
     const get = async (q: string) =>
@@ -530,18 +599,8 @@ describe("reading", () => {
     while (page.before !== null) {
       const earlier = await get("before=" + String(page.before));
       expect(bytes(earlier.text)).toBeLessThanOrEqual(Transcript.PAGE_BYTES);
-      // Kept in pieces, it may stop at one's end: read on, it reaches where the one after it starts.
-      let text = earlier.text;
-      let next = earlier.next;
-      while (next !== null && next < page.from) {
-        const on = await get(
-          "from=" + String(next) + "&limit=" + String(page.from - next),
-        );
-        text += on.text;
-        next = on.next;
-      }
-      expect(next).toBe(page.from);
-      all = text + all;
+      expect(earlier.next).toBe(page.from);
+      all = earlier.text + all;
       page = earlier;
       reads++;
     }

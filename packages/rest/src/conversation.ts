@@ -480,7 +480,8 @@ export async function conversation(read: Read, asked: Asked) {
     return firstOf(read, chunkOf(await read({ from })), limit, undefined);
   if (at !== undefined)
     return firstOf(read, chunkOf(await read({ at })), limit, at);
-  return before === undefined
-    ? lastOf(read, chunkOf(await read({ latest: true })), limit, true)
-    : lastOf(read, chunkOf(await read({ before })), limit, false);
+  if (before !== undefined)
+    return lastOf(read, chunkOf(await read({ before })), limit, false);
+  const latest = chunkOf(await read({ latest: true }));
+  return lastOf(read, latest, limit, latest.next === null);
 }
