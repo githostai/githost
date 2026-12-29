@@ -2046,14 +2046,16 @@ describe("the owner's listing row", () => {
       resting: number | null,
       on: string | null,
       machine: string | null = null,
+      rests: Listing.Rests | null = null,
     ) => {
       await within((sql) => {
         sql.exec(
-          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ?, machine_state = ? WHERE account_id = ?",
+          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ?, machine_state = ?, run_rests = ? WHERE account_id = ?",
           state,
           resting,
           on,
           machine,
+          rests === null ? null : JSON.stringify(rests),
           id(7),
         );
       });
@@ -2064,6 +2066,28 @@ describe("the owner's listing row", () => {
     expect(await team("running", null, null)).toEqual(works(true));
     expect(await team("running", null, "session")).toEqual(works(false));
     expect(await team("running", 5, null)).toEqual(works(false));
+    // Between turns, a command or a helper it started still works for it (githost#1130), and a watch only waits.
+    const left = (
+      kind: "command" | "helper" | "watch" | null,
+      on: string | null = null,
+    ) =>
+      team("running", 5, on, null, {
+        on: [],
+        until: null,
+        started: { count: 1, kind, since: 5 },
+      });
+    expect(await left("command")).toEqual(works(true));
+    expect(await left("helper")).toEqual(works(true));
+    expect(await left(null)).toEqual(works(true));
+    expect(await left("watch")).toEqual(works(false));
+    expect(await left("command", "session")).toEqual(works(false));
+    expect(
+      await team("running", 5, null, null, {
+        on: ["review"],
+        until: null,
+        started: null,
+      }),
+    ).toEqual(works(false));
     expect(await team("starting", null, null)).toEqual(works(true));
     // Nor one whose start is held on a machine, or waits for a place.
     expect(await team("starting", null, "codespace")).toEqual(works(false));

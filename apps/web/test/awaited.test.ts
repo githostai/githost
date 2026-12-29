@@ -56,6 +56,16 @@ void test("it says whether whoever an agent waits for is at work, resting, or ca
   assert.equal(said({ is: "working", since: 3 }), "is at work");
   assert.equal(said({ since: 3 }), "has been resting for 3");
   assert.equal(said({ is: "waiting", since: 3 }), "has been waiting too for 3");
+  // Its turn is over, and a command it started works on (githost#1178).
+  const left = (kind: "command" | "watch", count = 1) =>
+    said({
+      is: "waiting",
+      since: 3,
+      waits: { started: { kind, count, since: 3 } },
+    });
+  assert.equal(left("command"), "is running a command");
+  assert.equal(left("command", 2), "is running commands");
+  assert.equal(left("watch"), "has been waiting too for 3");
   assert.equal(said({ is: "asking", forYou: true }), "is waiting for you");
   // It asked the reader something and went on.
   assert.equal(said({ is: "working", forYou: true }), "is at work");

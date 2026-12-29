@@ -322,7 +322,7 @@ interface ListingAskedFor {
   readonly youSetAt?: number | undefined;
 }
 
-/** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
+/** Whether any agent below `accountId` is in a turn, starting, or between turns with a command or helper of its own still running; null where none is among the TEAM_LOOK looked at, of more with a session up. */
 interface ListingTeam {
   readonly accountId: number;
   readonly working: boolean | null;
