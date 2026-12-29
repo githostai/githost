@@ -721,7 +721,10 @@ function mergeStep(p: Merges): {
     : {
         words,
         label: `Ask ${agentShown(p.who, p.who.split("/")[0])} to fix it`,
-        sends: { action: "comment", body: askToRebase(at.head, at.base) },
+        sends: {
+          action: "comment",
+          body: askToRebase(p.who, at.head, at.base),
+        },
       };
 }
 

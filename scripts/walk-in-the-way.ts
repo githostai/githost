@@ -309,6 +309,9 @@ export default async function walk(w: Walk): Promise<void> {
     await nap(2_000);
     return flat(await page.locator("main").innerText());
   };
+  await computer.sleep("fair-place");
+  await nap(3_000);
+  const heard = computer.told("fair-place").length;
   const asked = await press(PLACE, /^Ask fair-place to fix it/);
   await shot("asked-390");
   check(
@@ -328,6 +331,14 @@ export default async function walk(w: Walk): Promise<void> {
         /Please rebase onto/.test(String(Reflect.get(Object(c), "body"))),
       ).length === 1,
     comments.body,
+  );
+  // A comment that names nobody left the agent asleep (githost#1200).
+  for (let i = 0; i < 60 && computer.told("fair-place").length === heard; i++)
+    await nap(1_000);
+  check(
+    "and it wakes the agent",
+    computer.told("fair-place").slice(heard).includes("wake"),
+    computer.told("fair-place"),
   );
   await until("asked, it's the agent's again", PLACE, false);
   const before = await headOf(STRICT, wine);

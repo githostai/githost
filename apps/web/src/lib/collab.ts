@@ -1049,7 +1049,7 @@ export const teamsCounted = (n: number): string[] =>
 
 /** The comment "Ask … to rebase" posts. */
 export const rebaseNote = (p: Pull) =>
-  askToRebase(p.head.sha, p.base.ref, p.conflicts ?? []);
+  askToRebase(p.user.login, p.head.sha, p.base.ref, p.conflicts ?? []);
 
 /** The viewer's latest request to rebase the head as it stands; null when they haven't asked since its last push. */
 export function askedToRebase(
@@ -1061,7 +1061,7 @@ export function askedToRebase(
   const c = comments.findLast(
     (x) =>
       x.user.login === me &&
-      x.body.startsWith(conflictAt(p.head.sha, p.base.ref)),
+      x.body.startsWith(conflictAt(p.user.login, p.head.sha, p.base.ref)),
   );
   return c === undefined ? null : { at: ms(c.created_at), id: c.id };
 }

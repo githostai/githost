@@ -1235,7 +1235,7 @@ void test("an approved change that something is in the way of stays, with one pr
   // As its own page asks, so that page says that it was asked.
   assert.deepEqual(conflicts.sends, {
     action: "comment",
-    body: "01234567 conflicts with `main`. Please rebase onto `main` and push.",
+    body: "@oss/helper 01234567 conflicts with `main`. Please rebase onto `main` and push.",
   });
   assert.equal(
     briefOf(conflicts).says,
