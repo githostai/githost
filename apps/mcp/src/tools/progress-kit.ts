@@ -3,6 +3,7 @@
 // four to six calls, each one approved by hand (githost#583).
 import type { Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { lacksForWords } from "@githost/lib/words-about";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
 import { agoWords, iso, loginOf } from "./collab-kit.ts";
@@ -146,7 +147,13 @@ function progressView(
   named: NamedWithRepos,
 ): Record<string, unknown> {
   return {
-    said: p.said === null ? null : { at: iso(p.said.at), text: p.said.text },
+    // Left out for a token that doesn't read it: null says that it has said nothing.
+    ...(p.said === null && lacksForWords(ctx.principal.token).length > 0
+      ? {}
+      : {
+          said:
+            p.said === null ? null : { at: iso(p.said.at), text: p.said.text },
+        }),
     ...(p.pulls === null
       ? {}
       : {
