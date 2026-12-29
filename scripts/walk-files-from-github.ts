@@ -66,6 +66,21 @@ const STATES: Readonly<Record<string, State>> = {
     code,
     here,
   },
+  "older-coming": {
+    row: {
+      ...done,
+      state: "running",
+      files: {
+        ...kept,
+        state: "coming",
+        today: of(214, 214),
+        older: { ...of(1_310, 402, 3 * MB), wanted: true },
+        left: {},
+      },
+    },
+    code,
+    here,
+  },
   "photos-missing": {
     row: {
       ...done,
@@ -86,7 +101,7 @@ const STATES: Readonly<Record<string, State>> = {
   },
 };
 
-/** Three older files for `project` to bring, so that a press for them has something under way. */
+/** Three older files for `project` to ask for. The files are always asked of github.com itself, which has no such project. */
 function putOlder(state: string, project: string): void {
   for (const name of readdirSync(state, {
     recursive: true,
@@ -125,8 +140,6 @@ export default async function walk(w: Walk): Promise<void> {
   // It has no code to give: each fetch ends at once.
   const github = createServer((req, res) => {
     const url = new URL(req.url ?? "/", at);
-    // Asked for files, it thinks for as long as the walk looks.
-    if (url.pathname.includes("/info/lfs")) return;
     const [, name = "", list] =
       /^\/repos\/tides\/([^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
     const isThere = name !== "" && list !== "releases/latest";
@@ -236,6 +249,13 @@ export default async function walk(w: Walk): Promise<void> {
         older.includes("Bring them before you delete the project there"),
       older,
     );
+    const olderComes = says["older-coming"] ?? "";
+    check(
+      "the older ones come, and the project is still here",
+      olderComes.includes("Bringing its older large files") &&
+        olderComes.includes("1,310 older large files are coming too"),
+      olderComes,
+    );
     const missing = says["photos-missing"] ?? "";
     check(
       "some didn't come: how many, why, and which",
@@ -248,10 +268,23 @@ export default async function walk(w: Walk): Promise<void> {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/${owner}/photos-older/import`);
     await push(page.getByRole("button", { name: "Bring them too" }));
-    await page
-      .getByRole("heading", { name: "Bringing its older large files" })
-      .waitFor();
-    await shot("older-asked-390", true);
+    const refused = page.getByText(/GitHub refused to give them/);
+    for (let i = 0; i < 12 && (await refused.count()) === 0; i++) {
+      await page.waitForTimeout(5_000);
+      await page.reload();
+    }
+    const after = (await page.locator("main").innerText()).replaceAll(
+      /\s+/g,
+      " ",
+    );
+    check(
+      "pressed, they're asked for, and a refusal says so with another try",
+      after.includes("GitHub refused to give them") &&
+        after.includes("Try again") &&
+        !after.includes("Bring them too"),
+      after,
+    );
+    await shot("older-refused-390", true);
   } finally {
     github.closeAllConnections();
     github.close();

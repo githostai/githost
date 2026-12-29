@@ -208,7 +208,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                 <dl class="set-sheet gi-list">
                   {only.map((m) => <div><dt>{m.what}</dt><dd>{m.why}</dd></div>)}
                 </dl>
-                {bring !== undefined && <div class="gi-bring"><CopyGoOn action={here} open={copied.private === true} why={why} another={false} older={bring === "older"} isPublic={copied.private !== true}>{bring === "older" ? "Bring them too" : "Try again"}</CopyGoOn></div>}
+                {bring !== undefined && <div class="gi-bring"><CopyGoOn action={here} open={copied.private === true} why={why} another={false} older={bring === "older"} isPublic={copied.private !== true}>{bring === "older" && files?.older.wanted === false ? "Bring them too" : "Try again"}</CopyGoOn></div>}
               </section>
             )}
             {copied.state !== "running" && !noCode && missed.length > 0 && (
