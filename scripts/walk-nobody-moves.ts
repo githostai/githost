@@ -256,8 +256,20 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "over");
   await computer.sleep("fair-lead");
-  await nap(3_000);
-  await page.reload();
+  // That it rests reaches the account's list of agents a little later, and the page's two lines ask in the browser.
+  const main = page.locator("main");
+  const settled = async (): Promise<boolean> =>
+    (await next.innerText()).includes("nothing has happened here") &&
+    !/fair-lead is working|It is working/.test(flat(await main.innerText()));
+  const since = Date.now();
+  for (let i = 0; i < 12; i++) {
+    await page.reload();
+    await nap(5_000);
+    if (await settled()) break;
+  }
+  console.log(
+    `the page knew that fair-lead rests after ${String(Math.round((Date.now() - since) / 1000))} s`,
+  );
   // Told that nobody's coming, she finds there what she can do about it: look and merge it herself, or ask once more.
   const told = flat(await next.innerText());
   check(
@@ -267,8 +279,7 @@ export default async function walk(w: Walk): Promise<void> {
     ),
     told,
   );
-  await nap(4_000);
-  const all = flat(await page.locator("main").innerText());
+  const all = flat(await main.innerText());
   check(
     "and nothing on the page says that fair-lead is working",
     !/fair-lead is working|It is working/.test(all),
