@@ -2495,6 +2495,22 @@ async function tenantListingRows(
   ).json<Listing.Rows>();
 }
 
+/** `GET /agents/listing/given`: the rows of the agents given `issue` (`owner/name#12`), of those the caller may know it of. */
+async function tenantGiven(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  issue: string,
+): Promise<Listing.Rows> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(issue),
+    )
+  ).json<Listing.Rows>();
+}
+
 /** `GET /agents/asked-for`: the agents whose goal, of those the caller may read, has the words typed; ≤100. */
 async function tenantAskedFor(
   access: Tenant.DomainAccess,
@@ -3376,6 +3392,7 @@ export {
   tenantListing as listing,
   tenantSpend as spend,
   tenantSpent as spent,
+  tenantGiven as given,
   tenantListingRows as listingRows,
   tenantAskedFor as askedFor,
   tenantAskedByMe as askedByMe,

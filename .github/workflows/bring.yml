@@ -16,6 +16,22 @@ on:
         required: false
         default: ""
         type: string
+      ends_at:
+        description: When that token ends, before the code or while the lists are read.
+        required: false
+        default: code
+        type: choice
+        options: [code, lists]
+      limit:
+        description: One more, begun with no token, to meet GitHub's limit of 60 requests an hour. Empty for none.
+        required: false
+        default: ""
+        type: string
+      past_limit:
+        description: Wait out the hour with that one, until its copy goes on by itself and ends.
+        required: false
+        default: false
+        type: boolean
       see:
         description: Pages to look at once they're here, such as p-map/pull/48, with commas between.
         required: false
@@ -29,7 +45,7 @@ jobs:
   bring:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       GITHOST_SKIP_PREBUILD: "1"
     steps:
@@ -54,6 +70,9 @@ jobs:
         env:
           FROM: ${{ inputs.from }}
           ENDS: ${{ inputs.ends }}
+          ENDS_AT: ${{ inputs.ends_at }}
+          LIMIT: ${{ inputs.limit }}
+          PAST_LIMIT: ${{ inputs.past_limit }}
           SEE: ${{ inputs.see }}
           GITHUB_WALK_TOKEN: ${{ github.token }}
           SEED_TRIALS: "0"

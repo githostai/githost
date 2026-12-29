@@ -128,6 +128,24 @@ export const readingWords = ({
         ? "Finding out which comments on lines were resolved"
         : `Reading ${CAME[list][1]}`;
 
+/**
+ * What follows when a copy goes on after GitHub's limit. A large project meets the limit more than once, and one time
+ * alone would send somebody away for an hour, to come back to the same sentence. How many hours isn't said: everybody's
+ * copies without a token share one allowance, so githost can't know.
+ */
+export const waitAgainWords = ({
+  list,
+  reviewed = 0,
+  came,
+}: Pick<GithubImport.View, "list" | "reviewed" | "came">): string => {
+  if (list !== "reviews") return ", and may have to wait again";
+  const all = came.pulls ?? 0;
+  const left = all - reviewed;
+  return left <= 0
+    ? ""
+    : `, and may have to wait again: the reviews of ${NUMBER.format(left)} of ${count(all, ...CAME.pulls)} are still to come`;
+};
+
 /** Those still open on GitHub that this copy doesn't name: it keeps the first of them. */
 export const moreElsewhere = ({
   missed,

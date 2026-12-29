@@ -28,7 +28,7 @@ import { codeMissed, hereTitle, hereWords, onlyThereWords, submodulesLeft } from
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
 import { githubImportPath, newAgentPath, newIssuePath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, commitsLeft, commitsTake, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, resolvedWords, siteThere, unreadYet, whyStopped } from "../../../lib/repo/github-import-words";
+import { cameWords, commitsLeft, commitsTake, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, resolvedWords, siteThere, unreadYet, waitAgainWords, whyStopped } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -153,7 +153,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
                   <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied) : "Waiting for GitHub"}</h2>
-                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and copies begun without a token share githost's. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
+                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and copies begun without a token share githost's. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}{waitAgainWords(copied)}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
                   <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
                   {copied.commits?.state === "coming" ? <p class="gi-p">Everything else is here but the reviews, which come last.</p> : copied.list === "reviews" && <p class="gi-p">Everything else is here. GitHub gives one pull request's reviews at a time, so these come last.</p>}
                 </div>
@@ -249,7 +249,6 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
   )}
 </Layout>
 <style>
-  .gi { max-width: 48rem; }
   .gi h2 { margin: 0 0 var(--space-inline); font-size: var(--text-lg); }
   .gi-p { margin: 0; max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
   .gi-to { white-space: nowrap; }
