@@ -41,6 +41,8 @@ import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as AsTheApp from "./as-the-app.ts";
 import * as GithubCode from "./github-code.ts";
 import * as GithubCodeOps from "./github-code-ops.ts";
+import * as GithubCommits from "./github-commits.ts";
+import * as GithubCommitsOps from "./github-commits-ops.ts";
 import type * as GithubImport from "./github-import.ts";
 import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
@@ -169,6 +171,7 @@ function standingOf(
     private:
       !whole || row.therePrivate === null ? undefined : row.therePrivate === 1,
     code: codeOf(row.code, whole),
+    commits: GithubCommits.shownOf(row),
     onlyThere:
       row.onlyThere === null || !mayTellThere
         ? undefined
@@ -384,7 +387,10 @@ function end(
   const now = Date.now();
   const row = GithubImportSql.select(context.sql);
   if (!GithubImportSql.end(context.sql, run, why, now)) return;
-  if (row !== undefined) GithubCodeOps.drop(context, row, how, now);
+  if (row !== undefined) {
+    GithubCodeOps.drop(context, row, how, now);
+    GithubCommitsOps.drop(context, row, now);
+  }
   ReplicationOps.retell(context);
   if (why !== "asked") tellEnded(context, why, now);
 }
@@ -912,6 +918,7 @@ const door = (
   jobId: string,
 ): Promise<GithubImport.Door> =>
   GithubCodeOps.door(access.context, jobId, {
+    wants: (row) => GithubCodeOps.isComing(row) || GithubCommitsOps.isNext(row),
     mayGoOn: (row) => mayGoOn(access, row),
     tokenOf: (row) => tokenOf(access.context, row),
   });
@@ -949,6 +956,8 @@ async function step(
     if (over !== undefined) stopFor(over.why, over.code);
     return;
   }
+  if (GithubCommitsOps.isNext(row))
+    return await GithubCommitsOps.step(access, row);
   await page(
     context,
     row,

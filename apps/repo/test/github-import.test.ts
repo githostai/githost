@@ -1282,18 +1282,29 @@ describe("copying a GitHub repository's pull requests", () => {
       const before = { kept: kept(), shown: shown() };
       expect(heads.filter((h) => before.kept.includes(h))).toEqual([]);
 
-      const came = (...pulls: { number: number; head: string }[]): number =>
-        PullsCopied.commitsCame(sql, pulls);
-      const first = { number: 1, head: one.head.oid };
-      expect(came({ number: 1, head: oid(999) })).toBe(0);
+      const came = (...numbers: number[]): number =>
+        PullsCopied.commitsCame(sql, numbers, { after: 0, through: 3 });
+      // Not asked for in that fetch.
+      expect(
+        PullsCopied.commitsCame(sql, [1, 2], { after: 2, through: 9 }),
+      ).toBe(0);
+      expect(PullsCopied.selectWithout(sql, 0, 9)).toEqual([
+        {
+          number: 1,
+          head: one.head.oid,
+          base: one.base.oid,
+          merged: one.merged.oid,
+        },
+        {
+          number: 2,
+          head: two.head.oid,
+          base: two.base.oid,
+          merged: undefined,
+        },
+      ]);
       // The third is open, and holds its commits already.
-      const all = [
-        first,
-        { number: 2, head: two.head.oid },
-        { number: 3, head: oid(903) },
-      ];
-      expect(came(...all)).toBe(2);
-      expect(came(...all)).toBe(0);
+      expect(came(1, 2, 3)).toBe(2);
+      expect(came(1, 2, 3)).toBe(0);
       expect(kept()).toEqual([...new Set(stands)].sort());
       expect(shown()).toEqual(before.shown);
       for (const n of [1, 2]) {
@@ -1331,7 +1342,7 @@ describe("copying a GitHub repository's pull requests", () => {
       // Removed for good here, it says so, and not that they never came.
       PullsSql.letGo(sql, 1, Date.now());
       expect(PullsSql.letGoWhy(sql, 1)).toBe("removed");
-      expect(came(first)).toBe(0);
+      expect(came(1)).toBe(0);
     });
   });
 

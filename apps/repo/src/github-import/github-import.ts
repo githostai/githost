@@ -128,6 +128,32 @@ interface GithubImportOnlyThere {
   readonly protectedBranches?: number | undefined;
 }
 
+/** Why closed pull requests' commits, or the rest of them, stayed on GitHub. */
+type GithubImportCommitsLeft =
+  /** Whoever pays for the repository has no room left for them. */
+  | "no-room"
+  /** With them, the repository would be larger than githost opens. */
+  | "too-large"
+  /** GitHub, or githost, had trouble again and again. */
+  | "trouble"
+  /** Too many of them hold something that can't be taken here. */
+  | "refused";
+
+/**
+ * The commits of pull requests closed or merged on GitHub (githost#1025). Each that didn't come goes on linking to its
+ * changes there.
+ */
+interface GithubImportCommits {
+  /** "missing" once it gave up on the rest, which may be all of them. */
+  readonly state: "coming" | "here" | "missing";
+  /** How many pull requests have their commits here because of the copy, and how many were left without. */
+  readonly came: number;
+  readonly left: number;
+  /** What they take, of the owner's storage. */
+  readonly bytes: number;
+  readonly why?: GithubImportCommitsLeft | undefined;
+}
+
 interface GithubImportView {
   /** `owner/name` on github.com. */
   readonly repository: string;
@@ -159,6 +185,8 @@ interface GithubImportView {
   readonly site?: GithubImportSite | undefined;
   /** The code; missing for a copy into a repository that had its own. */
   readonly code?: GithubImportCode | undefined;
+  /** Missing in a copy made before they came, and until it gets to them. */
+  readonly commits?: GithubImportCommits | undefined;
   readonly onlyThere?: GithubImportOnlyThere | undefined;
   /** Whether it's private on GitHub, for administrators and whoever began it; missing where that isn't known. */
   readonly private?: boolean | undefined;
@@ -205,6 +233,8 @@ export type {
   GithubImportDoor as Door,
   GithubImportCode as Code,
   GithubImportCodeHere as CodeHere,
+  GithubImportCommits as Commits,
+  GithubImportCommitsLeft as CommitsLeft,
   GithubImportCounts as Counts,
   GithubImportElsewhere as Elsewhere,
   GithubImportMissed as Missed,
