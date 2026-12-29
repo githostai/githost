@@ -1,4 +1,4 @@
-// The mirror aspect's types (the wiki's How-an-agent-uses-a-key-it-never-sees): githost's own push of a
+// The mirror aspect's types (docs/contributing/secrets.md): githost's own push of a
 // repository's default branch and v* tags to a remote, through a saved key given to the mirror.
 import type { MirrorResult } from "@githost/engine/contract";
 

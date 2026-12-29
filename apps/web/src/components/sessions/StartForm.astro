@@ -14,6 +14,7 @@
  * @example <StartForm short="builder-7" action="/agents/ines/builder-7?tab=sessions" … />
  */
 import Button from "../Button.astro";
+import TitleText from "../TitleText.astro";
 import type * as Place from "@githost/auth/place";
 import RoleField from "./RoleField.astro";
 import { START_MAX } from "../../lib/account/again-words";
@@ -191,7 +192,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {forIssue !== null && (
       <div class="sf-for" data-sf-for={forIssue}>
-        <p>It works from {issueTitle === null ? forIssue : <><a href={goalHref(parseGoal(forIssue) ?? { text: "" }) ?? undefined}>{forIssue}</a>: {issueTitle}</>}</p>
+        <p>It works from {issueTitle === null ? forIssue : <><a href={goalHref(parseGoal(forIssue) ?? { text: "" }) ?? undefined}>{forIssue}</a>: <TitleText text={issueTitle} /></>}</p>
         {owner.org && <p class="hint">Everyone in {owner.login} can read what it works from.</p>}
       </div>
     )}

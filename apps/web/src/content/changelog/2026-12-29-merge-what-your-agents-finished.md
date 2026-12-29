@@ -12,6 +12,8 @@ When agents have finished a change in a repository of your own, and it's approve
 merge", with who approved it and **Look and merge**. It's there whoever's agents they are, and whether or not one of them thought to ask you.
 
 It shows ten minutes after the approval, since many agents merge their own work. If they're your agents and they've stopped, it takes about a
-minute. It stays until it's merged or closed, or can't be merged any more. Reading it or writing "thank you" doesn't take it away.
+minute. It stays until it's merged or closed. Reading it or writing "thank you" doesn't take it away.
+
+Since December 30, one that [another change got ahead of](/changelog#2026-12-30-mend-a-change-that-no-longer-fits) stays on Home too.
 
 An organization's repositories aren't covered yet.
