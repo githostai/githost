@@ -1925,6 +1925,45 @@ describe("pulls: reviews", () => {
     });
   });
 
+  it("somebody's word to the agent asked for a review leaves it that agent's move, and one that names the author doesn't (githost#1197)", async () => {
+    const LEAD = AGENT_IDS + 9_001;
+    const lead = acting(LEAD, "read", OTHER);
+    const other = acting(OTHER, "write");
+    /** Whose move it is once `by` has written, naming `names`, where the lead was asked to review. */
+    const after = (by: Issues.Acting, names: readonly number[]) =>
+      withCollab((access) => {
+        const n = open(access).number;
+        PullsOps.requestReviewers(
+          access,
+          agent,
+          { number: n, accounts: [LEAD], teams: [], mode: "add" },
+          T0 + 1,
+        );
+        IssuesOps.commentOn(
+          access,
+          by,
+          { number: n, body: "Could you look at this?", mentions: names },
+          PullsOps.turnAt(access, n, T0 + 2),
+        );
+        PullsOps.refreshWaiting(access, n);
+        return PullsSql.select(access.context.sql, 1001, n)?.waitingOn;
+      });
+    const author = { kind: "author", accounts: [AGENT] };
+    const leads = { kind: "reviewers", accounts: [LEAD] };
+    expect({
+      toLead: await after(other, [LEAD]),
+      toBoth: await after(other, [LEAD, AGENT]),
+      toNobody: await after(other, []),
+      // The lead's own answer is for the author, whomever it names.
+      byLead: await after(lead, [LEAD]),
+    }).toEqual({
+      toLead: leads,
+      toBoth: author,
+      toNobody: author,
+      byLead: author,
+    });
+  });
+
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

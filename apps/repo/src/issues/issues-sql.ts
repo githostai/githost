@@ -3537,16 +3537,30 @@ function selectCommentedAt(
   );
 }
 
+/** That a comment names an agent, whose id the rest of the test says: its account_id ends this. */
+const NAMES =
+  "EXISTS (SELECT 1 FROM mention_heard WHERE subject_kind = 'issue-comment' " +
+  "AND subject_id = CAST(issue_comments.comment_id AS TEXT) AND account_id ";
+
 /**
  * Whose comments on a pull request are a turn in its conversation (PullsOps.waitingOn): a person's here, and those of
  * the agents in `asked`. Not a mod's (its id is below 0, as every built-in bot's), nor a remark of an agent that nobody
  * asked, such as a site host's with its preview link: neither is a word on the work, and an author that has stopped never
- * answers one, so nobody would be waited on any more (githost#1113). Nor one brought from GitHub, as with reviews.
+ * answers one, so nobody would be waited on any more (githost#1113). Nor one brought from GitHub, as with reviews. Nor
+ * somebody's word to an agent in `asked`, naming it and not the author: "@lead, could you look?" asks the author for nothing
+ * (githost#1197). One of `asked` that names another is giving its own answer, which is the author's to read.
+ * Binds: ?1 the pull request's number, ?2 its author, ?3 `asked`.
  */
 const TAKES_TURN =
-  "author_outside IS NULL AND author_id >= 0 AND (author_id < " +
+  "number = ?1 AND deleted_at IS NULL AND author_id <> ?2 " +
+  "AND author_outside IS NULL AND author_id >= 0 AND (author_id < " +
   String(AGENT_IDS) +
-  " OR author_id IN (SELECT value FROM json_each(?)))";
+  " OR author_id IN (SELECT value FROM json_each(?3))) " +
+  "AND (author_id IN (SELECT value FROM json_each(?3)) OR NOT " +
+  NAMES +
+  "IN (SELECT value FROM json_each(?3))) OR " +
+  NAMES +
+  "= ?2))";
 
 /** When anyone but `author` last commented on a pull request and took a turn with it; 0 if nobody has. */
 function selectLastTurnAt(
@@ -3558,8 +3572,7 @@ function selectLastTurnAt(
   return (
     sql
       .exec<{ at: number | null }>(
-        "SELECT MAX(created_at) AS at FROM issue_comments WHERE number = ? AND deleted_at IS NULL AND author_id <> ? AND " +
-          TAKES_TURN,
+        "SELECT MAX(created_at) AS at FROM issue_comments WHERE " + TAKES_TURN,
         number,
         author,
         JSON.stringify(asked),
@@ -3579,14 +3592,13 @@ function selectCommenters(
 ): number[] {
   return sql
     .exec<{ accountId: number }>(
-      "SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE number = ? AND deleted_at IS NULL " +
-        "AND author_id <> ? AND created_at > ? AND created_at <= ? AND " +
+      "SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE created_at > ?4 AND created_at <= ?5 AND " +
         TAKES_TURN,
       number,
       author,
+      JSON.stringify(asked),
       since,
       until,
-      JSON.stringify(asked),
     )
     .toArray()
     .map((r) => r.accountId);
