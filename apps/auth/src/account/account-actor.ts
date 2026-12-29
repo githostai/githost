@@ -126,6 +126,8 @@ async function receiveAccountMessage(
     case "goal/issue":
     case "goal/message":
     case "goal/look":
+    case "goal/over":
+    case "goal/over-tell":
     case "goal/tell-again":
       return await GoalActor.receive(access, message);
     case "left/tell":

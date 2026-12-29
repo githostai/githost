@@ -2,6 +2,7 @@
 import { anchorOf, passageFor } from "@githost/github-shapes/notifications";
 import type { Whole } from "../home/whole-question.ts";
 
+import { sentenceAt } from "@githost/lib/question";
 export { askInMessage, askShown } from "@githost/lib/question";
 
 /** An issue or pull request an agent asked on, as the Inbox keys it. */
@@ -138,6 +139,17 @@ export const wholeTo = (
   whole === undefined
     ? {}
     : { whole: { ...whole, text: withoutMention(whole.text, reader) } };
+
+/**
+ * Words that mention the reader, from the sentence that does: a line shows only so much, and what comes before may be for
+ * somebody else (githost#1197).
+ */
+export function fromMention(words: string, reader: string): string {
+  const at = words
+    .toLowerCase()
+    .search(new RegExp(`@${reader.toLowerCase()}(?![\\w/-])`));
+  return at < 0 ? words : words.slice(sentenceAt(words, at));
+}
 
 /**
  * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked
