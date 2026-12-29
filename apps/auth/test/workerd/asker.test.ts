@@ -454,8 +454,8 @@ describe("the one that asked", () => {
       (_instance, state) => state.storage.put("saidRefused", status),
     );
     const at = Date.now();
-    const once = (attempt: number): Promise<void> =>
-      within(HELPER, (c) =>
+    const once = async (attempt: number): Promise<void> => {
+      await within(HELPER, (c) =>
         AskerToldOps.tell(c, {
           type: "goal/over-tell",
           to: ASKER,
@@ -465,6 +465,7 @@ describe("the one that asked", () => {
           attempt,
         }),
       );
+    };
     if (attempt > 0) {
       await once(0);
       expect(await queued("goal/message")).toEqual([]);
