@@ -87,17 +87,13 @@ export async function wouldStop(s: Services, top: Top): Promise<WouldStop> {
   };
 }
 
-/** How many of these rows have a session at work: starting, or in a turn. */
+/** How many of these rows are at work, by the rule a lead's own row goes by. */
 export const workingIn = (
-  rows: readonly {
-    readonly run: { readonly state: string; readonly resting: number | null };
-  }[],
-): number =>
-  rows.filter(
-    ({ run }) =>
-      run.state === "starting" ||
-      (run.state === "running" && run.resting === null),
-  ).length;
+  rows: readonly Parameters<typeof Tenant.Listing.atWork>[0][],
+): number => {
+  const now = Date.now();
+  return rows.filter((r) => Tenant.Listing.atWork(r, now)).length;
+};
 
 /**
  * How the last stop of everyone under `id` stands, or their starting again: null when there was none, or
