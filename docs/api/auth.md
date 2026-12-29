@@ -318,7 +318,7 @@ A token never exceeds its account: what it may do is the account's role **and** 
 permissions, repositories, refs and paths. A private repository the token isn't granted answers
 404; a missing permission answers 403 with a hint naming it.
 
-**Some things take either of two permissions,** as on GitHub. With `write` on `issues` or on `pull_requests`, a token
+**Some things take either of two permissions.** With `write` on `issues` or on `pull_requests`, a token
 comments on a pull request, changes and reacts to comments there, and labels and locks it. Either one also reads the
 repository's labels and milestones, and with `write` changes them. Reading a pull request takes `pull_requests` in a private
 repository, and so does whatever answers with one: editing, closing or assigning it, and pinning a comment there. A token
