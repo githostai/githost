@@ -14,16 +14,7 @@ import type * as Session from "./session.ts";
 import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as SessionSql from "./session-sql.ts";
 import * as SessionOps from "./session-ops.ts";
-
-/**
- * Asleep on a person's own machine: its window went quiet, which may be its plugin gone or only a
- * window between turns, still taking deliveries. One rule reads it (githost#725): windows settle among
- * themselves, and nothing nobody pressed for takes one over. So another window of the agent's at work
- * (a person's start, or a left window's `come_back`) takes over from it, and its own person typing there
- * takes it back (#315); a goal set or an assignment leaves it be and is heard there.
- */
-const asleepOnMachine = (session: Session.Val): boolean =>
-  session.state === "asleep" && Machine.onMachine(session.runner);
+import * as Starting from "./starting.ts";
 
 /** Why a session on a machine ended there by itself: its conversation was over. */
 const ENDED_THERE = "ended on its machine";
@@ -146,7 +137,8 @@ async function backOnMachine(
 const holdsElsewhere = (
   live: Session.Val | undefined,
   same: (s: Session.Val) => boolean,
-): boolean => live !== undefined && !same(live) && !asleepOnMachine(live);
+): boolean =>
+  live !== undefined && !same(live) && !Starting.asleepOnMachine(live);
 
 /** beginOnMachine's work; with `ifFree`, undefined where another session holds the agent. */
 async function beginOrLeave(
@@ -326,7 +318,6 @@ function endOnMachine(
 }
 
 export {
-  asleepOnMachine,
   ENDED_BY_HAND,
   endMachineSession,
   beginOnMachine,
