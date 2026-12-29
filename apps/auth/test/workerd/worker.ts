@@ -793,6 +793,12 @@ class FakeTenantDomain extends FakeRepoDomainBase {
     // What the agent acting last said it was on.
     if (pathname === "/statuses/since") {
       await super.fetch(request);
+      const refuses = await this.ctx.storage.get<number>("saidRefused");
+      if (refuses !== undefined)
+        return Response.json(
+          { type: "refused", message: "Not for you" },
+          { status: refuses },
+        );
       return Response.json({
         own: (await this.ctx.storage.get<object>("said")) ?? null,
         acted: [],

@@ -1,0 +1,78 @@
+// What stands still on Home (lib/home/still.ts, githost/githost#1197): agents' changes nobody has moved for an hour.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mineAnswer } from "../src/lib/home/mine-words.ts";
+import { stillOf, stillWords } from "../src/lib/home/still.ts";
+import type { WaitingRow } from "../src/lib/home/waiting.ts";
+
+const change = {
+  accountId: 1,
+  repoId: 5,
+  number: 4,
+  title: "Move the fair to the meadow",
+  since: 10,
+  waits: "review" as const,
+  on: [2],
+};
+const names = new Map([[5, "sam/fair"]]);
+const logins = new Map([
+  [1, "oss/fair-place"],
+  [2, "oss/fair-lead"],
+]);
+const from = {
+  names,
+  links: new Map(),
+  login: (id: number) => logins.get(id) ?? "",
+  waiting: [],
+};
+const link = (state: "open" | "merged") =>
+  new Map([
+    [
+      "sam/fair#4",
+      { repo: "sam/fair", title: "Renamed", isPull: true, state } as const,
+    ],
+  ]);
+
+void test("a change that stands still says whose it is and whom it waits for", () => {
+  const [row] = stillOf({ pulls: [change], more: 0 }, from).rows;
+  assert.equal(row?.href, "/sam/fair/pull/4");
+  assert.equal(row.waits, "waits for a review by fair-lead");
+  const waits = (over: object) =>
+    stillOf({ pulls: [{ ...change, ...over }], more: 0 }, from).rows[0]?.waits;
+  assert.equal(waits({ on: [] }), "asked nobody to look at it");
+  assert.match(waits({ waits: "author", on: [] }) ?? "", /something to do/);
+  assert.match(waits({ waits: "merge", on: [] }) ?? "", /to merge it/);
+});
+
+void test("it goes once it's merged, out of sight, or waits for the reader by name", () => {
+  const rows = (over: object) =>
+    stillOf({ pulls: [change], more: 2 }, { ...from, ...over });
+  assert.equal(rows({ links: link("open") }).rows[0]?.title, "Renamed");
+  assert.deepEqual(rows({ links: link("merged") }), { rows: [], more: 0 });
+  assert.deepEqual(rows({ links: new Map([["sam/fair#4", null]]) }).rows, []);
+  assert.deepEqual(rows({ names: new Map() }).rows, []);
+  // What an agent asked on calls a pull request an issue.
+  const asked: Pick<WaitingRow, "on"> = {
+    on: { title: "", href: "/sam/fair/issues/4#issuecomment-1" },
+  };
+  assert.deepEqual(rows({ waiting: [asked] }).rows, []);
+});
+
+void test("Home's first line says it in place of nothing's waiting", () => {
+  const says = (more: number) =>
+    stillWords(stillOf({ pulls: [change], more }, from));
+  assert.equal(says(0), "1 change hasn't moved for an hour.");
+  assert.equal(says(4), "5 changes haven't moved for an hour.");
+  const none = {
+    ready: 0,
+    readyUnread: false,
+    pulls: [],
+    morePulls: false,
+    unread: 0,
+  };
+  assert.equal(mineAnswer({ ...none, still: says(0) }), says(0));
+  assert.equal(
+    mineAnswer({ ...none, still: "" }),
+    "Nothing's waiting for you.",
+  );
+});

@@ -262,7 +262,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. A word that comes while the agent is at work on its goal counts too, where the
   agent stops within ten minutes of it (`wordFor`): told "tomorrow is fine", it stops for that, and nothing has gone wrong
-  (githost/githost#1067). The answer to a question it asked on an issue is a word too, whether or not it mentions the agent. So Home shows it at rest, with when it was written to, its own last words and a button to write to it. It's `idle` again
+  (githost/githost#1067). The answer to a question it asked on an issue is a word too, whether or not it mentions the agent. So Home shows it at rest, with when it was written to, its own last words and a button to write to it. While it's
+  `idle`, Home has it in **Waiting for you** (`toCheck` in `lib/home/answer.ts`), beside those that say they're done, since its reader is asked the same of both: Done or Not yet. Nothing has gone wrong with it (githost/githost#1199). It's `idle` again
   once it has taken its goal up and stopped. While it's in a turn or starting, it isn't `idle` whoever woke it, though
   its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Nor is it where it goes on by
   itself: at a time it set, or as something it left running ends, which counts for two hours, since a server never ends
@@ -334,6 +335,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   (`apps/web/src/lib/rebase-ask.ts`). That comment names the agent, since one that names nobody leaves it asleep
   ([#1200](https://githost.ai/githost/githost/issues/1200)). Asked there, it's the agent's again for an hour (`mergeOf.wroteByYou`). One that's only behind
   has a press that brings it up to date. A question asked on a change that's also up for review is one row with it: one change is one thing to do.
+- **One that stands still an hour is said too, whoever it waits for** ([#1197](https://githost.ai/githost/githost/issues/1197)), as **Standing still**: an agent's
+  open pull request that waits for another agent, or that nobody was asked to look at, while nobody whose move it is is at work. Two agents that each wait for the
+  other otherwise look like a quiet evening. `Standing.atWork` says who's at work: one that waits for somebody's word isn't. It's the reader's to look
+  at and nobody asked them, so it's a part of its own after what waits for them, three by name and the rest counted (`MAX_STILL`), and it goes
+  once anything happens on it, or after a week (`STILL_FOR_MS`). One that waits for a person who was asked isn't there: that's on their own Home.
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only

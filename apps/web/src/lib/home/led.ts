@@ -311,7 +311,10 @@ function notAtWork(
         ? team === "working"
           ? // The row goes on: "while agents it started work". "Left off" there was taken for abandoned (githost#1164).
             "Stopped for now"
-          : "Left off with its goal not done"
+          : // Whoever set the goal can tell whether it's done; to anybody else it's open (githost#1199).
+            viewerId !== null && a.held?.setBy === viewerId
+            ? "Waits for you to check: it stopped"
+            : "Stopped with its goal open"
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,

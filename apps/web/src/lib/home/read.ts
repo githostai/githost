@@ -18,7 +18,7 @@
 
 import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
-import { lessOver } from "./answer";
+import { lessOver, toCheck } from "./answer";
 import { SubrequestBudgetExceeded } from "../budget";
 import { listRunners } from "../account/runners";
 import { behindOf, type Behind } from "./behind";
@@ -72,6 +72,7 @@ import {
   waitingOf,
   type WaitingRow,
 } from "./waiting.ts";
+import { stillOf, type Still } from "./still.ts";
 import type { Services } from "../services/request";
 
 /** A read that failed, where the viewer should have had it: its section says so (githost#135). */
@@ -102,6 +103,8 @@ export interface Home {
   readonly needs: HomeRest.Needs | Unread | null;
   /** Everything that waits for the viewer, of what was read: their agents, and what their Inbox holds (./waiting.ts). */
   readonly waiting: readonly WaitingRow[];
+  /** Agents' changes in their repositories that nobody has moved for an hour (./still.ts). */
+  readonly still: Still;
   /** How many more of their agents wait: only the first of them are named to Home (githost#1124). */
   readonly waitingUnnamed: number;
   /** More may wait than those: the rest are on Notifications. */
@@ -306,6 +309,7 @@ export async function readHome(
         ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.asked.map((a) => a.agentId),
         ...saying.toMerge.flatMap((p) => [p.accountId, ...p.approvers]),
+        ...saying.still.pulls.flatMap((p) => [p.accountId, ...p.on]),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -323,6 +327,7 @@ export async function readHome(
               : totals.failing.repository_ids),
             // What waits for them to merge it.
             ...saying.toMerge.map((p) => p.repoId),
+            ...saying.still.pulls.map((p) => p.repoId),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // What one that has said nothing opened: its row says so in place of words.
             ...[...saying.led.agents, ...saying.led.asked].flatMap(
@@ -374,7 +379,9 @@ export async function readHome(
           leftSince: Date.now() - LEFT_SHOWN_MS,
           ids: [
             // Whether it can be merged now is its repository's to say.
-            ...saying.toMerge.map(({ repoId, number }) => ({ repoId, number })),
+            ...[...saying.toMerge, ...saying.still.pulls].map(
+              ({ repoId, number }) => ({ repoId, number }),
+            ),
             ...offers.flatMap((o) => {
               const number = mergeOf(o);
               return number === null
@@ -500,43 +507,53 @@ export async function readHome(
             ),
           ),
         );
+  const waiting = waitingOf({
+    led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
+    toMerge: toMergeReadable(saying.toMerge, names, links, Date.now()).map(
+      (p) => ({
+        ...p,
+        who: who(p.accountId).login,
+        by: p.approvers.map((id) => who(id).login),
+      }),
+    ),
+    sentBack: new Set(sentBack.map((a) => who(a.agentId).login)),
+    needs: needing === UNREAD ? null : needing,
+    ready: lines,
+    asked,
+    said: new Map(
+      told.flatMap((a) => (a.said === null ? [] : [[a.agentId, a.said]])),
+    ),
+    messages,
+    answered,
+    askedFor: new Map(
+      [...saying.led.askedFor].map(([id, { sentence, byYou, setAt }]) => {
+        const words = goalWords(sentence, links);
+        return [
+          id,
+          {
+            sentence: words,
+            ...(words === sentence ? {} : { titled: true as const }),
+            byYou,
+            ...(setAt === undefined ? {} : { setAt }),
+          },
+        ] as const;
+      }),
+    ),
+    names,
+    links,
+    origin,
+    self: s.viewerId,
+    reader: viewer ?? "",
+  });
   return {
     totals,
     needs: needing,
-    waiting: waitingOf({
-      led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
-      toMerge: toMergeReadable(saying.toMerge, names, links, Date.now()).map(
-        (p) => ({
-          ...p,
-          who: who(p.accountId).login,
-          by: p.approvers.map((id) => who(id).login),
-        }),
-      ),
-      sentBack: new Set(sentBack.map((a) => who(a.agentId).login)),
-      needs: needing === UNREAD ? null : needing,
-      ready: lines,
-      asked,
-      messages,
-      answered,
-      askedFor: new Map(
-        [...saying.led.askedFor].map(([id, { sentence, byYou, setAt }]) => {
-          const words = goalWords(sentence, links);
-          return [
-            id,
-            {
-              sentence: words,
-              ...(words === sentence ? {} : { titled: true as const }),
-              byYou,
-              ...(setAt === undefined ? {} : { setAt }),
-            },
-          ] as const;
-        }),
-      ),
+    waiting,
+    still: stillOf(saying.still, {
       names,
       links,
-      origin,
-      self: s.viewerId,
-      reader: viewer ?? "",
+      login: (id) => who(id).login,
+      waiting,
     }),
     waitingUnnamed:
       needs === null || needs === UNREAD
@@ -545,7 +562,7 @@ export async function readHome(
             0,
             needs.asks_count -
               needs.agents.filter((a) => a.need === "asks").length,
-          ),
+          ) + toCheck(needs).unnamed,
     waitingMore: ready !== UNREAD && ready.more,
     mentioned: ready === UNREAD ? 0 : ready.mentioned,
     news: ready === UNREAD ? [] : ready.news,

@@ -56,8 +56,6 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "start-fresh" ? { text: `Renew ${nameOf(t.act.agent)}`, verb: "Renew", href: `${sessionsPath(t.act.agent, { confirm: "renew" })}#renew` }
   // Its last turn refused, up or asleep: Wake is on its page (githost#915).
   : t.act.kind === "wake" ? { text: `Wake ${nameOf(t.act.agent)}`, verb: "Wake", href: agentPath(t.act.agent) }
-  // Its page, at the box to write in.
-  : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
   // Not signed in to Claude, which the computer's page can't know: the list of its agents says so, and has the computer.
@@ -74,7 +72,7 @@ const wrong = troubles.filter(isWrong);
 const counted = wrong.length + failing.length > 0;
 const alone = (counted ? wrong.length : troubles.length) + failing.length === 1;
 /** Nothing to put right, as far as anybody knows: it goes on by itself, or just isn't getting messages. */
-const quiet = (t: Trouble) => t.act === null || (t.kind !== "wrong" && t.kind !== "idle");
+const quiet = (t: Trouble) => t.act === null || t.kind !== "wrong";
 /** Not among what's counted as wrong, where something is. */
 const calm = counted ? troubles.filter((t) => !isWrong(t)) : [];
 const calmShown = calm.slice(0, CALM_SHOWN);

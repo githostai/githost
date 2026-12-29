@@ -69,8 +69,7 @@ export interface Trouble {
           | "renew"
           | "start-fresh"
           | "give-way"
-          | "wake"
-          | "write";
+          | "wake";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -428,8 +427,7 @@ function incidentOf(
 }
 
 /** Theirs to put right, or to answer: what the opening line counts as wrong. */
-export const isWrong = (t: Trouble): boolean =>
-  t.kind === "wrong" || t.kind === "idle";
+export const isWrong = (t: Trouble): boolean => t.kind === "wrong";
 
 /** The most agents an entry about several names. */
 const SOME = 3;
@@ -444,14 +442,14 @@ function someOf(named: Needs["agents"], n: number): string {
   return `${names.length === 0 ? "" : `${names.join(", ")} and `}${last ?? ""}. `;
 }
 
-/** What moves several whose turns ended: a word to each, which some of them read only once a window is open. */
+/** What moves several whose turns ended: Done or a word to each, which some of them read only once a window is open. */
 function closedOf(named: Needs["agents"], n: number): string {
   const closed = named.filter((a) => (a.window ?? null) !== null).length;
   if (closed === 0)
-    return "githost sees nothing in their way. Write to each of them, or change their goals.";
+    return "Their goals are still open. Each one's page has what it said last, and is where you say whether it's done.";
   return closed === n
-    ? "githost can't hear from Claude Code on their computers. What you write to them waits until it's open there."
-    : `Write to each of them, or change their goals. ${closed === 1 ? "One is" : `${String(closed)} are`} on a computer where githost can't hear from Claude Code: what you write there waits until it's open.`;
+    ? "Their goals are still open. githost can't hear from Claude Code on their computers: what you write to them waits until it's open there."
+    : `Their goals are still open: say on each one's page whether it's done. ${closed === 1 ? "One is" : `${String(closed)} are`} on a computer where githost can't hear from Claude Code: what you write there waits until it's open.`;
 }
 
 /**
@@ -585,19 +583,49 @@ export function lessOver(needs: Needs, over: ReadonlySet<number>): Needs {
   };
 }
 
+/** Whether every agent the needs count is named. */
+const allNamed = (needs: Needs): boolean =>
+  needs.agents.length === needs.groups.reduce((n, g) => n + g.agents_count, 0);
+
+/**
+ * Those that stopped with their goals open, for the reader to say whether they're done: nothing is wrong with them, so
+ * each has its row in what waits for the reader (githost#1199). One that others wait for is on the line about them.
+ * `unnamed`: how many more there are.
+ */
+export function toCheck(needs: Needs): {
+  readonly agents: Needs["agents"];
+  readonly unnamed: number;
+} {
+  const under = underLeads(needs, allNamed(needs));
+  const idle = <T extends Parameters<typeof isOwnNeed>[0]>(x: T): boolean =>
+    x.need === "idle" && isOwnNeed(x);
+  const named = needs.agents.filter(idle);
+  const count = needs.groups
+    .filter(idle)
+    .reduce((n, g) => n + g.agents_count, 0);
+  return {
+    agents: named.filter((a) => !under.has(a.agent.login ?? "")),
+    unnamed: Math.max(0, count - named.length),
+  };
+}
+
 /**
  * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
  * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
- * that right is what they need. `when` says a moment after "lifts": "at 5:00 AM".
+ * that right is what they need. `when` says a moment after "lifts": "at 5:00 AM". Those that only stopped with their
+ * goals open aren't among them: `toCheck`.
  */
-export function troublesOf(
+export const troublesOf = (
+  ...of: Parameters<typeof entriesOf>
+): readonly Trouble[] => entriesOf(...of).filter((t) => t.kind !== "idle");
+
+/** An entry for each need and cause, those that only stopped too. */
+function entriesOf(
   needs: Needs,
   viewer: string | null,
   when: (ms: number) => string,
 ): Trouble[] {
-  const whole =
-    needs.agents.length ===
-    needs.groups.reduce((n, g) => n + g.agents_count, 0);
+  const whole = allNamed(needs);
   const under = underLeads(needs, whole);
   const groupFor = (a: Needs["agents"][number]) => groupOf(needs.groups, a);
   const troubles = needs.groups.flatMap((g): Trouble[] => {
@@ -623,15 +651,16 @@ export function troublesOf(
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "idle",
-          title: `${who} left off with ${n === 1 ? "its goal" : "their goals"} not done`,
+          // Its goal is open, and it may have done all of it and said so in its own words (githost#1199).
+          title: `${who} stopped, and ${n === 1 ? "waits" : "wait"} for you to check`,
           detail:
             agent === null
               ? `${someOf(named, n)}${closedOf(named, n)}`
               : window === null
-                ? `githost sees nothing in the way. Write to ${who}, or change the goal.`
-                : windowWords(who, window),
+                ? "Its goal is still open. Look at what it said last, and say whether it's done."
+                : `Its goal is still open. ${windowWords(who, window)}`,
           agent,
-          act: agent === null ? { kind: "agents" } : { kind: "write", agent },
+          act: { kind: "agents" },
         },
       ];
     }
@@ -797,7 +826,7 @@ export function needSaid(
       : null,
     owner: groups.every((g) => g.owner === first.owner) ? first.owner : null,
   };
-  const [said] = troublesOf(
+  const [said] = entriesOf(
     {
       ...needs,
       groups: [group],
@@ -1184,6 +1213,8 @@ export function answerOf(i: {
   readonly answered?: readonly Replied[] | undefined;
   /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
   readonly left?: readonly string[] | undefined;
+  /** What nobody has moved for an hour, in words (./still.ts stillWords); "" for nothing. */
+  readonly still?: string | undefined;
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
@@ -1254,6 +1285,7 @@ export function answerOf(i: {
     repliedWords(replied),
     written,
     left,
+    calm ? (i.still ?? "") : "",
     unheard,
     goesOn,
   ].filter((x) => x !== "");

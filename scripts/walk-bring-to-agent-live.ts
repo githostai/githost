@@ -1,6 +1,6 @@
 // Somebody with only a phone brings a project of theirs from GitHub to githost.ai, leaves while it comes, hears that
-// it's whole, and starts an agent on one of its issues (githost/githost#1180): from the address pasted to the agent's
-// first words. GitHub is the real one, asked for a small public project with no token, and the agent is played on a
+// it's whole, and starts an agent on one of its issues (githost/githost#1180): from Home, with the address pasted, to the agent's
+// first words, found from Home. GitHub is the real one, asked for a small public project with no token, and the agent is played on a
 // made-up computer, so nothing runs and nobody pays.
 //
 //   LOOK_PHONE=1 FROM=owner/name GITHOST_WALK_TOKEN="$(cat <file>)" \
@@ -50,8 +50,28 @@ export default async function walk(w: LiveWalk): Promise<void> {
   step("adds a made-up computer");
   const computer = await playComputer(w, me, COMPUTER, 2);
   try {
+    step("finds it from Home, with nobody having said where it is");
+    await page.goto(base);
+    await page.waitForLoadState("networkidle").catch(() => undefined);
+    await shot("0-home");
+    await push(
+      page.locator("header .create-menu").locator("summary, button").first(),
+    );
+    const way = page
+      .getByRole("menuitem", { name: "Copy a project from GitHub" })
+      .or(page.getByRole("link", { name: "Copy a project from GitHub" }))
+      .first();
+    await way.waitFor();
+    await page.waitForTimeout(400);
+    await shot("0-plus-light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot("0-plus-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    await push(way);
+    await page.waitForURL((u) => u.pathname === "/new/import");
+    check("+ on Home leads to it, in two presses", true);
+
     step("pastes the project's address");
-    await page.goto(`${base}/new/import`);
     await page
       .getByLabel("Project on GitHub", { exact: true })
       .fill(`https://github.com/${FROM}?tab=readme-ov-file`);

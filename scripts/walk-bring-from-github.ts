@@ -48,17 +48,11 @@ interface State {
 }
 /** What each repository's copy says, by the project it came from. Times are how long ago. */
 const STATES: Readonly<Record<string, State>> = {
+  // As it's kept while the code comes: how far that is, only the machine that fetches it knows, and there's none behind
+  // this one. The share is seen with a real fetch, in walk-code-share.ts.
   arriving: {
     row: { state: "running" },
-    code: { state: "coming", step: "fetching", objects, bytes: 61_000_000 },
-  },
-  checking: {
-    row: { state: "running" },
-    code: { state: "coming", step: "checking", bytes: 102_000_000 },
-  },
-  quiet: {
-    row: { state: "running" },
-    code: { state: "coming", step: "fetching", objects, bytes: 61_000_000 },
+    code: { state: "coming", step: "asking", bytes: 0 },
     heard: 14 * MINUTE,
   },
   halfway: {
@@ -342,6 +336,15 @@ export default async function walk(w: Walk): Promise<void> {
     );
     for (const name of Object.keys(STATES)) {
       await page.goto(`${base}/${owner}/${name}/import`);
+      if (name === "arriving") {
+        const says = await page.locator("main").innerText();
+        check(
+          "with no word from the machine, the code is on its way, and nothing more",
+          says.includes("The code is on its way") &&
+            !/Nothing new|Asking GitHub/.test(says),
+          says,
+        );
+      }
       await both(`6-${name}`, true);
       await page.goto(`${base}/${owner}/${name}`);
       await both(`7-front-${name}`);
