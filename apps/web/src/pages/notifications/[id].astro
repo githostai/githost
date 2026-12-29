@@ -29,12 +29,17 @@ import type { User } from "../../lib/collab";
 import { notificationsPath, viaWords } from "../../lib/format";
 import { unwrap } from "../../lib/markdown";
 import { statusHtml } from "../../lib/status-html";
+import { notAhead } from "../../lib/fetched-ahead";
 import { flash, load } from "../../lib/page";
 import { myOrgs } from "../../lib/account/orgs";
 
 const s = Astro.locals.services;
 const id = Astro.params.id ?? "";
 const here = Astro.url.pathname;
+
+// Opening it reads it, so nobody's browser has it before they do.
+const early = notAhead(Astro.request);
+if (early !== undefined) return early;
 
 const got = await load(Astro, () => Inbox.thread(s, id));
 if (got instanceof Response) return got;
