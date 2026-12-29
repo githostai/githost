@@ -38,7 +38,7 @@ jobs:
           node-version: 26
       # What an update changes and refuses, on made-up releases: on Windows this runs nowhere else.
       - name: Its tests
-        run: cargo test --locked -p githostd --lib -- update::
+        run: "cargo test --locked -p githostd --lib -- update::"
       - name: Build it, saying an older version
         run: |
           perl -0pi -e 's/^version = "[^"]*"/version = "$ENV{OLD}"/m' crates/githostd/Cargo.toml
