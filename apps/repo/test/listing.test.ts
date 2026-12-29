@@ -2093,6 +2093,24 @@ describe("the owner's listing row", () => {
     expect(await idles("&with_me=1")).toEqual([[id(0), false]]);
     await team("running", null, null);
     expect(await idles("&with_me=1")).toEqual([[id(0), true]]);
+    // Whoever asks how it stands, a lead by a tool too, hears the same: it needs nobody meanwhile (githost#1178).
+    const stands = async () => {
+      const res = await call(
+        "GET",
+        "/feed/agents/now?ids=" + String(id(0)),
+        await personSeal(),
+      );
+      return (await res.json<Feed.AgentsNowAnswer>()).agents[0]?.stands;
+    };
+    expect(await stands()).toMatchObject({
+      is: "goal-not-done",
+      need: null,
+      teamWorks: true,
+      forYou: true,
+    });
+    await team("none", null, null);
+    expect(await stands()).toMatchObject({ need: "idle", teamWorks: false });
+    await team("running", null, null);
     expect(await idles("")).toEqual([]);
     // Of one with nobody under it, nobody there works.
     await within((sql) => {

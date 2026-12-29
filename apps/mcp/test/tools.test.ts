@@ -7165,6 +7165,58 @@ describe("the supervisor tools", () => {
     expect(asked?.path).toContain(String(SCOUT));
   });
 
+  it("agents and agent say how one stands in a person's words, and whose move it is (githost#1178)", async () => {
+    const w = fakeWorld({
+      account: accountAnswer,
+      reads: answerFor,
+      tenant: (s) => {
+        const answer = tenantAnswer(s);
+        if (!s.path.startsWith("/feed/agents/now?")) return answer;
+        const { agents, refused } = answer.body as Tenant.Feed.AgentsNowAnswer;
+        return {
+          status: 200,
+          body: {
+            agents: agents.map((a) => ({
+              ...a,
+              stands: {
+                is: "says-done",
+                since: Date.UTC(2026, 11, 16, 9),
+                need: "asks",
+                cause: null,
+                until: null,
+                waits: null,
+                teamWorks: null,
+                unread: false,
+                forYou: true,
+                madeByYou: true,
+              },
+            })),
+            refused,
+          } satisfies Tenant.Feed.AgentsNowAnswer,
+        };
+      },
+    });
+    const says =
+      "says its goal is done, and waits for you to say whether it is: `answer_goal`";
+    const stands = { says, since: "2026-12-16T09:00:00.000Z", needs_you: true };
+    const all = await callTool(w, w.accounts.person.token, "agents", {});
+    expect(at(all.body, "result", "structuredContent")).toMatchObject({
+      says: `Of 1 agent, 1 needs you now. mona/scout ${says}.`,
+      agents: [{ login: "mona/scout", stands }],
+    });
+    // The words come first: what a small model reads before the data.
+    expect(
+      String(at(all.body, "result", "content", 0, "text")).startsWith("Of 1"),
+    ).toBe(true);
+    const one = await callTool(w, w.accounts.person.token, "agent", {
+      agent: "scout",
+    });
+    expect(at(one.body, "result", "structuredContent")).toMatchObject({
+      stands,
+    });
+    expect(at(one.body, "result", "content", 0, "text")).toContain(says);
+  });
+
   it("agent still says how it stands when what it said and its pull requests can't be read", async () => {
     const no = { status: 503, body: { type: "unavailable", message: "no" } };
     const w = fakeWorld({
