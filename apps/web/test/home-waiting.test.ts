@@ -1245,9 +1245,53 @@ void test("an approved change that something is in the way of stays, with one pr
   assert.equal(behind?.act?.label, "Bring it up to date");
   assert.deepEqual(behind.sends, { action: "update-branch", head: at.head });
   assert.equal(briefOf(behind).says, "has a change to bring up to date");
+  // Nobody approved it: they were only asked to look at it.
+  assert.equal(
+    row({ why: "conflicts", at, asked: true })?.words,
+    "Another change went in first, and this one doesn't fit any more:",
+  );
   // Its repository didn't say where it is: the page does.
   assert.equal(row({ why: "conflicts" })?.act?.label, "Look at it");
   assert.equal(row({ why: "conflicts" })?.sends, undefined);
+});
+
+void test("one change is one row, asked about in a comment and for a review, and says there that it fits no more (githost#1197)", () => {
+  const page = "/mara/tides/pull/2";
+  const title = "Move the fair to the meadow";
+  const on = { repository_id: 5, type: "PullRequest" as const, number: 2 };
+  const seen = (over: Partial<WaitingFrom>) =>
+    waitingOf(
+      from({
+        needs: needs(asks("mara/ebb", { why: "mention", asked_on: on })),
+        names: new Map([[5, "mara/tides"]]),
+        ...over,
+      }),
+    );
+  const [row, ...more] = seen({
+    ready: [line("review", { who: "mara/ebb", title, href: `${page}/files` })],
+  });
+  assert.deepEqual(more, []);
+  assert.equal(row?.on?.title, title);
+  assert.equal(row.then, "which it asks you to look at and merge");
+  assert.equal(row.also, undefined);
+  const change = {
+    accountId: 9,
+    approvers: [],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title,
+    since: T0,
+    who: "mara/ebb",
+    by: [],
+    mend: { why: "conflicts" as const, asked: true as const },
+  };
+  const [now, ...others] = seen({ toMerge: [change] });
+  assert.deepEqual(others, []);
+  assert.equal(
+    now?.then,
+    "which doesn't fit any more, since another change went in first",
+  );
 });
 
 void test("work an agent left open with nobody asked to look at it waits for whoever leads that agent (githost#1113)", () => {

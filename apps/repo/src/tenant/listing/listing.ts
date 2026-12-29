@@ -289,8 +289,11 @@ interface ListingSaid {
 interface ListingToMerge extends ListingUnasked {
   /** None named with `conflicts`. */
   readonly approvers: readonly number[];
-  /** It conflicts with its base since it was approved, so it waits for its author to mend that, `since` then. */
-  readonly conflicts?: true | undefined;
+  /**
+   * It conflicts with its base since it was handed over, so it waits for its author to mend that, `since` then: approved,
+   * or with the owner only asked for a review.
+   */
+  readonly conflicts?: "approved" | "asked" | undefined;
 }
 
 /** The agents that answer to the caller directly, whoever spoke last first. */

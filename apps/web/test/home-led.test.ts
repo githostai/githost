@@ -1954,7 +1954,7 @@ void test("an approved change in conflict waits for the reader until they write 
     number: 1,
     title: "Tides",
     since: 10,
-    conflicts: true as const,
+    conflicts: "approved" as const,
   };
   const mend = (
     mergeState: "clean" | "dirty" | "behind",

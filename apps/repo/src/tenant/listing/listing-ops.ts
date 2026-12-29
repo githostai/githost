@@ -1050,12 +1050,18 @@ function toMergeOf(
   // Those approved too lately to be theirs yet are left out before the most are counted, so they hide none that are.
   const theirs = ReviewsSql.selectToMerge(
     sql,
+    owner,
     now - Listing.TO_MERGE_AT_REST_MS,
   )
     .map(({ conflicts, ...p }) => ({
       ...p,
       approvers: JSON.parse(p.approvers) as number[],
-      ...(conflicts === 1 ? { conflicts: true as const } : {}),
+      ...(conflicts === 0
+        ? {}
+        : {
+            conflicts:
+              conflicts === 1 ? ("approved" as const) : ("asked" as const),
+          }),
     }))
     .filter(
       (p) =>

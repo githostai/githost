@@ -128,7 +128,7 @@ const MAX_GOAL_OF = 3;
 /** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */
 const MAX_LEFT = 30;
 
-/** And how many approved ones say whether they can be merged now. */
+/** And how many that are approved or conflict say whether they can be merged now. */
 const MAX_MERGE_STATES = 10;
 
 /** An approved pull request, for asking its author to mend it, or bringing it up to date, from another page. */

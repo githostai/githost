@@ -2894,7 +2894,7 @@ describe("the owner's listing row", () => {
       number: 4,
       title: "Work 4",
       since: long,
-      conflicts: true,
+      conflicts: "approved",
     });
     for (const over of [
       { reviewState: "none" },
@@ -2904,6 +2904,27 @@ describe("the owner's listing row", () => {
       await conflicts(4, over);
       expect(await waiting()).toEqual([1]);
     }
+    // Nobody approved it, and the owner was asked to review it: handed over all the same, until they send it back.
+    const asked = (id: number) =>
+      within((sql) => {
+        sql.exec(
+          "INSERT INTO review_people (repo_id, number, account_id, roles, waiting_since) VALUES (?, 4, ?, 2, ?)",
+          REPO,
+          id,
+          long,
+        );
+      });
+    await conflicts(4, { reviewState: "none" });
+    await asked(A.stranger);
+    expect(await waiting()).toEqual([1]);
+    await asked(A.person);
+    expect((await ask()).toMerge?.find((p) => p.number === 4)?.conflicts).toBe(
+      "asked",
+    );
+    await conflicts(4, { reviewState: "changes_requested" });
+    expect(await waiting()).toEqual([1]);
+    await conflicts(4, { reviewState: "none", mergeable: "clean" });
+    expect(await waiting()).toEqual([1]);
     // Their own agents: as soon as both have stopped, and after the same while where one works on.
     const stands = (id: number, state: string) =>
       within((sql) => {

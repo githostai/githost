@@ -633,10 +633,12 @@ export function unaskedReadable(
     : { ...u, repo };
 }
 
-/** What an approved pull request needs before it can be merged. */
+/** What a pull request that was handed over needs before it can be merged. */
 export interface Mend {
   /** It conflicts with what was merged since, which its author mends; or it's only behind, which a press does. */
   readonly why: "conflicts" | "behind";
+  /** Nobody approved it: the reader was asked to review it. */
+  readonly asked?: true | undefined;
   /** Where it is and what it goes into; undefined where its repository didn't answer. */
   readonly at?: { readonly head: string; readonly base: string } | undefined;
   /** When the reader wrote there, if that changed nothing in an hour. */
@@ -687,14 +689,21 @@ export function toMergeReadable(
     const state = now?.mergeState;
     // Mended, or not yet known to be in its way: its account hears of either in a moment.
     if (
-      p.conflicts === true
+      p.conflicts !== undefined
         ? state !== undefined && state !== "dirty"
         : state === "dirty"
     )
       return [];
-    if (p.conflicts === true) {
+    if (p.conflicts !== undefined) {
       const mend = conflicting(p.since, now?.mergeOf, at);
-      return mend === null ? [] : [{ ...change, mend }];
+      return mend === null
+        ? []
+        : [
+            {
+              ...change,
+              mend: p.conflicts === "asked" ? { ...mend, asked: true } : mend,
+            },
+          ];
     }
     if (state === "behind")
       return [

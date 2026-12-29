@@ -297,7 +297,7 @@ function askedIn(
   const said = askWords(from.asked, agent.id, on, from.reader);
   const href = atWrote(page, said?.wrote ?? null);
   // The issue's title is in the Inbox's own line of the same question, where it was read.
-  const line = from.ready.find((l) => l.href.split("#")[0] === page);
+  const line = from.ready.find((l) => pullOf(l.href) === page);
   return {
     quote: said?.words ?? null,
     whole: said?.whole,
@@ -681,6 +681,12 @@ const TO_MERGE = "Ready for you to merge:";
 /** Said for whoever merged the other one, who may never have heard of a conflict. */
 const NO_LONGER_FITS =
   "Approved, but another change went in first, and this one doesn't fit any more:";
+/** The same of one that they were asked to look at, and nobody approved. */
+const ASKED_NO_LONGER_FITS =
+  "Another change went in first, and this one doesn't fit any more:";
+/** And after the title of one that its agent also asked them something on. */
+const FITS_NO_MORE =
+  "which doesn't fit any more, since another change went in first";
 const TO_UPDATE =
   "Approved, and has to be brought up to date before you can merge it:";
 
@@ -688,6 +694,7 @@ const TO_UPDATE =
 const MERGE_BRIEF: ReadonlyMap<string, string> = new Map([
   [TO_MERGE, "has a change ready for you to merge"],
   [NO_LONGER_FITS, "has a change that doesn't fit any more"],
+  [ASKED_NO_LONGER_FITS, "has a change that doesn't fit any more"],
   [TO_UPDATE, "has a change to bring up to date"],
 ]);
 
@@ -708,10 +715,11 @@ function mergeStep(p: Merges): {
           label: "Bring it up to date",
           sends: { action: "update-branch", head: at.head },
         };
+  const words = mend.asked === true ? ASKED_NO_LONGER_FITS : NO_LONGER_FITS;
   return at === undefined
-    ? { words: NO_LONGER_FITS, label: "Look at it" }
+    ? { words, label: "Look at it" }
     : {
-        words: NO_LONGER_FITS,
+        words,
         label: `Ask ${agentShown(p.who, p.who.split("/")[0])} to fix it`,
         sends: { action: "comment", body: askToRebase(at.head, at.base) },
       };
@@ -1071,7 +1079,24 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     const asks = from.ready.flatMap((l) =>
       l.who === login ? (lookAt(l, from.reader) ?? []) : [],
     );
-    const whole = withReview(row, asks);
+    // Asked something on the pull request it wants looked at, they do both there: "3 things are waiting for you" stood over
+    // two changes (githost#1197).
+    const there = asks.find((a) => a.href === row.closes);
+    const asking =
+      there === undefined
+        ? row
+        : {
+            ...row,
+            then: `which it asks you to look at${there.then === "" ? "" : " and merge"}`,
+          };
+    if (there !== undefined) {
+      agents.set(login, asking);
+      folded.add(`${login} ${there.href}`);
+    }
+    const whole = withReview(
+      asking,
+      asks.filter((a) => a !== there),
+    );
     if (whole === null) continue;
     agents.set(login, whole.row);
     folded.add(`${login} ${whole.asked.href}`);
@@ -1106,6 +1131,9 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       [r.on?.href, r.also?.href].some(
         (h) => h !== undefined && pullOf(h) === work.href,
       );
+    const asking = agents.get(p.who);
+    if (asking?.closes === work.href && p.mend?.why === "conflicts")
+      agents.set(p.who, { ...asking, then: FITS_NO_MORE });
     if ([...agents.values(), ...apart].some(leads)) return [];
     const done = [p.who, ...p.by]
       .flatMap((login) => agents.get(login) ?? [])

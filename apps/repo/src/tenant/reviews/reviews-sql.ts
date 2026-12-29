@@ -1812,7 +1812,7 @@ function newestUnasked(
 type ToMergeRow = UnaskedRow & {
   /** Whoever approved it, by account id, as JSON; none named for one in conflict, which waits on its author. */
   readonly approvers: string;
-  /** 1 where it was approved, and conflicts with its base since. */
+  /** Where it conflicts with its base: 1 for one that was approved, 2 for one that only waits for the owner's review; 0 for any other. */
   readonly conflicts: number;
 };
 
@@ -1826,26 +1826,36 @@ const TO_MERGE_LOOK = 40;
  * The agents' pull requests that are approved and wait for whoever merges them since `before` or earlier, the latest first
  * (githost#1197): Pulls.waitingOn, which waits on the author instead for a draft, a conflict or a failing required
  * check. Never one that only somebody without a role there approved, who isn't among its approvers, so a stranger's
- * agents put nothing before anybody. Nor one in a merge queue: it's on its way in. And those approved that conflict with
- * their base since: finished work that whoever merged the other one would otherwise never hear of again.
+ * agents put nothing before anybody. Nor one in a merge queue: it's on its way in. And those handed over that conflict
+ * with their base since, approved or with `owner` asked for a review: finished work that whoever merged the other one
+ * would otherwise never hear of again.
  */
-function selectToMerge(sql: SqlStorage, before: number): readonly ToMergeRow[] {
+function selectToMerge(
+  sql: SqlStorage,
+  owner: number,
+  before: number,
+): readonly ToMergeRow[] {
   return sql
     .exec<ToMergeRow>(
       "SELECT accountId, repoId, number, title, since, conflicts, " +
-        "CASE conflicts WHEN 1 THEN '[]' ELSE json_extract(waits, '$.accounts') END AS approvers FROM (" +
+        "CASE conflicts WHEN 0 THEN json_extract(waits, '$.accounts') ELSE '[]' END AS approvers FROM (" +
         "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, " +
         "json_extract(pull, '$.waitingOn') AS waits, " +
-        "json_extract(pull, '$.waitingOn.kind') = 'author' AND json_extract(pull, '$.draft') = 0 " +
-        "AND json_extract(pull, '$.reviewState') = 'approved' " +
-        "AND json_extract(pull, '$.mergeable') = 'conflicting' AS conflicts " +
+        "CASE WHEN json_extract(pull, '$.waitingOn.kind') = 'author' AND json_extract(pull, '$.draft') = 0 " +
+        "AND json_extract(pull, '$.mergeable') = 'conflicting' THEN " +
+        "CASE WHEN json_extract(pull, '$.reviewState') = 'approved' THEN 1 " +
+        "WHEN json_extract(pull, '$.reviewState') <> 'changes_requested' AND EXISTS (SELECT 1 FROM review_people AS p " +
+        "WHERE p.repo_id = reviews.repo_id AND p.number = reviews.number AND p.account_id = ? AND p.roles & ? <> 0) " +
+        "THEN 2 ELSE 0 END ELSE 0 END AS conflicts " +
         "FROM reviews INDEXED BY reviews_waiting " +
         "WHERE kind = 'pull' AND state = 'open' AND waiting_since <= ? " +
         "ORDER BY waiting_since DESC LIMIT ?) AS v " +
-        "WHERE accountId >= ? AND (conflicts = 1 OR (json_extract(waits, '$.kind') = 'merger' " +
+        "WHERE accountId >= ? AND (conflicts > 0 OR (json_extract(waits, '$.kind') = 'merger' " +
         "AND json_array_length(waits, '$.accounts') > 0)) " +
         "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
         "ORDER BY since DESC",
+      owner,
+      REQUESTED,
       before,
       TO_MERGE_LOOK,
       AGENT_IDS,
