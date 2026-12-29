@@ -1,21 +1,52 @@
 // A change that an agent finished and that waits for another agent, who never comes (githost#1197), walked on a served githost:
-// after an hour, ines's Home says that it stands still and whom it waits for. The hour is a real one, so the walk is as
-// long. Only made-up people and work, and no model.
+// after an hour, ines's Home says that it stands still and whom it waits for. The hour is put into what's stored, with
+// githost stopped. Only made-up people and work, and no model.
 //
 //   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-nobody-moves.ts
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 import { tool, turn } from "./play-agent.ts";
 import { playComputer } from "./play-computer.ts";
 
-/** An hour of them is the wait. */
-export const minutes = 80;
+export const minutes = 20;
 
 const REPO = "ines/fair";
+const PLACE = "Move the fair to the riverside meadow";
 const MINUTE = 60_000;
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const nap = (ms: number): Promise<void> =>
   new Promise((done) => setTimeout(done, ms));
+
+/** Every open pull request that has waited since a moment ago has done so for an hour and a minute more. How many. */
+function hourPasses(state: string): number {
+  let moved = 0;
+  for (const name of readdirSync(state, {
+    recursive: true,
+    encoding: "utf8",
+  })) {
+    if (!name.endsWith(".sqlite")) continue;
+    const db = new DatabaseSync(join(state, name));
+    try {
+      const has = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE name = 'reviews'")
+        .get();
+      if (has === undefined) continue;
+      moved += Number(
+        db
+          .prepare(
+            "UPDATE reviews SET waiting_since = waiting_since - ?1, updated_at = updated_at - ?1 WHERE title = ?2 AND state = 'open'",
+          )
+          .run(61 * MINUTE, PLACE).changes,
+      );
+    } finally {
+      db.close();
+    }
+  }
+  return moved;
+}
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -121,14 +152,12 @@ export default async function walk(w: Walk): Promise<void> {
     });
     return Number(made["number"]);
   };
-  const PLACE = "Move the fair to the riverside meadow";
   const place = await opens("fair-place", REPO, "PLACE.md", PLACE);
   await as("fair-place", "update_pull_request", {
     repo: REPO,
     number: place,
     reviewers: ["ines/fair-lead"],
   });
-  const movedAt = Date.now();
   for (const name of Object.keys(token))
     await turn(computer.team, token[name] ?? "", name, "over");
 
@@ -162,8 +191,13 @@ export default async function walk(w: Walk): Promise<void> {
     (await row.count()) === 0 && !/hasn't moved/.test(first),
     first.slice(0, 500),
   );
-  // An hour, as nobody could hurry it.
-  while (Date.now() < movedAt + 60 * MINUTE + 5_000) await nap(20_000);
+  computer.drop();
+  let moved = 0;
+  await w.whileDown((state) => {
+    moved = hourPasses(state);
+  });
+  check("an hour has passed for it", moved > 0, moved);
+  await computer.connect();
   let said = await home();
   for (let i = 0; i < 10 && (await row.count()) === 0; i++) {
     await nap(5_000);
