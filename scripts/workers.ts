@@ -169,14 +169,14 @@ export type Outbound = (
  * metadata document (tests/system/connected-chat.test.ts) are fetched this way: the Worker sees a
  * public https name, so its address checks stay on and no setting turns them off. `.test` is
  * reserved (RFC 2606): nothing real answers there. GITHOST_GITHUB_API=<origin> has a made-up GitHub there
- * answer what's sent to api.github.com (walk-copy-from-github.ts), and GITHOST_GITHUB_WEB=<origin> what's sent to github.com
- * (github-relay.ts). Otherwise undefined: the network, as in production.
+ * answer what's sent to api.github.com (walk-copy-from-github.ts), and GITHOST_GITHUB=<origin> the same for github.com,
+ * where the engine's door fetches a project's code (github-relay.ts reaches the real ones). Otherwise undefined: the network, as in production.
  */
 export function testReceivers(): Outbound | undefined {
   const github = process.env.GITHOST_GITHUB_API;
-  const githubWeb = process.env.GITHOST_GITHUB_WEB;
   const receivers = process.env.GITHOST_TEST_RECEIVERS === "1";
-  if (!receivers && github === undefined && githubWeb === undefined)
+  const code = process.env.GITHOST_GITHUB;
+  if (!receivers && github === undefined && code === undefined)
     return undefined;
   return async (request) => {
     const url = new URL(request.url);
@@ -189,7 +189,7 @@ export function testReceivers(): Outbound | undefined {
         : url.hostname === "api.github.com"
           ? github
           : url.hostname === "github.com"
-            ? githubWeb
+            ? code
             : undefined;
     if (to === undefined) return miniflareFetch(request);
     const { protocol, host } = new URL(to);

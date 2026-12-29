@@ -55,6 +55,8 @@ interface EngineEnv {
   readonly AGENT_CONTAINER_HOST: string;
   /** What that host and AgentContainerDoor take; "" refuses every call. */
   readonly AGENT_CONTAINER_SECRET: string;
+  /** The loopback way to GithubFetchDoor for a native engine (scripts/github-door-served.ts): "" (always, deployed) has none. */
+  readonly GITHUB_DOOR?: string | undefined;
   /** The instance's public origin: where JobEgress sends a job's own calls. */
   readonly RUNNER_GATEWAY: string;
   /** Every host the instance answers on, comma-separated (config's ownHostsOf); "" locally. */

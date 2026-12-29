@@ -2,7 +2,7 @@
 // use one, and Node does. It passes on what's sent to it as it was sent, a person's token too, and keeps nothing.
 //
 //   NODE_USE_ENV_PROXY=1 node scripts/github-relay.ts &
-//   GITHOST_GITHUB_API=http://127.0.0.1:7811 GITHOST_GITHUB_WEB=http://127.0.0.1:7812 pnpm serve
+//   GITHOST_GITHUB_API=http://127.0.0.1:7811 GITHOST_GITHUB=http://127.0.0.1:7812 pnpm serve
 //
 // Both names are scripts/workers.ts's (testReceivers). It listens on this machine alone.
 import { createServer } from "node:http";
@@ -20,7 +20,9 @@ async function relay(at: string, origin: string): Promise<void> {
         method: req.method ?? "GET",
         headers: Object.entries(headers).flatMap(
           ([name, value]): [string, string][] =>
-            typeof value === "string" ? [[name, value]] : [],
+            typeof value === "string" && !/^(cf|mf)-/.test(name)
+              ? [[name, value]]
+              : [],
         ),
         redirect: "manual",
         ...(req.method === "POST"
