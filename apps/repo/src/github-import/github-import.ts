@@ -4,20 +4,42 @@
 import type * as Repo from "../repo/repo.ts";
 import type { List, Refusal, SiteHost } from "./github-read.ts";
 
+/** What it reads: GitHub's lists, and which threads of a pull request's line comments were resolved (github-threads-ops.ts). */
+type GithubImportList = List | "threads";
+
 /**
  * The order it reads them in: what an issue names is there before it, and so is the pull request it's part of.
  * Releases name nothing here, and take a page or two. Reviews come last, since GitHub gives one pull request's at a time.
  */
-const LISTS: readonly List[] = [
+const LISTS: readonly GithubImportList[] = [
   "labels",
   "milestones",
   "pulls",
   "issues",
   "comments",
   "line-comments",
+  "threads",
   "releases",
   "reviews",
 ];
+
+/** What a copy reads after `list`: which threads were resolved is told only to a token. */
+function listAfter(list: "threads", hasToken: boolean): GithubImportList;
+function listAfter(
+  list: GithubImportList,
+  hasToken: boolean,
+): GithubImportList | undefined;
+function listAfter(
+  list: GithubImportList,
+  hasToken: boolean,
+): GithubImportList | undefined {
+  const next = LISTS[LISTS.indexOf(list) + 1];
+  return next === "threads" && !hasToken ? listAfter(next, hasToken) : next;
+}
+
+/** Counts by kind, as a row keeps them: our own JSON, read back as written. */
+const countsOf = <K extends string>(text: string): GithubImportCounts<K> =>
+  JSON.parse(text) as GithubImportCounts<K>;
 
 /** The most pull requests still open on GitHub that a copy names, of those that didn't come. */
 const MAX_ELSEWHERE = 100;
@@ -66,6 +88,8 @@ type GithubImportMissed =
   | "taken"
   /** Comments whose issue isn't here: it was deleted, or its number was taken. */
   | "no-issue"
+  /** Conversations on lines, where GitHub didn't say whether they were resolved to a copy that asked. */
+  | "threads"
   /** What GitHub sent that githost couldn't read. */
   | "unread";
 
@@ -128,6 +152,34 @@ interface GithubImportOnlyThere {
   readonly protectedBranches?: number | undefined;
 }
 
+/** Why closed pull requests' commits, or the rest of them, stayed on GitHub. */
+type GithubImportCommitsLeft =
+  /** Whoever pays for the repository has no spare room for them: they would take it past 80% of its plan's storage. */
+  | "no-room"
+  /** With them, the repository would be larger than githost opens. */
+  | "too-large"
+  /** GitHub, or githost, had trouble again and again. */
+  | "trouble"
+  /** Somebody has had a commit removed here for good, and one of them could bring it back. */
+  | "removal"
+  /** Too many of them hold something that can't be taken here. */
+  | "refused";
+
+/**
+ * The commits of pull requests closed or merged on GitHub (githost#1025). Each that didn't come goes on linking to its
+ * changes there.
+ */
+interface GithubImportCommits {
+  /** "missing" once it gave up on the rest, which may be all of them. */
+  readonly state: "coming" | "here" | "missing";
+  /** How many pull requests have their commits here because of the copy, and how many were left without. */
+  readonly came: number;
+  readonly left: number;
+  /** What they take, of the owner's storage. */
+  readonly bytes: number;
+  readonly why?: GithubImportCommitsLeft | undefined;
+}
+
 interface GithubImportView {
   /** `owner/name` on github.com. */
   readonly repository: string;
@@ -137,11 +189,12 @@ interface GithubImportView {
   readonly startedAt: Repo.Millis;
   readonly endedAt: Repo.Millis | null;
   /** What it's reading now, or was as it stopped. */
-  readonly list: List;
+  readonly list: GithubImportList;
   /** Until when GitHub asked it to wait. */
   readonly waitUntil: Repo.Millis | null;
   readonly stopped: GithubImportStopped | null;
-  readonly came: GithubImportCounts<List>;
+  /** `threads`: how many were resolved there, 0 included; missing where GitHub wasn't asked, or not yet. */
+  readonly came: GithubImportCounts<GithubImportList>;
   readonly missed: GithubImportCounts<GithubImportMissed>;
   /**
    * Whether its pull requests were read; false for a copy that can go on for them. This and the two below are
@@ -159,6 +212,8 @@ interface GithubImportView {
   readonly site?: GithubImportSite | undefined;
   /** The code; missing for a copy into a repository that had its own. */
   readonly code?: GithubImportCode | undefined;
+  /** Missing in a copy made before they came, and until it gets to them. */
+  readonly commits?: GithubImportCommits | undefined;
   readonly onlyThere?: GithubImportOnlyThere | undefined;
   /** Whether it's private on GitHub, for administrators and whoever began it; missing where that isn't known. */
   readonly private?: boolean | undefined;
@@ -202,9 +257,12 @@ type GithubImportDoor =
     };
 
 export type {
+  GithubImportList as List,
   GithubImportDoor as Door,
   GithubImportCode as Code,
   GithubImportCodeHere as CodeHere,
+  GithubImportCommits as Commits,
+  GithubImportCommitsLeft as CommitsLeft,
   GithubImportCounts as Counts,
   GithubImportElsewhere as Elsewhere,
   GithubImportMissed as Missed,
@@ -215,4 +273,4 @@ export type {
   GithubImportStopped as Stopped,
   GithubImportView as View,
 };
-export { LISTS, MAX_ELSEWHERE };
+export { countsOf, listAfter, LISTS, MAX_ELSEWHERE };

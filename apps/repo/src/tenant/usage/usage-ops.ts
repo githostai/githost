@@ -372,8 +372,15 @@ function metersOf(sql: SqlStorage, now: number): Meters {
   };
 }
 
+/** The share of a limit where its warnings start. */
+const WARNS_FROM = 0.8;
+
 const levelOf = (used: number, limit: number): 0 | 80 | 100 =>
-  used >= limit ? 100 : used >= limit * 0.8 ? 80 : 0;
+  used >= limit ? 100 : used >= limit * WARNS_FROM ? 80 : 0;
+
+/** The most of `limit` that warns of nothing: what only fills spare room stops there (Usage.ReserveBody.spare). */
+const quietUpTo = (limit: number): number =>
+  Math.max(0, Math.ceil(limit * WARNS_FROM) - 1);
 
 /** The payer's warnings: each limit it's past 80% or 100% of. None when unlimited. */
 function warningsOf(limits: Usage.Limits, m: Meters): Usage.Warning[] {
@@ -500,7 +507,10 @@ function reserve(
     // is refused once storage is past where refusing starts, or when its bytes would take it past.
     if (body.deletes !== true && (body.repo !== true || body.bytes > 0)) {
       const used = before.storageBytes + before.reservedBytes;
-      const at = refusedAt(limits.storageBytes, limits.grace);
+      const isSpare = body.spare === true;
+      const at = isSpare
+        ? quietUpTo(limits.storageBytes)
+        : refusedAt(limits.storageBytes, limits.grace);
       const numbers = {
         code: "storage_limit",
         used,
@@ -509,9 +519,18 @@ function reserve(
       } as const;
       // Past the limit is judged by what's stored and what other pushes hold, never by this push's
       // own hold (`along`), which its size answers for below. A guess is judged by what's stored
-      // alone: room only held by other guesses isn't storage, and their commits settle it.
+      // alone: room only held by other guesses isn't storage, and their commits settle it. What only fills spare
+      // room leaves them theirs.
       const past =
-        body.guess === true ? before.storageBytes : used - (body.along ?? 0);
+        body.guess === true && !isSpare
+          ? before.storageBytes
+          : used - (body.along ?? 0);
+      if (isSpare && past >= at)
+        throw overLimit(
+          limits,
+          `${limits.account}'s storage is ${formatBytes(used)} of the ${formatBytes(limits.storageBytes)} the ${limits.label} plan includes, so there's no spare room for this.`,
+          numbers,
+        );
       if (past >= at)
         throw overLimit(
           limits,

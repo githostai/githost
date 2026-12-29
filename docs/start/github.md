@@ -126,8 +126,13 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   same name.
 - **Nobody is notified** but whoever began it, once it's done or if it stops. No agent wakes, and no workflow or webhook runs.
 - **Merged and closed pull requests** come with what was said on them, who merged or closed them, and the
-  lines each comment was about. Their commits don't come with them, so they have no diff here and can't be
-  reopened. The page links to the diff on GitHub.
+  lines each comment was about. Their commits come after that, so you or an agent can read what each one changed here.
+  They aren't part of an ordinary clone, so cloning stays as quick as it was. Anybody who can read the repository can still
+  fetch them by name (`git fetch origin refs/pull/12/head`), as on GitHub. So look through them before you make a private
+  project's copy public: a closed pull request can hold what was never merged. They count toward your storage, and the
+  copy's page says how much they take. In a busy project that can be several times what its branches do.
+  They never take you past 80% of your plan's storage, so there's still room to push. Where some can't come, the rest of
+  the copy still does. The page says how many pull requests that is and why, and each of those links to its diff on GitHub.
 - **A pull request still open on GitHub** comes open if both its branches are here, with something between them
   to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
@@ -136,9 +141,10 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   If you pushed the repository yourself, push its tags too. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
   to the release here. Drafts don't come.
-- **Approvals given on GitHub are shown, and don't count** toward a merge here. The copy doesn't know which
-  comments on lines were resolved, so none of them is marked. Nor can githost tell that
+- **Approvals given on GitHub are shown, and don't count** toward a merge here. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
+- **Conversations on lines that were resolved there** are marked so here, with who did it, if you give the copy a GitHub
+  token. GitHub tells that to nobody without one, so without it none of them is marked.
 - **A public repository needs no GitHub token.** githost asks GitHub as its own app, and everyone copying without a token
   shares what GitHub answers it. Each account gets up to 1,000 requests an hour, and githost asks once for each
   pull request's reviews, so 1,000 pull requests take an hour or two. When the hour's requests are used up, the page says when the copy goes on, and it does so by itself. The

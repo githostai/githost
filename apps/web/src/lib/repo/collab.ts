@@ -1587,7 +1587,7 @@ export function reviewIds(
         ...(c.reach ?? []).map((m) => m.accountId),
       ]),
       // Who resolved it, named on its fold.
-      ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
+      ...(t.resolved === null ? [] : authorIds(t.resolved.by)),
     ]),
     ...(pending === null ? [] : authorIds(pending.review.author)),
   ];

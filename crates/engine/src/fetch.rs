@@ -7,6 +7,9 @@
 //! - No redirect is followed: a project that moved is said to have moved.
 //! - Protocol v2 only: discovery, `ls-refs` for HEAD, `refs/heads/` and `refs/tags/`, then one `fetch` of all of them. What
 //!   else a host keeps (GitHub's `refs/pull/`) isn't asked for.
+//! - With `pulls: [{number, head, base, merged?}]` it brings those pull requests' commits instead (githost#1025), a head only
+//!   where the host still lists it as that pull request's, and nothing the packs here hold. The answer's `refs` is then
+//!   empty, and `whole` names each one whose commits are all here now, whether or not a pack was needed for it.
 //! - The pack is indexed as it arrives, and nothing is kept until all of it came and was checked: a fetch cut short, stopped
 //!   or refused stores nothing, so the next one starts over with nothing to clean up.
 //! - How far it is (`Progress`) is read while it runs, by the job's id: git's own count of objects, from the pack's header,
@@ -16,7 +19,7 @@
 //!   history's would outgrow the report. A fetch that didn't work answers `why`, one of `Why`'s names, `error`, a sentence,
 //!   how far it was (`progress`), and githost's own tokens where they refused it (`tokens`, `tokens_more`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,6 +40,12 @@ const MAX_LIST: u64 = 256 << 20;
 
 /// Most bytes of names a project's branches and tags have together: they go in one report, and one row, of the Repo's.
 const MAX_NAMES: usize = 1 << 20;
+
+/// Most pull requests one fetch brings: with a base and a merge commit each, what it asks for stays under 1 MB.
+const MAX_PULLS: usize = 5_000;
+
+/// Most commits the host may refuse one at a time before every one it needn't have is left out.
+const MAX_ASKED_AGAIN: usize = 8;
 
 /// How far a fetch is, written by its thread and read by whoever asks (jobs.rs).
 #[derive(Default)]
@@ -222,6 +231,26 @@ struct FetchReq {
     tokens_allow: Vec<String>,
     #[serde(default, rename = "tokens_report")]
     tokens_report: bool,
+    /// The pull requests whose commits to bring, in place of the branches and tags.
+    #[serde(default)]
+    pulls: Option<Vec<Pull>>,
+}
+
+/// A pull request's commits, as the host's API gave them.
+#[derive(Deserialize)]
+struct Pull {
+    number: u64,
+    head: String,
+    base: String,
+    /// The commit its merge made, where it was merged.
+    #[serde(default)]
+    merged: Option<String>,
+}
+
+impl Pull {
+    fn commits(&self) -> impl Iterator<Item = &String> {
+        [&self.head, &self.base].into_iter().chain(&self.merged)
+    }
 }
 
 /// The job: its answer, or the error of trouble here, which is nobody's refusal.
@@ -232,6 +261,14 @@ pub(crate) fn job(cfg: &Cfg, repo: &str, body: &[u8], progress: &Arc<Progress>) 
     }
     if r.tokens_allow.len() > super::leaked::MAX_TOKENS {
         return Err("tokens_allow: too many".into());
+    }
+    if let Some(pulls) = &r.pulls {
+        if pulls.len() > MAX_PULLS {
+            return Err(format!("pulls: at most {MAX_PULLS}").into());
+        }
+        if !pulls.iter().flat_map(Pull::commits).all(|oid| githost_wire::is_oid(oid)) {
+            return Err("pulls: commits are named by their whole ids".into());
+        }
     }
     let started = Instant::now();
     let (key, remote) = (r.key.clone(), r.remote.clone());
@@ -260,11 +297,14 @@ pub(crate) fn job(cfg: &Cfg, repo: &str, body: &[u8], progress: &Arc<Progress>) 
     }
 }
 
-fn fetch(cfg: &Cfg, repo: &str, r: FetchReq, progress: &Arc<Progress>) -> Res<Value> {
+fn fetch(cfg: &Cfg, repo: &str, mut r: FetchReq, progress: &Arc<Progress>) -> Res<Value> {
     let limits = Limits { progress: progress.clone(), max_bytes: r.max_bytes, until: Instant::now() + Duration::from_secs(r.seconds) };
     let agent = http();
     discover(&agent, &r.remote, &limits)?;
     let listed_at = now_ms();
+    if let Some(pulls) = r.pulls.take() {
+        return fetch_pulls(cfg, repo, r, &pulls, listed_at, &agent, limits);
+    }
     let list = ls_refs(&agent, &r.remote, &limits)?;
     let answer = |res: ReceiveRes| -> Res<Value> {
         let tips: HashMap<&str, &TipInfo> = res.tips.iter().map(|t| (&*t.oid, t)).collect();
@@ -293,22 +333,93 @@ fn fetch(cfg: &Cfg, repo: &str, r: FetchReq, progress: &Arc<Progress>) -> Res<Va
     let head = list.refs.iter().find(|(name, _)| Some(name) == list.head.as_ref()).map(|(_, oid)| oid.clone());
     let others: BTreeSet<String> = list.refs.iter().map(|(_, oid)| oid.clone()).filter(|oid| Some(oid) != head.as_ref()).collect();
     let tips: Vec<String> = head.into_iter().chain(others).collect();
-    let mut pack = ask_for(&agent, &r.remote, &tips, limits)?;
-    let ended = pack.ended.clone();
-    let res = super::receive(
-        cfg,
-        repo,
-        ReceiveReq { key: r.key, packs: r.packs, tips, coming: r.coming, tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, progress: Some(progress.clone()), ..Default::default() },
-        &mut pack,
-    );
-    match res {
-        Ok(res) => answer(res),
-        // What cut the pack short, rather than what the indexer made of a pack cut short.
-        Err(e) => Err(match ended.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            Some(why) => why.into(),
-            None => refused(e),
-        }),
+    let pack = ask_for(&agent, &r.remote, &tips, &[], &limits)?.held_to(limits);
+    answer(take_in(cfg, repo, r, tips, pack)?)
+}
+
+/// Take a pack in as a push is, or say what cut it short rather than what the indexer made of a pack cut short.
+fn take_in(cfg: &Cfg, repo: &str, r: FetchReq, tips: Vec<String>, mut pack: Pack<impl Read>) -> Res<ReceiveRes> {
+    let (ended, progress) = (pack.ended.clone(), Some(pack.limits.progress.clone()));
+    let req = ReceiveReq { key: r.key, packs: r.packs, tips, coming: r.coming, tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, progress, ..Default::default() };
+    super::receive(cfg, repo, req, &mut pack).map_err(|e| match ended.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        Some(why) => why.into(),
+        None => refused(e),
+    })
+}
+
+/// Which of `ids` the listed packs hold. Each came with its whole history: `receive` checked that as it was stored.
+fn here<'a>(cfg: &Cfg, repo: &str, packs: &[String], ids: impl Iterator<Item = &'a String>) -> Res<HashSet<&'a str>> {
+    if packs.is_empty() {
+        return Ok(HashSet::new());
     }
+    // As receive finds them: from the cache where all are there, else by their indexes alone.
+    let _using = super::Using::new(cfg, repo);
+    super::adopt_local(cfg, repo, packs)?;
+    let gateway = super::ranged::Gateway(cfg);
+    let (mut cached, mut away) = (Vec::new(), None);
+    if packs.iter().all(|k| super::cached(cfg, repo, k)) {
+        cached = super::live_indexes(cfg, repo, packs)?;
+    } else {
+        away = Some(super::ranged::Store::new(super::ranged::open_listed(cfg, repo, packs)?, &gateway, &cfg.fill.1));
+    }
+    let mut held = HashSet::new();
+    for id in ids {
+        let oid = gix::ObjectId::from_hex(id.as_bytes())?;
+        let holds = match &away {
+            Some(store) => super::ranged::Live::holds(store, &oid),
+            None => cached.iter().any(|i| i.lookup(oid).is_some()),
+        };
+        if holds {
+            held.insert(id.as_str());
+        }
+    }
+    Ok(held)
+}
+
+/// The commits of `pulls` that aren't here, in one pack, and which pull requests then have all of theirs.
+fn fetch_pulls(cfg: &Cfg, repo: &str, r: FetchReq, pulls: &[Pull], listed_at: u64, agent: &ureq::Agent, limits: Limits) -> Res<Value> {
+    let list = ls_pulls(agent, &r.remote, pulls, &limits)?;
+    // One whose head there is another by now, or gone, is left as it is.
+    let same: Vec<&Pull> = pulls.iter().filter(|p| list.heads.get(&p.number) == Some(&p.head)).collect();
+    let held = here(cfg, repo, &r.packs, same.iter().flat_map(|p| p.commits()).chain(&list.others))?;
+    // The host has these too, so it leaves out what they reach.
+    let haves: BTreeSet<&str> = list.others.iter().chain(same.iter().map(|p| &p.head)).map(String::as_str).filter(|id| held.contains(id)).collect();
+    let heads: BTreeSet<&str> = same.iter().map(|p| &*p.head).filter(|id| !held.contains(id)).collect();
+    let mut wants: BTreeSet<&str> = same.iter().flat_map(|p| p.commits()).map(String::as_str).filter(|id| !held.contains(id)).collect();
+    // One commit the host won't give fails all of them, before any pack. A head is listed. A base or a merge commit may be
+    // gone there since: it's left out, and its pull request with it.
+    let mut refusals = 0;
+    let pack = loop {
+        if wants.is_empty() {
+            break None;
+        }
+        let ids = |from: &BTreeSet<&str>| from.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
+        match ask_for(agent, &r.remote, &ids(&wants), &ids(&haves), &limits) {
+            Ok(pack) => break Some(pack),
+            Err(Why::Host(said)) => {
+                let Some(id) = said.split("not our ref ").nth(1).map(str::trim).filter(|id| wants.contains(id)) else { return Err(Why::Host(said).into()) };
+                refusals += 1;
+                if refusals > MAX_ASKED_AGAIN + 1 {
+                    return Err(Why::Host(said).into());
+                }
+                wants.remove(id);
+                if refusals > MAX_ASKED_AGAIN {
+                    wants.retain(|id| heads.contains(id));
+                }
+            }
+            Err(why) => return Err(why.into()),
+        }
+    };
+    let res = match pack {
+        Some(pack) => take_in(cfg, repo, r, wants.iter().map(|&id| id.to_owned()).collect(), pack.held_to(limits))?,
+        None => ReceiveRes::default(),
+    };
+    let came: HashSet<&str> = res.tips.iter().filter(|t| t.kind == "commit").map(|t| &*t.oid).collect();
+    let whole: Vec<u64> = same.iter().filter(|p| p.commits().all(|id| held.contains(&**id) || came.contains(&**id))).map(|p| p.number).collect();
+    Ok(json!({
+        "stored": res.stored, "objects": res.objects, "bytes": res.bytes, "duplicates": res.duplicates, "cut": res.cut, "lfs": res.lfs,
+        "tokens": res.tokens, "refs": [], "head": null, "listed_at": listed_at, "whole": whole,
+    }))
 }
 
 /// A receive's error, as `Why` where the project itself is the reason; else as it was, trouble here.
@@ -407,24 +518,25 @@ struct Listed {
     head: Option<String>,
 }
 
-fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed, Why> {
+/// Each ref the host lists under `prefixes`, told to `each`: its id, its name and what else its line says. The prefixes are
+/// a hint a host may ignore, so `each` takes only what was asked for.
+fn listing(agent: &ureq::Agent, remote: &str, prefixes: &[String], limits: &Limits, mut each: impl FnMut(&str, &str, std::str::Split<'_, char>) -> Result<(), Why>) -> Result<(), Why> {
     let mut body = Vec::new();
     for line in ["command=ls-refs\n", "agent=git/githost-fetch\n", "object-format=sha1"] {
         githost_wire::push_pkt(&mut body, line.as_bytes());
     }
     body.extend_from_slice(b"0001");
-    for line in ["symrefs\n", "ref-prefix HEAD\n", "ref-prefix refs/heads/\n", "ref-prefix refs/tags/\n"] {
-        githost_wire::push_pkt(&mut body, line.as_bytes());
+    githost_wire::push_pkt(&mut body, b"symrefs\n");
+    for prefix in prefixes {
+        githost_wire::push_pkt(&mut body, format!("ref-prefix {prefix}\n").as_bytes());
     }
     body.extend_from_slice(githost_wire::FLUSH);
     let mut lines = Lines::new(command(agent, remote, &body, limits)?.take(MAX_LIST));
-    let mut listed = Listed::default();
-    let (mut count, mut names) = (0, 0);
     loop {
         limits.check()?;
         let line = match lines.next().map_err(host)? {
             Some(Line::Data(d)) => d,
-            Some(Line::Flush) => break,
+            Some(Line::Flush) => return Ok(()),
             Some(Line::Other) => continue,
             None => return Err(Why::Host("its list of branches was cut short".into())),
         };
@@ -434,16 +546,29 @@ fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed,
         }
         let mut words = line.split(' ');
         let (oid, name) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+        each(oid, name, words)?;
+    }
+}
+
+const NO_LIST: &str = "its list of branches doesn't read as one";
+
+fn is_branch_or_tag(name: &str) -> bool {
+    name.starts_with("refs/heads/") || name.starts_with("refs/tags/")
+}
+
+fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed, Why> {
+    let mut listed = Listed::default();
+    let (mut count, mut names) = (0, 0);
+    listing(agent, remote, &["HEAD", "refs/heads/", "refs/tags/"].map(str::to_owned), limits, |oid, name, mut words| {
         if name == "HEAD" {
             listed.head = words.find_map(|w| w.strip_prefix("symref-target:")).map(str::to_owned);
-            continue;
+            return Ok(());
         }
-        // The prefixes are a hint a host may ignore: only what was asked for is taken.
-        if !name.starts_with("refs/heads/") && !name.starts_with("refs/tags/") {
-            continue;
+        if !is_branch_or_tag(name) {
+            return Ok(());
         }
         if !githost_wire::is_oid(oid) {
-            return Err(Why::Host("its list of branches doesn't read as one".into()));
+            return Err(Why::Host(NO_LIST.into()));
         }
         if !githost_wire::valid_ref_name(name) {
             return Err(Why::Refused(format!("githost doesn't take a branch or tag named {name:?}")));
@@ -456,7 +581,8 @@ fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed,
         if count <= MAX_REF_UPDATES {
             listed.refs.push((name.to_owned(), oid.to_owned()));
         }
-    }
+        Ok(())
+    })?;
     if count > MAX_REF_UPDATES {
         return Err(Why::TooManyRefs(count));
     }
@@ -464,8 +590,37 @@ fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed,
     Ok(listed)
 }
 
-/// Ask for everything `tips` reach, and answer the pack as it arrives.
-fn ask_for(agent: &ureq::Agent, remote: &str, tips: &[String], limits: Limits) -> Result<Pack<impl Read + use<>>, Why> {
+/// What the host has of some pull requests, by number, and where its branches and tags are.
+struct PullsListed {
+    heads: HashMap<u64, String>,
+    /// At most MAX_REF_UPDATES: they only spare what's here from being sent again, so the rest aren't missed.
+    others: Vec<String>,
+}
+
+fn ls_pulls(agent: &ureq::Agent, remote: &str, pulls: &[Pull], limits: &Limits) -> Result<PullsListed, Why> {
+    let asked: HashSet<u64> = pulls.iter().map(|p| p.number).collect();
+    let prefixes: Vec<String> = ["refs/heads/".to_owned(), "refs/tags/".to_owned()].into_iter().chain(asked.iter().map(|n| format!("refs/pull/{n}/head"))).collect();
+    let mut listed = PullsListed { heads: HashMap::new(), others: Vec::new() };
+    listing(agent, remote, &prefixes, limits, |oid, name, _| {
+        let pull = name.strip_prefix("refs/pull/").and_then(|n| n.strip_suffix("/head")).and_then(|n| n.parse().ok()).filter(|n| asked.contains(n));
+        if pull.is_none() && !is_branch_or_tag(name) {
+            return Ok(());
+        }
+        if !githost_wire::is_oid(oid) {
+            return Err(Why::Host(NO_LIST.into()));
+        }
+        if let Some(number) = pull {
+            listed.heads.insert(number, oid.to_owned());
+        } else if listed.others.len() < MAX_REF_UPDATES {
+            listed.others.push(oid.to_owned());
+        }
+        Ok(())
+    })?;
+    Ok(listed)
+}
+
+/// Ask for everything `tips` reach that `haves` don't, and answer once its pack begins.
+fn ask_for(agent: &ureq::Agent, remote: &str, tips: &[String], haves: &[String], limits: &Limits) -> Result<Begun<impl Read + use<>>, Why> {
     let mut body = Vec::new();
     for line in ["command=fetch\n", "agent=git/githost-fetch\n", "object-format=sha1"] {
         githost_wire::push_pkt(&mut body, line.as_bytes());
@@ -475,9 +630,12 @@ fn ask_for(agent: &ureq::Agent, remote: &str, tips: &[String], limits: Limits) -
     for tip in tips {
         githost_wire::push_pkt(&mut body, format!("want {tip}\n").as_bytes());
     }
+    for have in haves {
+        githost_wire::push_pkt(&mut body, format!("have {have}\n").as_bytes());
+    }
     githost_wire::push_pkt(&mut body, b"done\n");
     body.extend_from_slice(githost_wire::FLUSH);
-    let mut lines = Lines::new(command(agent, remote, &body, &limits)?);
+    let mut lines = Lines::new(command(agent, remote, &body, limits)?);
     loop {
         match lines.next().map_err(host)? {
             Some(Line::Data(d)) => match githost_wire::chomp(&d) {
@@ -489,7 +647,18 @@ fn ask_for(agent: &ureq::Agent, remote: &str, tips: &[String], limits: Limits) -
             None => return Err(Why::Host("it sent no pack".into())),
         }
     }
-    Ok(Pack { lines, limits, ended: Arc::default(), data: Vec::new(), at: 0, header: Vec::with_capacity(12), done: false })
+    Ok(Begun { lines })
+}
+
+/// A fetch's answer, read to where its pack begins.
+struct Begun<R> {
+    lines: Lines<R>,
+}
+
+impl<R: Read> Begun<R> {
+    fn held_to(self, limits: Limits) -> Pack<R> {
+        Pack { lines: self.lines, limits, ended: Arc::default(), data: Vec::new(), at: 0, header: Vec::with_capacity(12), done: false }
+    }
 }
 
 /// One packet of an answer.
@@ -837,5 +1006,81 @@ mod tests {
         assert_eq!(many(MAX_REF_UPDATES + 7).unwrap_err(), Why::TooManyRefs(MAX_REF_UPDATES + 7));
         assert!(matches!(list(vec![format!("{oid} refs/heads/a..b\n")]), Err(Why::Refused(_))));
         assert_eq!(list(vec!["ERR no\n".into()]).unwrap_err(), Why::Host("no".into()));
+    }
+
+    /// Old pull requests' commits, beside a copy that has the branches and tags: only what's new is stored, and each is
+    /// said to be whole only when all of its commits are here.
+    #[test]
+    fn pull_requests_commits_come_and_only_whole_ones_are_named() {
+        let root = scratch("pulls");
+        let src = project(&root);
+        let at = |name: &str| git(&src, &["rev-parse", name]);
+        let commit = |on: &str, m: &str| git(&src, &["commit-tree", &format!("{on}^{{tree}}"), "-p", on, "-m", m]);
+        let trunk = at("trunk");
+        // 2 was squashed into a branch that's gone: its merge commit is in the host's store, and no ref reaches it.
+        let (two, squashed) = (commit("trunk~4", "two"), commit("trunk~5", "two, squashed"));
+        git(&src, &["update-ref", "refs/pull/2/head", &two]);
+        // 3 has moved since; 5's base is gone from the host; 6 has no head there.
+        let three = commit("trunk~2", "three");
+        git(&src, &["update-ref", "refs/pull/3/head", &three]);
+        let five = commit("trunk~1", "five");
+        git(&src, &["update-ref", "refs/pull/5/head", &five]);
+        // 7 was merged as it was: everything of it is on trunk.
+        git(&src, &["update-ref", "refs/pull/7/head", "trunk~1"]);
+        git(&src, &["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        let (one, gone) = (at("refs/pull/1/head"), "1".repeat(40));
+        let pull = |number: u64, head: &str, base: &str, merged: Option<&str>| json!({"number": number, "head": head, "base": base, "merged": merged});
+        let pulls = json!([
+            pull(1, &one, &trunk, None),
+            pull(2, &two, &at("trunk~6"), Some(&squashed)),
+            pull(3, &one, &trunk, None),
+            pull(5, &five, &gone, None),
+            pull(6, &five, &trunk, None),
+            pull(7, &at("trunk~1"), &at("trunk~3"), Some(&trunk)),
+        ]);
+        let (url, _) = hosts(src.clone(), |_, out| (200, out));
+        let (store, _, stored) = gateway(HashMap::new());
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&store) };
+        let run = |cfg: &Cfg, key: &str, packs: &[&str], pulls: Option<&Value>| {
+            let req = json!({"remote": url, "key": key, "packs": packs, "maxBytes": 1_000_000, "seconds": 60, "coming": 1000, "pulls": pulls});
+            job(cfg, "r", req.to_string().as_bytes(), &Arc::default()).unwrap()
+        };
+        let first = run(&cfg, "r/code.pack", &[], None);
+        assert_eq!((&first["stored"], first.get("whole")), (&json!(true), None), "{first}");
+        // From the packs in the cache, and on a machine that has none of them.
+        for (key, data) in [("r/pulls.pack", "data"), ("r/again.pack", "cold")] {
+            let cfg = Cfg { data: root.join(data), ..cfg.clone() };
+            let got = run(&cfg, key, &["r/code.pack"], Some(&pulls));
+            assert_eq!((&got["whole"], &got["stored"], &got["refs"]), (&json!([1, 2, 7]), &json!(true), &json!([])), "{got}");
+            // Four commits on trees that are here already, and nothing here sent again.
+            assert_eq!((&got["objects"], &got["duplicates"]), (&json!(4), &json!(0)), "{got}");
+        }
+        // All of them here: nothing's asked for or stored, and they're whole all the same.
+        let before = stored.lock().unwrap().len();
+        let got = run(&cfg, "r/none.pack", &["r/code.pack", "r/pulls.pack"], Some(&json!([pulls[0], pulls[1], pulls[5]])));
+        assert_eq!((&got["whole"], &got["stored"]), (&json!([1, 2, 7]), &json!(false)), "{got}");
+        assert_eq!(stored.lock().unwrap().len(), before);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// More bases gone from the host than are asked about one by one: the heads still come.
+    #[test]
+    fn many_commits_the_host_lacks_dont_keep_the_rest_from_coming() {
+        let root = scratch("lacks");
+        let src = project(&root);
+        let one = git(&src, &["rev-parse", "refs/pull/1/head"]);
+        let trunk = git(&src, &["rev-parse", "trunk"]);
+        let mut pulls = vec![json!({"number": 1, "head": one, "base": one, "merged": null})];
+        for n in 0..=MAX_ASKED_AGAIN + 3 {
+            let number = n + 10;
+            git(&src, &["update-ref", &format!("refs/pull/{number}/head"), &trunk]);
+            pulls.push(json!({"number": number, "head": trunk, "base": format!("{number:040}"), "merged": null}));
+        }
+        let (url, asked) = hosts(src, |_, out| (200, out));
+        let t = try_fetch(&root, &url, json!({"pulls": pulls}), Arc::default());
+        assert_eq!((&t.answer["whole"], &t.answer["stored"]), (&json!([1]), &json!(true)), "{}", t.answer);
+        // Found, listed, refused as often as it may be, and then given.
+        assert_eq!(asked.lock().unwrap().len(), 2 + MAX_ASKED_AGAIN + 1 + 1);
+        std::fs::remove_dir_all(&root).ok();
     }
 }
