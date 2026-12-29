@@ -12,6 +12,8 @@
 // that githost keeps. ENDS names one more project, whose token is ended as its copy goes on: only a token that may end
 // itself, as a check run's own may (.github/workflows/bring.yml). ENDS_AT=lists ends it once the code is here, while the
 // rest is read; otherwise it ends at once, before the code.
+// LIMIT names one more, begun with no token however the others were: GitHub answers an address 60 requests an hour then,
+// so a project with more pull requests than that meets the limit. The copy isn't waited for past it.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +27,7 @@ const FROM = (
 ).split(",");
 const TOKEN = process.env["GITHUB_WALK_TOKEN"] ?? "";
 const ENDS = process.env["ENDS"] ?? "";
+const LIMIT = process.env["LIMIT"] ?? "";
 const AT_LISTS = process.env["ENDS_AT"] === "lists";
 /** Pages to see once they're here, such as `p-map/pull/48`, with commas between. */
 const SEE = (process.env["SEE"] ?? "").split(",").filter((at) => at !== "");
@@ -86,14 +89,14 @@ export default async function walk({
 }: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   /** The form filled in for `from`, and pressed: its copy's page. */
-  const bring = async (from: string): Promise<void> => {
+  const bring = async (from: string, token = TOKEN): Promise<void> => {
     await page.goto(`${base}/new/import`);
     await page
       .getByLabel("Project on GitHub", { exact: true })
       .fill(`https://github.com/${from}`);
-    if (TOKEN !== "") {
+    if (token !== "") {
       await page.getByText("Is it private on GitHub?", { exact: true }).click();
-      await page.getByLabel("GitHub token", { exact: true }).fill(TOKEN);
+      await page.getByLabel("GitHub token", { exact: true }).fill(token);
     }
     await page.getByRole("button", { name: "Copy it here" }).click();
     // GitHub is asked and the repository made first. The form's own address ends in /import too.
@@ -187,6 +190,29 @@ export default async function walk({
         text.slice(0, 1500),
       );
     await shot("token-ended", true);
+  }
+  if (LIMIT !== "") {
+    await bring(LIMIT, "");
+    const waits = page.getByRole("heading", { name: "Waiting for GitHub" });
+    await waits.waitFor({ timeout: WAIT_MS }).catch(() => undefined);
+    const said = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(
+      "GitHub's own limit: the page says it waits, and until when",
+      (await waits.isVisible()) && said.includes("This goes on by itself"),
+      said.slice(0, 1500),
+    );
+    await shot("limit", true);
+    // The next project's form, with nothing left of the hour.
+    await page.goto(`${base}/new/import`);
+    await page
+      .getByLabel("Project on GitHub", { exact: true })
+      .fill("https://github.com/sindresorhus/p-map");
+    await page.getByRole("button", { name: "Copy it here" }).click();
+    await page.waitForLoadState("networkidle");
+    console.log(
+      `the form at the limit: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 900)}`,
+    );
+    await shot("limit-form", true);
   }
   await page.goto(`${base}/notifications`);
   await shot("notices");
