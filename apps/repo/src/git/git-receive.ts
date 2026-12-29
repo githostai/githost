@@ -343,7 +343,7 @@ async function leakedSent(
  */
 function tokensRule(
   context: Repo.Context,
-  subject: ReturnType<typeof subjectOf>,
+  subject: Pick<ReturnType<typeof subjectOf>, "accountId">,
   now: number,
 ): Pick<TokensRule, "allow" | "report"> {
   return {

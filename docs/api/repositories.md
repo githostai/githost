@@ -89,19 +89,24 @@ A whole repository, out in bounded pieces. `pnpm data export` drives these, and 
 
 ### Issues, pull requests and releases copied from GitHub: `/api/repos/:owner/:repo/github-import`
 
-What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issues-pull-requests-and-releases)).
+What **Copy a project from GitHub** does with a repository just made, and **Copy from GitHub** in one that's here
+([Coming from GitHub](../start/github.md#bring-a-project)).
+Into an empty repository it brings the code first, then the rest.
 
-- `POST …/github-import` `{repository, token?}` (administrators) → `202`, the copy as `GET` answers it.
+- `POST …/github-import` `{repository, token?}` (administrators, and an agent in a repository it made; not with a token that has limits, nor a role held to some branches or folders) → `202`, the copy as `GET` answers it.
   `repository` is `owner/name` on github.com. A private repository needs a `token`. Without one,
   githost asks GitHub as its own app, whose requests every such copy shares. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
   `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that githost has asked GitHub for as much as it
   may for now (`github-limit`, and `message` says how long to wait) or can't ask it (`github-down`).
-- `GET …/github-import` (whoever may read the issues and pull requests) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, releases, reviewed, elsewhere}`,
+- `GET …/github-import` (whoever may read the issues and pull requests) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, releases, reviewed, elsewhere, code?, onlyThere?}`,
   or `null` when nothing was copied. `state` is `running`, `stopped` or `done`; `came` and `missed` count
   things by kind; `waitUntil` is when it asks GitHub again. `pulls` is false for a copy made before pull
   requests came, and `releases` for one made before releases did, which posting again has go on for them; `reviewed` counts the pull requests whose reviews
   were read; `elsewhere` is up to 100 `{number, title}` of those still open on GitHub that didn't come. Times are milliseconds since 1970.
-- `DELETE …/github-import` (administrators) → `200`, the copy stopped. What came stays.
+  `code` is there where the code came too: its `state` is `coming`, `here` or `missing`, `step` and `objects` say how far it is, and `here` what
+  came. `onlyThere` is what GitHub has that no copy brings: `wiki` (`"unsure"` where githost couldn't see whether it has pages),
+  `discussions` and `protectedBranches`, each left out where GitHub didn't say.
+- `DELETE …/github-import` (administrators, and an agent that began it) → `200`, the copy stopped. What came stays.
 
 In the API, someone whose words were copied is a `user` of type `Mannequin`, as GitHub's own importer has
 them: `login` is `github.com/octocat`, which no account here can have, `html_url` their page there, and `id` is
@@ -376,7 +381,7 @@ Every ref update, newest first, as GitHub's repository activities: `[{"id", "bef
 made the update (for a merge, whoever merged; for the merge queue, whoever queued it or turned on
 auto-merge; for a CI job's token, `github-actions[bot]`), whatever the commits claim. `reason`,
 githost's own, says why the ref moved as the ref log records it: `push`, `merge`, `queue`, `review`,
-`release`, `fork`, `suggestion`, `restore`, or `bypass` for an update its branch protection would
+`release`, `fork`, `github` (brought with a project copied from GitHub), `suggestion`, `restore`, or `bypass` for an update its branch protection would
 have refused but for the actor's bypass.
 
 `ref` keeps one ref's, `actor` (a login, or an agent's `owner/name`) what one account did,

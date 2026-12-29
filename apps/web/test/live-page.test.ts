@@ -35,6 +35,18 @@ const one = (d: Document, sel: string): Element => {
   return el;
 };
 
+void test("a tab's title says how things stand, as the page does", () => {
+  const d = doc(`<title>Copying</title>${page("Copying")}`);
+  assert.equal(
+    update(d, doc(`<title>Copied</title>${page("Copied", false)}`)),
+    false,
+  );
+  assert.equal(d.title, "Copied");
+  // Signed out meanwhile, another page came back: nothing of it is written.
+  assert.equal(update(d, doc("<title>Sign in</title>")), null);
+  assert.equal(d.title, "Copied");
+});
+
 void test("what changed is written; nodes that can stay do, and what isn't a part is left", () => {
   const d = doc(
     page(`<ul><li class="q"><a href="/1">build</a> queued</li></ul>`),

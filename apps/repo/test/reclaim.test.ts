@@ -74,7 +74,12 @@ const stored = new Map<string, string[]>();
  * its delta applied as EngineDomain's withRoots does (the visible first).
  */
 function linesOf(job: Job): string[] {
-  if (job.kind === "repack" || job.kind === "index" || job.kind === "mirror")
+  if (
+    job.kind === "repack" ||
+    job.kind === "index" ||
+    job.kind === "mirror" ||
+    job.kind === "fetch"
+  )
     throw new Error(`a ${job.kind} has no roots`);
   const key =
     job.kind === "scan" || job.kind === "rewrite" || job.kind === "check"

@@ -31,6 +31,7 @@ import { routeRankService } from "./rank/rank-service.ts";
 import { factStoresOf, type FactStores } from "./fact-stores.ts";
 import { forksPort, tenantPort } from "./repo/ports.ts";
 import { routeForksService } from "./forks/forks-service.ts";
+import { routeGithubLook } from "./github-import/github-look-service.ts";
 import { routeExportService } from "./export/export-service.ts";
 import { routeLfsService } from "./lfs/lfs-service.ts";
 import { routeImportsService } from "./imports/imports-service.ts";
@@ -97,6 +98,8 @@ async function routeService(
       );
     case "forks":
       return await routeForksService({ ...routing, path }, ports, directory);
+    case "github-look":
+      return await routeGithubLook({ ...routing, path });
     case "lfs":
       return await routeLfsService(routing, directory);
     case "imports":

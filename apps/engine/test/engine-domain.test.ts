@@ -1137,6 +1137,64 @@ void describe("engine clients", () => {
     await bucket.delete(`packs/${badRoots}`);
   });
 
+  void it("takes a fetch from GitHub only well formed and with a Container to fetch in, and says how far a job is to its own repository", async () => {
+    const scope: GrantScope = { read: [REPO], keys: [], forget: [] };
+    const job = await grant("job", scope, REPO);
+    const reports = await mf.getKVNamespace("REPORTS", "jobs-sink");
+    const fetching = {
+      kind: "fetch",
+      repoId: 12,
+      repository: "mona/hello",
+      key: `${REPO}/1700000000999-fetched.pack`,
+      maxBytes: 1000,
+      seconds: 60,
+      coming: 100,
+      tokens: { allow: [], report: false },
+    };
+    const start = (id: string, j: unknown) =>
+      client("startJob", {
+        grant: job,
+        scope,
+        objects: 0,
+        bytes: 0,
+        job_id: id,
+        job: j,
+      });
+    for (const [why, bad] of [
+      ["a name that climbs", { ...fetching, repository: "mona/.." }],
+      ["an owner that climbs", { ...fetching, repository: "../hello" }],
+      ["more than owner/name", { ...fetching, repository: "mona/hello/x" }],
+      ["an address", { ...fetching, repository: "https://evil.example/x" }],
+      ["another's key", { ...fetching, key: "r999/1-x.pack" }],
+      ["no limit", { ...fetching, maxBytes: undefined }],
+      ["no time", { ...fetching, seconds: -1 }],
+      ["no tokens rule", { ...fetching, tokens: undefined }],
+      ["no repository", { ...fetching, repoId: undefined }],
+    ] as const) {
+      const res = await start("fetch-bad", bad);
+      assert.equal(res.status, 400, why);
+      await res.body?.cancel();
+    }
+    // Here the engine runs natively: nothing stands between it and the internet, so it fetches nothing.
+    const taken = await start("fetch-1", fetching);
+    assert.equal(taken.status, 200, await taken.clone().text());
+    let report: unknown = null;
+    for (let i = 0; i < 100 && report === null; i++) {
+      report = await reports.get("fetch-1", "json");
+      if (report === null) await new Promise((r) => setTimeout(r, 100));
+    }
+    const { result } = record(report);
+    assert.equal(record(result).ok, false, JSON.stringify(report));
+    assert.match(String(record(result).error), /only from a Container/);
+    const look = await client("lookAtJob", {
+      grant: job,
+      scope,
+      job_id: "no-such-job",
+      stop: true,
+    });
+    assert.deepEqual(await look.json(), { running: false, progress: null });
+  });
+
   void it("takes a mirror job only well formed, and reports one with no Container to push from as failed", async () => {
     const scope: GrantScope = { read: [REPO], keys: [packKey], forget: [] };
     const job = await grant("job", scope, REPO);

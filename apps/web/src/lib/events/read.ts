@@ -185,6 +185,7 @@ const REASONS: ReadonlySet<string> = new Set<LogEntry["reason"]>([
   "review",
   "release",
   "fork",
+  "github",
   "suggestion",
   "bypass",
   "restore",

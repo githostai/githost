@@ -131,6 +131,11 @@ export function workerOptions(
   };
 }
 
+/** `o` with `dev`'s settings beside its own, so a Worker may have both a direct socket and an outbound. */
+function withDev(o: WorkerOptions, dev: WorkerOptions["dev"]): WorkerOptions {
+  return dev === undefined ? o : { ...o, dev: { ...o.dev, ...dev } };
+}
+
 /**
  * `o` taking `routes` on Miniflare's entry: Miniflare matches its Workers' fetch triggers there, as
  * Cloudflare matches routes on a zone, and sends what none takes to the first Worker.
@@ -164,12 +169,15 @@ export type Outbound = (
  * metadata document (tests/system/connected-chat.test.ts) are fetched this way: the Worker sees a
  * public https name, so its address checks stay on and no setting turns them off. `.test` is
  * reserved (RFC 2606): nothing real answers there. GITHOST_GITHUB_API=<origin> has a made-up GitHub there
- * answer what's sent to api.github.com (walk-copy-from-github.ts). Otherwise undefined: the network, as in production.
+ * answer what's sent to api.github.com (walk-copy-from-github.ts), and GITHOST_GITHUB=<origin> the same for github.com,
+ * where the engine's door fetches a project's code (github-relay.ts reaches the real ones). Otherwise undefined: the network, as in production.
  */
 export function testReceivers(): Outbound | undefined {
   const github = process.env.GITHOST_GITHUB_API;
   const receivers = process.env.GITHOST_TEST_RECEIVERS === "1";
-  if (!receivers && github === undefined) return undefined;
+  const code = process.env.GITHOST_GITHUB;
+  if (!receivers && github === undefined && code === undefined)
+    return undefined;
   return async (request) => {
     const url = new URL(request.url);
     const port = receivers
@@ -180,7 +188,12 @@ export function testReceivers(): Outbound | undefined {
         ? "http://127.0.0.1:" + port
         : url.hostname === "api.github.com"
           ? github
-          : undefined;
+          : url.hostname === "github.com"
+            ? code
+            : undefined;
+    // A name nobody ever has (RFC 2606). A fetch that fails here would reach the Worker as an answer, a 500, so it gets none
+    // and the Worker's own patience ends it.
+    if (url.hostname.endsWith(".invalid")) return new Promise(() => {});
     if (to === undefined) return miniflareFetch(request);
     const { protocol, host } = new URL(to);
     url.protocol = protocol;
@@ -243,16 +256,16 @@ export async function startWorkers({
     workers.map(async (w) =>
       "dir" in w
         ? withRoutes(
-            {
-              ...workerOptions(
+            withDev(
+              workerOptions(
                 (await readBuildOutput(w.dir)).workers.default,
                 // A counting serve meters its Durable Objects' rows too (lib/row-meter.ts).
                 count ? { ...w.text, GITHOST_ROW_METER: "1" } : w.text,
                 w.outbound,
                 w.around,
               ),
-              ...(w.dev !== undefined ? { dev: w.dev } : {}),
-            },
+              w.dev,
+            ),
             w.routes ?? [],
           )
         : w,

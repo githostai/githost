@@ -1,0 +1,46 @@
+// What the form for bringing a project from GitHub (/new/import) says where GitHub shows nothing (githost#1180).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { lookRefused, typedIn } from "../src/lib/account/bring-words.ts";
+
+const refused = (type: string, hasToken = false, message = "") =>
+  lookRefused({ type, message, retryAfter: 540 }, hasToken);
+
+void test("a project nobody is shown may be private, which the form says how to bring", () => {
+  assert.equal(refused("github-not-found")?.at, "project");
+  assert.match(refused("github-not-found")?.why ?? "", /private/);
+  assert.equal(refused("github-not-found", true)?.at, "token");
+});
+
+void test("what's used up says when to try again", () => {
+  assert.match(refused("github-limit")?.why ?? "", /about 9 minutes/);
+  assert.equal(refused("github-limit", true)?.at, "token");
+  // Whoever gave no token needn't wait for githost's share; one that's used up is no help.
+  assert.equal(refused("github-limit")?.tokenHelps, true);
+  assert.equal(refused("github-limit", true)?.tokenHelps, undefined);
+});
+
+void test("what was typed wrong is said beside it, and anything else isn't swallowed", () => {
+  assert.equal(
+    refused("validation", false, "repository: owner/name on github.com")?.at,
+    "project",
+  );
+  assert.equal(
+    refused("validation", true, "token: that isn't a GitHub token")?.at,
+    "token",
+  );
+  assert.equal(refused("internal"), undefined);
+});
+
+void test("a project is private unless Public was chosen", () => {
+  const form = new FormData();
+  form.set("project", " https://github.com/octo/atlas ");
+  assert.deepEqual(typedIn(form), {
+    project: "https://github.com/octo/atlas",
+    owner: "",
+    name: "",
+    visibility: "private",
+  });
+  form.set("visibility", "public");
+  assert.equal(typedIn(form).visibility, "public");
+});

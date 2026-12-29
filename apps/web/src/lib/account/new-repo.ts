@@ -204,7 +204,7 @@ async function holderOf(s: Services, accountId: number): Promise<string> {
 }
 
 /**
- * Creates `owner/name`; answers its full name, and why its first files aren't in it when they
+ * Creates `owner/name`; answers its full name, its id, and why its first files aren't in it when they
  * couldn't be added: it's made by then, so that isn't a refusal, and a push starts it.
  */
 export async function createRepository(
@@ -217,7 +217,11 @@ export async function createRepository(
     readonly description: string;
     readonly start: Start;
   },
-): Promise<{ readonly full: string; readonly empty: string | undefined }> {
+): Promise<{
+  readonly full: string;
+  readonly repoId: number;
+  readonly empty: string | undefined;
+}> {
   const id = await ownerId(s, me, b.owner);
   const template = await templateOf(s, b.start);
   const files =
@@ -251,5 +255,9 @@ export async function createRepository(
     if (!(error instanceof HttpError)) throw error;
     empty = error.message;
   }
-  return { full: `${b.owner}/${created.name}`, empty };
+  return {
+    full: `${b.owner}/${created.name}`,
+    repoId: created.repoId,
+    empty,
+  };
 }

@@ -1,6 +1,10 @@
 // A copy from GitHub in words: what came, what didn't and why, and why one stopped.
 import type * as GithubImport from "@githost/repo/github-import";
 
+/** GitHub's form for a token that can read a project and change nothing, filled in. */
+export const GITHUB_TOKEN_FORM =
+  "https://github.com/settings/personal-access-tokens/new?name=Copy+to+githost&contents=read&issues=read&pull_requests=read&deployments=read";
+
 const NUMBER = new Intl.NumberFormat("en-US");
 
 /** "1 issue", "1,319 issues". */
@@ -38,7 +42,7 @@ export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
     return n === 0 ? [] : [count(n, ...CAME[list])];
   });
 
-/** A host that put nothing online for this long may not be the site's any more. */
+/** Vercel, having put nothing online for this long, may not be the site's host any more. GitHub Pages goes on serving. */
 const LATELY_MS = 366 * 24 * 60 * 60_000;
 
 /** What puts its website online on GitHub's side, and whether changes made here may be refused there. */
@@ -55,7 +59,8 @@ export const siteThere = (
   { site }: Pick<GithubImport.View, "site">,
   now: number,
 ): SiteThere | undefined =>
-  site === undefined || now - site.at > LATELY_MS
+  site === undefined ||
+  (site.host !== "github-pages" && now - site.at > LATELY_MS)
     ? undefined
     : {
         host: site.host === "vercel" ? "Vercel" : "GitHub Pages",
@@ -109,10 +114,16 @@ export const moreElsewhere = ({
 }: Pick<GithubImport.View, "missed" | "elsewhere">): number =>
   Math.max(0, (missed["open-pull-requests"] ?? 0) - elsewhere.length);
 
+const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
+
 /** Something that didn't come: how much of it, and why. */
 export interface Missed {
   readonly what: string;
   readonly why: string;
+  /** The same within a sentence, where somebody could lose it by deleting the project on GitHub. */
+  readonly short?: string | undefined;
+  /** githost couldn't see whether there is any. */
+  readonly isUnsure?: true | undefined;
 }
 
 const MISSED: Readonly<
@@ -126,7 +137,7 @@ const MISSED: Readonly<
   "open-pull-requests": [
     "pull request still open on GitHub",
     "pull requests still open on GitHub",
-    "A pull request comes open only when both its branches are here, with something between them to merge. It keeps its number either way.",
+    "One opens here when its branch is in the project and has something to merge. One from somebody's fork stays on GitHub, to be finished there. Their numbers are kept for them here.",
   ],
   "other-commits": [
     "open pull request with other commits here",
@@ -180,30 +191,61 @@ const MISSED: Readonly<
   ],
 };
 
-/** What didn't come, whole things first and what hangs on them after. */
-export const missedWords = (
+/** Whole things first. */
+const MISSED_ORDER = [
+  "pull-requests",
+  "open-pull-requests",
+  "other-commits",
+  "pull-request-comments",
+  "no-issue",
+  "draft-releases",
+  "tags",
+  "release-files",
+  "taken",
+  "unread",
+  "assignees",
+  "reactions",
+] as const;
+
+const wordsOf = (
   missed: GithubImport.View["missed"],
+  kinds: readonly (typeof MISSED_ORDER)[number][],
 ): readonly Missed[] =>
-  (
-    [
-      "pull-requests",
-      "open-pull-requests",
-      "other-commits",
-      "pull-request-comments",
-      "no-issue",
-      "draft-releases",
-      "tags",
-      "release-files",
-      "taken",
-      "unread",
-      "assignees",
-      "reactions",
-    ] as const
-  ).flatMap((kind) => {
+  kinds.flatMap((kind) => {
     const n = missed[kind] ?? 0;
     const [one, many, why] = MISSED[kind];
     return n === 0 ? [] : [{ what: count(n, one, many), why }];
   });
+
+/** What didn't come, whole things first and what hangs on them after. */
+export const missedWords = (
+  missed: GithubImport.View["missed"],
+): readonly Missed[] => wordsOf(missed, MISSED_ORDER);
+
+/** Of what didn't come, what somebody could lose by deleting the project on GitHub. */
+const LEFT_THERE = ["open-pull-requests", "release-files"] as const;
+const LEFT_SHORT: Readonly<
+  Record<(typeof LEFT_THERE)[number], readonly [string, string]>
+> = {
+  "open-pull-requests": ["open pull request", "open pull requests"],
+  "release-files": ["release file", "release files"],
+};
+
+/** missedWords in two: what's left on GitHub to finish or fetch, and the rest. */
+export const missedInTwo = (
+  missed: GithubImport.View["missed"],
+): { readonly there: readonly Missed[]; readonly rest: readonly Missed[] } => ({
+  there: LEFT_THERE.flatMap((kind) =>
+    wordsOf(missed, [kind]).map((m) => ({
+      ...m,
+      short: count(missed[kind] ?? 0, ...LEFT_SHORT[kind]),
+    })),
+  ),
+  rest: wordsOf(
+    missed,
+    MISSED_ORDER.filter((kind) => !LEFT_THERE.some((k) => k === kind)),
+  ),
+});
 
 /** That something didn't come, in a line, by the most telling of it: undefined where all of it came. */
 export const missingLine = (
@@ -212,6 +254,19 @@ export const missingLine = (
   const [first, ...rest] = missedWords(missed);
   if (first === undefined) return undefined;
   return `${first.what}${rest.length > 0 ? " and more" : ""} didn't come.`;
+};
+
+/** That some of a project is only on GitHub, for the top of its page: the first three such things. Undefined for none. */
+export const leftInShort = (only: readonly Missed[]): string | undefined => {
+  const named = only.filter((m) => m.short !== undefined);
+  const sure = named.filter((m) => m.isUnsure !== true);
+  const [things, is] =
+    sure.length > 0 ? [sure, "is"] : ([named, "may be"] as const);
+  if (things.length === 0) return undefined;
+  const shorts = things.map((m) => m.short ?? "");
+  return `Some of it ${is} only on GitHub: ${LIST.format(
+    shorts.length > 3 ? [...shorts.slice(0, 3), "more"] : shorts,
+  )}.`;
 };
 
 /** The order it reads them in (GithubImport.LISTS). */
@@ -265,4 +320,10 @@ export const STOPPED: Readonly<
     "Whoever began it no longer administers this repository. Someone who does can have it go on.",
   full: "This repository takes all the room a copy may use.",
   asked: "Someone stopped it.",
+  "code-too-large":
+    "The code is larger than githost can open: at most 15 GB of history. Large files make up most of a history like that, and moving them to Git LFS on GitHub makes room.",
+  "no-room": "Whoever pays for this repository has no storage left for it.",
+  "too-long": "The code took longer to arrive than githost waits.",
+  "code-refused": "Something in the code can't be taken here.",
+  "too-many-refs": "It has more branches and tags than githost takes.",
 };

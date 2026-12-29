@@ -75,6 +75,7 @@ const how = (reason: LogEntry["reason"]): string | undefined =>
     review: "from a review",
     release: "by publishing a release",
     fork: repo.forked_from === undefined || repo.forked_from === null ? "when forked" : `when forked from ${repo.forked_from}`,
+    github: "from GitHub",
     suggestion: "by applying a suggestion",
     bypass: "past a rule",
     restore: "by a restore",
@@ -124,7 +125,7 @@ const nobody = nobodyAdded({
     {tags.length > 0 && <><dt>Tags</dt><dd>{count(tags.length, capped?.tags, capped?.totals?.tags)}</dd></>}
     {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}</>}
   </dl>}
-  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>{copied.pulls === true ? "Issues and pull requests" : "Issues"} copied from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
+  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>{copied.code !== undefined ? "Copied" : copied.pulls === true ? "Issues and pull requests copied" : "Issues copied"} from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
 </section>}
 <slot name="about-after" />
 {log.length > 0 && <section class="panel panel-pad stack" aria-labelledby="activity-h">
@@ -133,7 +134,7 @@ const nobody = nobodyAdded({
     <ul class="activity">
       {pushed.map((l) => (
         <li>
-          <Who name={l.agent} kind={l.kind} you /> <span class="muted">{l.pull_request ? (describeUpdate(l.old, l.new) === "created" ? "opened" : "pushed to") : verb[describeUpdate(l.old, l.new)]}</span> {l.pull_request ? <a href={pullPath(name, l.pull_request)}>#{l.pull_request}</a> : <Ref name={l.ref} max={20} />}
+          <Who name={l.agent} kind={l.kind} you /> <span class="muted">{l.pull_request ? (describeUpdate(l.old, l.new) === "created" ? "opened" : "pushed to") : l.reason === "github" ? "brought" : verb[describeUpdate(l.old, l.new)]}</span> {l.pull_request ? <a href={pullPath(name, l.pull_request)}>#{l.pull_request}</a> : <Ref name={l.ref} max={20} />}
           <div class="small muted"><Time at={l.at} />{l.pull_request === undefined && how(l.reason) !== undefined && <> · {how(l.reason)}</>}</div>
         </li>
       ))}

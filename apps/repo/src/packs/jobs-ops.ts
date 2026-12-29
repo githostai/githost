@@ -30,6 +30,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { fetched } from "@githost/engine/client";
+import * as GithubCode from "../github-import/github-code.ts";
 import { grantFor, storageKey } from "../git/git-fetch.ts";
 import type * as Repo from "../repo/repo.ts";
 import {
@@ -598,7 +600,11 @@ async function swap(
       PacksSql.endJob(sql, job.jobId, "swapped", null);
     else if (result.kind === "index")
       SearchOps.swapIndex(context, job, result.value, now);
-    else if (result.kind === "mirror")
+    else if (result.kind === "fetch") {
+      // Kept as it was reported, its pack this job's still, until the copy's next step lands it.
+      if (GithubCode.ended(sql, job.jobId, now)) return;
+      refuse(context, job.jobId, "the copy that began it has ended", now);
+    } else if (result.kind === "mirror")
       MirrorOps.swapMirror(context, job, result.value, now);
     else if (result.kind === "scan")
       ReclaimOps.swapScan(sql, context.entity.repoId, job, result.value, now);
@@ -795,6 +801,7 @@ function refuse(
   else if (job.kind === "scan" || job.kind === "rewrite")
     ReclaimOps.refused(context.sql, job.kind, now);
   else if (job.kind === "mirror") MirrorOps.refused(context, job, reason, now);
+  else if (job.kind === "fetch") GithubCode.ended(context.sql, job.jobId, now);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -817,6 +824,8 @@ function parseResult(v: unknown): JobResult {
   const value = v.value;
   if (!isRecord(value)) return bad("result.value must be an object");
   switch (v.kind) {
+    case "fetch":
+      return { ok: true, kind: "fetch", value: fetched(value) };
     case "mirror":
       return { ok: true, kind: "mirror", value: MirrorOps.resultOf(value) };
     case "repack":
@@ -1098,7 +1107,7 @@ function parseResult(v: unknown): JobResult {
       }
     default:
       return bad(
-        "result.kind must be mirror, repack, scan, rewrite, index, check, reaches or cover",
+        "result.kind must be fetch, mirror, repack, scan, rewrite, index, check, reaches or cover",
       );
   }
 }

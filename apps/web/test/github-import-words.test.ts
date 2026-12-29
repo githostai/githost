@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  leftInShort,
+  missedInTwo,
   missedWords,
   missingLine,
   moreElsewhere,
@@ -26,6 +28,47 @@ void test("lists what didn't come, whole things first", () => {
   assert.deepEqual(
     missedWords({ assignees: 1, "pull-requests": 7 }).map((m) => m.what),
     ["7 pull requests", "1 assignment"],
+  );
+});
+
+void test("sets apart what somebody could lose by deleting the project on GitHub", () => {
+  const { there, rest } = missedInTwo({
+    reactions: 3,
+    "release-files": 42,
+    "open-pull-requests": 31,
+  });
+  assert.deepEqual(
+    [there, rest].map((words) => words.map((m) => m.what)),
+    [
+      [
+        "31 pull requests still open on GitHub",
+        "42 files attached to releases",
+      ],
+      ["3 reactions"],
+    ],
+  );
+});
+
+void test("the top of the page names what's only on GitHub, and doesn't claim what it couldn't see", () => {
+  const thing = (short: string, isUnsure?: true) => ({
+    what: "",
+    why: "",
+    short,
+    isUnsure,
+  });
+  assert.equal(leftInShort([]), undefined);
+  assert.equal(leftInShort([{ what: "Rules", why: "" }]), undefined);
+  assert.equal(
+    leftInShort([thing("214 large files"), thing("its wiki", true)]),
+    "Some of it is only on GitHub: 214 large files.",
+  );
+  assert.equal(
+    leftInShort([thing("large files", true)]),
+    "Some of it may be only on GitHub: large files.",
+  );
+  assert.equal(
+    leftInShort(["a", "b", "c", "d"].map((short) => thing(short))),
+    "Some of it is only on GitHub: a, b, c, and more.",
   );
 });
 
@@ -91,6 +134,12 @@ void test("what puts the website online there, and when it may refuse what's mad
   assert.equal(
     siteThere({ site: { host: "vercel", at: Date.UTC(2025, 10, 1) } }, now),
     undefined,
+  );
+  // A small site may stay as it is for years, and still be up.
+  assert.equal(
+    siteThere({ site: { host: "github-pages", at: Date.UTC(2022, 1, 1) } }, now)
+      ?.host,
+    "GitHub Pages",
   );
   assert.equal(siteThere({}, now), undefined);
 });

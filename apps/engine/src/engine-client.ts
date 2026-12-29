@@ -65,6 +65,12 @@ import type {
   TokensFound,
   AdoptRequest,
   AdoptResult,
+  FetchedRef,
+  FetchProgress,
+  FetchResult,
+  FetchWhy,
+  JobLook,
+  JobLookRequest,
 } from "./engine.ts";
 import { NEEDS_OBJECTS } from "./engine-size.ts";
 import { granted } from "./granted.ts";
@@ -262,6 +268,72 @@ export function received(
     forgotten,
     // Every field named: one left out here is dropped for good, and optional, nothing else would say so.
   } satisfies { kind: "received" } & Record<keyof ReceiveResult, unknown>;
+}
+
+const isFetchProgress = (v: unknown): v is FetchProgress =>
+  isRecord(v) &&
+  (v.step === "asking" || v.step === "fetching" || v.step === "checking") &&
+  [v.of, v.arrived, v.resolved, v.bytes, v.heard_at].every(
+    (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0,
+  );
+
+const isWhy = (v: unknown): v is FetchWhy =>
+  typeof v === "string" && Object.hasOwn(WHYS, v);
+/** Every reason: a new one is a compile error here. */
+const WHYS: Readonly<Record<FetchWhy, true>> = {
+  "not-found": true,
+  moved: true,
+  "too-large": true,
+  "too-many-refs": true,
+  "too-long": true,
+  stopped: true,
+  host: true,
+  refused: true,
+};
+
+const isFetchedRef = (v: unknown): v is FetchedRef =>
+  isRecord(v) &&
+  typeof v.ref === "string" &&
+  typeof v.oid === "string" &&
+  typeof v.kind === "string" &&
+  isNullableString(v.peeled) &&
+  (v.workflows === undefined || typeof v.workflows === "boolean");
+
+/** A fetch's answer (fetch.rs), read with care: anything else is a throw. */
+export function fetched(v: unknown): FetchResult {
+  if (!isRecord(v)) return bad();
+  const tokens = optional(v.tokens, listOf(isTokensFound)) ?? [];
+  if (v.why !== undefined)
+    return isWhy(v.why) && typeof v.error === "string"
+      ? {
+          why: v.why,
+          error: v.error,
+          refs_count:
+            typeof v.refs_count === "number" ? count(v.refs_count) : undefined,
+          progress: optional(v.progress, isFetchProgress) ?? null,
+          tokens,
+          tokens_more: v.tokens_more === true,
+        }
+      : bad();
+  if (
+    typeof v.stored !== "boolean" ||
+    !listOf(isFetchedRef)(v.refs) ||
+    !isNullableString(v.head) ||
+    typeof v.listed_at !== "number"
+  )
+    return bad();
+  return {
+    stored: v.stored,
+    objects: count(v.objects),
+    bytes: count(v.bytes),
+    duplicates: v.duplicates === undefined ? 1 : count(v.duplicates),
+    cut: optional(v.cut, isCut) ?? null,
+    lfs: optional(v.lfs, isLfsTold) ?? null,
+    refs: v.refs,
+    head: v.head,
+    listed_at: count(v.listed_at),
+    tokens,
+  };
 }
 
 const isLfsTold = (v: unknown): v is LfsTold =>
@@ -496,6 +568,7 @@ export const engineDomain: Pick<
   | "code"
   | "searchCode"
   | "startJob"
+  | "lookAtJob"
   | "importPack"
   | "adopt"
   | "logsZip"
@@ -649,6 +722,21 @@ export const engineDomain: Pick<
       job_id:
         isRecord(v) && typeof v.job_id === "string" ? v.job_id : req.job_id,
       forgotten: isRecord(v) && isStrings(v.forgotten) ? v.forgotten : [],
+    };
+  },
+
+  async lookAtJob(access, req: JobLookRequest): Promise<JobLook> {
+    const res = await post(
+      domain(access, req),
+      "/jobs/look",
+      JSON.stringify(req),
+    );
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    const v: unknown = await res.json();
+    if (!isRecord(v)) return bad();
+    return {
+      running: v.running === true,
+      progress: optional(v.progress, isFetchProgress) ?? null,
     };
   },
 
