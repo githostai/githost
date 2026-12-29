@@ -446,6 +446,8 @@ const inWorkerd = (dir: string, file: string): boolean => {
 const READS = [
   "apps/web/test/custom-properties.test.ts",
   "apps/web/test/global-reach.test.ts",
+  "apps/web/test/no-capture.test.ts",
+  "apps/web/test/routes.test.ts",
   "apps/web/test/spacing.test.ts",
   "tests/build/pages-asked.test.ts",
 ].filter((t) => chosen.has(t));

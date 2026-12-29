@@ -9,7 +9,8 @@ import { RESERVED as reserved } from "@githost/auth/names";
 import { PUBLIC_PATTERNS, PUBLIC_ROUTES } from "@githost/auth/routes";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
-const pages = join(web, "src/pages");
+// Named as a folder beside this file, which is how check.ts knows to run it for a new page (scripts/bearing.ts).
+const pages = fileURLToPath(new URL("../src/pages/", import.meta.url));
 const nav = readFileSync(join(web, "src/lib/nav.ts"), "utf8");
 
 /** The text of `s` between `start` and the next `end` (the test fails if either is missing). */
