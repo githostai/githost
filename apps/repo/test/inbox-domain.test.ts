@@ -14635,6 +14635,74 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
     expect(await titles(name, "person")).toEqual([SECRET]);
   });
 
+  it("wakes an agent with a watch's answer, whoever did what it waited for, and leaves the answer in place", async () => {
+    const name = await fresh("agent");
+    await chainOf(name, { owner: A.person, chain: [A.person], version: 1 });
+    await block("person", A.stranger);
+    fake.wakes.length = 0;
+    const answer = delivery(1, { event: "done1", reason: "watch_done" });
+    await deliver(name, answer);
+    await deliver(name, delivery(2, { event: "other" }));
+    await settle(name);
+    expect(await titles(name, "agent")).toEqual(["Issue 1"]);
+    expect(said()).toMatchObject([
+      { kind: "wake", agentId: A.agent, reasons: ["watch_done"] },
+    ]);
+    // A person's own, from before the block.
+    const own = await fresh("person");
+    await db.prepare("DELETE FROM blocks").run();
+    await deliver(own, answer);
+    await settle(own);
+    await block("person", A.stranger);
+    await ok(own, "POST", "/blocked", repoSvc("deliver"));
+    await settle(own);
+    expect(await titles(own, "person")).toEqual(["Issue 1"]);
+  });
+
+  it("leaves a line that lists as many as it keeps, since somebody else may have written there too", async () => {
+    const crows = Array.from({ length: 4 }, (_, i) => THEIRS + 1 + i);
+    await db.batch(
+      crows.map((id) =>
+        db
+          .prepare(
+            "INSERT OR REPLACE INTO agents (id, owner_id, maker_id, name, name_lc) VALUES (?1, ?2, ?2, 'crow-' || ?1, 'crow-' || ?1)",
+          )
+          .bind(id, A.stranger),
+      ),
+    );
+    const stranger = { ...member, accountId: A.stranger };
+    const comments = async (
+      name: string,
+      n: number,
+      by: readonly Inbox.ActorRef[],
+    ): Promise<void> => {
+      for (const [i, actor] of by.entries())
+        await deliver(
+          name,
+          delivery(n, {
+            event: `full-${String(n)}-${String(i)}`,
+            actor,
+            reason: "subscribed",
+            state: {
+              v: 10 * (i + 1),
+              now: { comments: String(i + 1) },
+              was: { comments: String(i) },
+            },
+          }),
+        );
+    };
+    const agents = crows.map((accountId) => ({ ...bot, accountId }));
+    const name = await fresh("person");
+    // Theirs alone, and one where bee comes after five of theirs, and they write once more.
+    await comments(name, 1, [stranger, ...agents.slice(0, 3)]);
+    await comments(name, 2, [stranger, ...agents, member, stranger]);
+    await settle(name);
+    await block("person", A.stranger);
+    await ok(name, "POST", "/blocked", repoSvc("deliver"));
+    await settle(name);
+    expect(await titles(name, "person")).toEqual(["Issue 2"]);
+  });
+
   it("goes by the organization's list for its agent, and asks of whoever made it, who may have left", async () => {
     const name = await fresh("orgAgent");
     await chainOf(

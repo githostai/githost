@@ -1,7 +1,8 @@
 // What already waits for a person when they block somebody (githost/githost#1176): the lines of that one's, and of their
 // agents', that are unread, still settling, or ask something of them. Each is put away as Done puts one away: it's off
 // their list and off what waits for them, and stays where they can look back. Nobody is told that it was, as a question
-// closed by hand would tell whoever asked. A line that also holds somebody else's news stays.
+// closed by hand would tell whoever asked. A line that also holds somebody else's news stays, and so
+// does one that may, and a watch's answer (SlotsOps.sayers).
 import { blockedAmongLatest } from "@githost/directory/blocks";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
