@@ -50,7 +50,7 @@ import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../../lib/page";
 import { pagesOf, type Sides } from "../../../../../lib/picture-diff";
-import { approvingOf, bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner, withMergeBox } from "../../../../../lib/repo/collab";
+import { approvingOf, authorOf, bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner, withMergeBox } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { teamNames } from "../../../../../lib/repo/asked-teams";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -208,7 +208,7 @@ const notesMore = notes ? notes.total_count - notes.annotations.length + notes.d
 // Your pending review's comments sit on their lines with everyone's, labeled (only you get them).
 // Whom each agent here acts for, so its comments read "builder-1 for ada", as on the conversation.
 const owners = ownersOf(undefined, [pull.user, ...comments.map((c) => c.user)]);
-const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])]), laterReplies(data.ts.items)), data.ts.items, who);
+const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])]), laterReplies(data.ts.items)), data.ts.items, (by) => authorOf(by, who));
 const onFile = threadsByFile(files, ts);
 const draft = summaryOf(pending, pull.head.sha);
 const open = Astro.url.searchParams.get("line");

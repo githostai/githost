@@ -44,9 +44,10 @@ import * as GithubCodeOps from "./github-code-ops.ts";
 import * as GithubCommits from "./github-commits.ts";
 import * as GithubCommitsOps from "./github-commits-ops.ts";
 import type * as GithubImport from "./github-import.ts";
-import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
+import { countsOf, listAfter, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
 import * as GithubRead from "./github-read.ts";
+import * as GithubThreadsOps from "./github-threads-ops.ts";
 
 const TOKEN_USE = "githost github import token v1";
 /** GitHub's own trouble, this many pages in a row, stops it: the waits come to about four hours. */
@@ -88,9 +89,6 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
 };
 
 /** Our own JSON, written by add: read back as written. */
-const countsOf = <K extends string>(text: string): GithubImport.Counts<K> =>
-  JSON.parse(text) as GithubImport.Counts<K>;
-
 /** What puts its website online on GitHub's side. Not said where it's private there and anybody may read it here. */
 function siteOf(
   context: Repo.Context,
@@ -857,7 +855,7 @@ async function page<L extends GithubRead.List>(
     // A pull request's reviews are read; the next one's follow.
     const reviewed = list === "reviews" && got.next === null;
     const next = reviewed ? reviewsAfter(pull) : got.next;
-    const after = LISTS[LISTS.indexOf(list) + 1];
+    const after = listAfter(list, row.token !== null);
     GithubImportSql.advance(sql, row.run, row, {
       list: next === null ? (after ?? list) : list,
       next,
@@ -958,6 +956,13 @@ async function step(
   }
   if (GithubCommitsOps.isNext(row))
     return await GithubCommitsOps.step(access, row);
+  if (row.list === "threads")
+    return await GithubThreadsOps.step(
+      context,
+      row,
+      token,
+      send ?? sendFor(context, token),
+    );
   await page(
     context,
     row,

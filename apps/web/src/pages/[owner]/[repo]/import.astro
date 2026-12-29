@@ -28,7 +28,7 @@ import { codeMissed, hereTitle, hereWords, onlyThereWords, submodulesLeft } from
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
 import { githubImportPath, newAgentPath, newIssuePath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, commitsLeft, commitsTake, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
+import { cameWords, commitsLeft, commitsTake, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, resolvedWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -77,6 +77,7 @@ const noCode = code !== undefined && code.state !== "here";
 const only = copied === undefined ? [] : [...codeMissed(code?.here), ...(copied.state === "running" ? [] : [...left.there, ...commitsLeft(copied.commits)]), ...onlyThereWords(copied.onlyThere)];
 const leftShort = leftInShort(only);
 const take = commitsTake(copied?.commits);
+const resolved = copied === undefined ? undefined : resolvedWords(copied.came);
 const has = (found.view.openIssues ?? 0) > 0;
 const give = admin && !noCode && copied !== undefined && copied.state !== "stopped" && has ? await issuesToGive(s, found) : [];
 // Just made, and the copy didn't begin.
@@ -183,7 +184,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                 <h2 id="gi-came">What came</h2>
                 <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></p>
                   {take !== undefined && <p class="gi-p gi-n">{take}</p>}
-                  {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">The copy doesn't know which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
+                  {resolved !== undefined && <p class="gi-p gi-n">{resolved}</p>}</div></div>
               </section>
             )}
             {!noCode && only.length > 0 && (

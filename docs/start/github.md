@@ -141,9 +141,10 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   If you pushed the repository yourself, push its tags too. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
   to the release here. Drafts don't come.
-- **Approvals given on GitHub are shown, and don't count** toward a merge here. The copy doesn't know which
-  comments on lines were resolved, so none of them is marked. Nor can githost tell that
+- **Approvals given on GitHub are shown, and don't count** toward a merge here. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
+- **Conversations on lines that were resolved there** are marked so here, with who did it, if you give the copy a GitHub
+  token. GitHub tells that to nobody without one, so without it none of them is marked.
 - **A public repository needs no GitHub token.** githost asks GitHub as its own app, and everyone copying without a token
   shares what GitHub answers it. Each account gets up to 1,000 requests an hour, and githost asks once for each
   pull request's reviews, so 1,000 pull requests take an hour or two. When the hour's requests are used up, the page says when the copy goes on, and it does so by itself. The

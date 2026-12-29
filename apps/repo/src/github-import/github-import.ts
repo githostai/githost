@@ -4,20 +4,42 @@
 import type * as Repo from "../repo/repo.ts";
 import type { List, Refusal, SiteHost } from "./github-read.ts";
 
+/** What it reads: GitHub's lists, and which threads of a pull request's line comments were resolved (github-threads-ops.ts). */
+type GithubImportList = List | "threads";
+
 /**
  * The order it reads them in: what an issue names is there before it, and so is the pull request it's part of.
  * Releases name nothing here, and take a page or two. Reviews come last, since GitHub gives one pull request's at a time.
  */
-const LISTS: readonly List[] = [
+const LISTS: readonly GithubImportList[] = [
   "labels",
   "milestones",
   "pulls",
   "issues",
   "comments",
   "line-comments",
+  "threads",
   "releases",
   "reviews",
 ];
+
+/** What a copy reads after `list`: which threads were resolved is told only to a token. */
+function listAfter(list: "threads", hasToken: boolean): GithubImportList;
+function listAfter(
+  list: GithubImportList,
+  hasToken: boolean,
+): GithubImportList | undefined;
+function listAfter(
+  list: GithubImportList,
+  hasToken: boolean,
+): GithubImportList | undefined {
+  const next = LISTS[LISTS.indexOf(list) + 1];
+  return next === "threads" && !hasToken ? listAfter(next, hasToken) : next;
+}
+
+/** Counts by kind, as a row keeps them: our own JSON, read back as written. */
+const countsOf = <K extends string>(text: string): GithubImportCounts<K> =>
+  JSON.parse(text) as GithubImportCounts<K>;
 
 /** The most pull requests still open on GitHub that a copy names, of those that didn't come. */
 const MAX_ELSEWHERE = 100;
@@ -66,6 +88,8 @@ type GithubImportMissed =
   | "taken"
   /** Comments whose issue isn't here: it was deleted, or its number was taken. */
   | "no-issue"
+  /** Conversations on lines, where GitHub didn't say whether they were resolved to a copy that asked. */
+  | "threads"
   /** What GitHub sent that githost couldn't read. */
   | "unread";
 
@@ -165,11 +189,12 @@ interface GithubImportView {
   readonly startedAt: Repo.Millis;
   readonly endedAt: Repo.Millis | null;
   /** What it's reading now, or was as it stopped. */
-  readonly list: List;
+  readonly list: GithubImportList;
   /** Until when GitHub asked it to wait. */
   readonly waitUntil: Repo.Millis | null;
   readonly stopped: GithubImportStopped | null;
-  readonly came: GithubImportCounts<List>;
+  /** `threads`: how many were resolved there, 0 included; missing where GitHub wasn't asked, or not yet. */
+  readonly came: GithubImportCounts<GithubImportList>;
   readonly missed: GithubImportCounts<GithubImportMissed>;
   /**
    * Whether its pull requests were read; false for a copy that can go on for them. This and the two below are
@@ -232,6 +257,7 @@ type GithubImportDoor =
     };
 
 export type {
+  GithubImportList as List,
   GithubImportDoor as Door,
   GithubImportCode as Code,
   GithubImportCodeHere as CodeHere,
@@ -247,4 +273,4 @@ export type {
   GithubImportStopped as Stopped,
   GithubImportView as View,
 };
-export { LISTS, MAX_ELSEWHERE };
+export { countsOf, listAfter, LISTS, MAX_ELSEWHERE };

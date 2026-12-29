@@ -12,7 +12,7 @@ const NUMBER = new Intl.NumberFormat("en-US");
 export const count = (n: number, one: string, many = one + "s"): string =>
   `${NUMBER.format(n)} ${n === 1 ? one : many}`;
 
-type List = GithubImport.View["list"];
+type List = Exclude<GithubImport.View["list"], "threads">;
 
 const CAME: Readonly<Record<List, readonly [string, string]>> = {
   issues: ["issue", "issues"],
@@ -42,6 +42,21 @@ export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
     const n = came[list] ?? 0;
     return n === 0 ? [] : [count(n, ...CAME[list])];
   });
+
+/**
+ * Which conversations on lines were resolved on GitHub, in a line: undefined where there's nothing to say. GitHub tells
+ * only somebody with a token.
+ */
+export const resolvedWords = (
+  came: GithubImport.View["came"],
+): string | undefined =>
+  (came["line-comments"] ?? 0) === 0
+    ? undefined
+    : came.threads === undefined
+      ? "GitHub says which conversations on lines were resolved only to a copy with a token, so none of them is marked."
+      : came.threads === 0
+        ? undefined
+        : `${count(came.threads, "conversation")} on lines of code ${came.threads === 1 ? "was" : "were"} resolved on GitHub, and marked so here.`;
 
 /** Vercel, having put nothing online for this long, may not be the site's host any more. GitHub Pages goes on serving. */
 const LATELY_MS = 366 * 24 * 60 * 60_000;
@@ -109,7 +124,9 @@ export const readingWords = ({
     ? "Fetching closed pull requests' commits"
     : list === "reviews"
       ? `Reading reviews: ${NUMBER.format(reviewed)} of ${count(came.pulls ?? 0, ...CAME.pulls)} done`
-      : `Reading ${CAME[list][1]}`;
+      : list === "threads"
+        ? "Finding out which comments on lines were resolved"
+        : `Reading ${CAME[list][1]}`;
 
 /** Those still open on GitHub that this copy doesn't name: it keeps the first of them. */
 export const moreElsewhere = ({
@@ -152,6 +169,11 @@ const MISSED: Readonly<
     "comment on a pull request",
     "comments on pull requests",
     "Each is on a pull request that's only on GitHub, or that GitHub no longer lists.",
+  ],
+  threads: [
+    "conversation on lines of code",
+    "conversations on lines of code",
+    "GitHub didn't say which of them were resolved, so they show as open. What was said in each is here.",
   ],
   "no-issue": [
     "comment without its issue",
@@ -207,6 +229,7 @@ const MISSED_ORDER = [
   "release-files",
   "taken",
   "unread",
+  "threads",
   "assignees",
   "reactions",
 ] as const;
@@ -328,11 +351,11 @@ const ORDER: readonly List[] = [
 export const unreadYet = (
   copied: Pick<GithubImport.View, "came" | "list" | "stopped">,
 ): Missed => {
-  const lists = ORDER.slice(ORDER.indexOf(copied.list)).map(
-    (list) => CAME[list][1],
-  );
+  // Past the comments on lines, and only finding out which were resolved.
+  const list = copied.list === "threads" ? "releases" : copied.list;
+  const lists = ORDER.slice(ORDER.indexOf(list)).map((list) => CAME[list][1]);
   const all = new Intl.ListFormat("en-US").format(lists);
-  const begun = (copied.came[copied.list] ?? 0) > 0;
+  const begun = (copied.came[list] ?? 0) > 0;
   return {
     what: begun
       ? `The rest of the ${all}`

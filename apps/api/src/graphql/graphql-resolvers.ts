@@ -3430,7 +3430,7 @@ class ReviewThreadNode {
   viewerCanUnresolve(): boolean {
     return this.t.canResolve && this.isResolved;
   }
-  resolvedBy(): ActorNode | null {
+  resolvedBy(): ActorNode | OutsiderNode | null {
     return this.t.resolved === null
       ? null
       : actorOf(this.ctx, this.names, this.t.resolved.by);

@@ -141,6 +141,8 @@ interface World {
   readonly lines: readonly object[];
   /** Each pull request's reviews, by its number. */
   readonly reviews: Readonly<Record<number, readonly object[]>>;
+  /** Each pull request's conversations, by its number, as GitHub's GraphQL says them. */
+  readonly threads?: Readonly<Record<number, readonly object[]>>;
   /** Newest first, as GitHub gives them. */
   readonly releases?: readonly object[];
   /** The tag of the one GitHub calls the latest. */
@@ -320,8 +322,12 @@ function listOf(world: World, path: string): readonly object[] {
 
 interface Github {
   readonly send: GithubRead.Send;
-  /** Each address asked for, with the authorization it carried. */
-  readonly asked: { readonly url: string; readonly auth: string | undefined }[];
+  /** Each address asked for, with the authorization it carried, and what was sent there. */
+  readonly asked: {
+    readonly url: string;
+    readonly auth: string | undefined;
+    readonly body?: string | undefined;
+  }[];
   /** Answers given in place of a page, first to last. */
   readonly instead: Response[];
 }
@@ -334,10 +340,33 @@ function githubOf(world: World, size = 2): Github {
     asked,
     instead,
     send: (address, init) => {
-      asked.push({ url: address, auth: init.headers["authorization"] });
+      asked.push({
+        url: address,
+        auth: init.headers["authorization"],
+        ...(init.body === undefined ? {} : { body: init.body }),
+      });
       const other = instead.shift();
       if (other !== undefined) return Promise.resolve(other);
       const url = new URL(address);
+      if (url.pathname === "/graphql")
+        return Promise.resolve(
+          Response.json({
+            data: {
+              repository: Object.fromEntries(
+                [...(init.body ?? "").matchAll(/p(\d+): pullRequest/g)].map(
+                  ([, n]) => [
+                    "p" + String(n),
+                    {
+                      reviewThreads: {
+                        nodes: world.threads?.[Number(n)] ?? [],
+                      },
+                    },
+                  ],
+                ),
+              ),
+            },
+          }),
+        );
       if (url.pathname.endsWith("/releases/latest"))
         return Promise.resolve(
           world.latest === undefined
@@ -454,7 +483,7 @@ const get = (context: Repo.Context, number: number) =>
   IssuesSql.select(context.sql, context.entity.repoId, number);
 
 const outsider = ({ id, login }: { id: number; login: string }) => ({
-  outside: { host: "github.com", id, login },
+  outside: { host: "github.com" as const, id, login },
 });
 
 /** Everything the copy wrote, to compare two of them. */
@@ -1427,6 +1456,169 @@ describe("copying a GitHub repository's pull requests", () => {
       moved(context, "main", oid(900), Date.now() + 1000);
       nothingLeft();
       expect(pullAt(context, 3)?.issue.state).toBe("closed");
+    });
+  });
+
+  describe("a conversation on its lines", () => {
+    const thread = (
+      comment: number,
+      by: typeof MONA | null | undefined,
+    ): object => ({
+      isResolved: by !== undefined,
+      resolvedBy:
+        by === undefined || by === null
+          ? null
+          : { login: by.login, databaseId: by.id },
+      comments: { nodes: [{ fullDatabaseId: String(comment) }] },
+    });
+    const THERE: World = {
+      ...PULLS,
+      // Its first comment was deleted there, and what's left of it is a reply here.
+      threads: {
+        1: [thread(302, MONA), thread(303, undefined)],
+        2: [thread(304, null)],
+      },
+    };
+    const run = async (
+      context: Repo.Context,
+      github: Github,
+      token: string | undefined = TOKEN,
+    ): Promise<void> => {
+      branch(context, "main", oid(900));
+      await start(context, github, { token });
+      await finish(context, github);
+      expect(viewOf(context)).toMatchObject({ state: "done", releases: true });
+    };
+    const resolvedOn = (
+      context: Repo.Context,
+      number: number,
+    ): readonly unknown[] =>
+      PullsSql.selectThreads(
+        context.sql,
+        context.entity.repoId,
+        number,
+        0,
+        10,
+        10,
+        1 << 20,
+      ).items.map((t) => t.resolved);
+
+    it("is marked resolved as it was there, by whom, and can be reopened here", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await run(context, github);
+        expect(viewOf(context).came.threads).toBe(2);
+        expect(viewOf(context).missed.threads).toBeUndefined();
+        const byMona = { at: null, by: outsider(MONA) };
+        expect(resolvedOn(context, 1)).toEqual([byMona, null]);
+        expect(resolvedOn(context, 2)).toMatchObject([
+          { at: null, by: { outside: { login: "ghost" } } },
+        ]);
+        // One question for all of them, to GitHub's API with the token.
+        expect(github.asked.filter((a) => a.body !== undefined)).toMatchObject([
+          {
+            url: "https://api.github.com/graphql",
+            auth: "Bearer " + TOKEN,
+          },
+        ]);
+        const [first] = PullsSql.selectThreads(
+          context.sql,
+          context.entity.repoId,
+          1,
+          0,
+          10,
+          10,
+          1 << 20,
+        ).items;
+        if (first === undefined) throw new Error("no thread");
+        expect(first.comments.map((c) => c.threadResolved)).toEqual([
+          true,
+          true,
+        ]);
+        PullsSql.updateThread(context.sql, first.threadId, null);
+        expect(resolvedOn(context, 1)).toEqual([null, null]);
+        PullsSql.updateThread(context.sql, first.threadId, {
+          at: null,
+          by: outsider(MONA),
+        });
+        expect(resolvedOn(context, 1)).toEqual([byMona, null]);
+      });
+    });
+
+    it("isn't asked about without a token, which GitHub wants for it", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        branch(context, "main", oid(900));
+        await start(context, github);
+        await finish(context, github);
+        expect(viewOf(context).state).toBe("done");
+        expect(viewOf(context).came.threads).toBeUndefined();
+        expect(github.asked.some((a) => a.body !== undefined)).toBe(false);
+        expect(resolvedOn(context, 1)).toEqual([null, null]);
+      });
+    });
+
+    it("waits for GitHub's limit, and never stops the copy where GitHub won't say", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const onto = async (
+        context: Repo.Context,
+        github: Github,
+      ): Promise<void> => {
+        branch(context, "main", oid(900));
+        await start(context, github, { token: TOKEN });
+        for (let n = 0; viewOf(context).list !== "threads"; n++) {
+          if (n > 50) throw new Error("never got to them");
+          await next(context, github);
+        }
+      };
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await onto(context, github);
+        const until = Math.ceil(Date.now() / 1000) + 600;
+        github.instead.push(
+          Response.json(
+            { errors: [{ type: "RATE_LIMITED" }] },
+            {
+              headers: {
+                "x-ratelimit-remaining": "0",
+                "x-ratelimit-reset": String(until),
+              },
+            },
+          ),
+        );
+        await next(context, github);
+        expect(viewOf(context)).toMatchObject({
+          list: "threads",
+          waitUntil: until * 1000 + 1000,
+        });
+        await finish(context, github);
+        expect(viewOf(context)).toMatchObject({
+          state: "done",
+          came: { threads: 2 },
+        });
+      });
+      const refused = (): Response => new Response(null, { status: 403 });
+      const said = (): Response =>
+        Response.json({ errors: [{ type: "FORBIDDEN" }] });
+      const down = (): Response => new Response(null, { status: 502 });
+      for (const [answers, why] of [
+        [[refused], "it may not say"],
+        [[said], "it says so"],
+        [[down, down, down, down, down], "it goes on having trouble"],
+      ] as const)
+        await inNew(async (context) => {
+          const github = githubOf(THERE);
+          await onto(context, github);
+          github.instead.push(...answers.map((answer) => answer()));
+          await finish(context, github);
+          expect(viewOf(context), why).toMatchObject({
+            state: "done",
+            stopped: null,
+            releases: true,
+            came: { threads: 0 },
+            missed: { threads: 3 },
+          });
+        });
     });
   });
 

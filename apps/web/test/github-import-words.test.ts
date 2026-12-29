@@ -11,6 +11,7 @@ import {
   missingLine,
   moreElsewhere,
   readingWords,
+  resolvedWords,
   siteLeftThere,
   siteThere,
   unreadYet,
@@ -59,6 +60,24 @@ void test("says what closed pull requests' commits take, and which stayed on Git
   assert.equal(
     leftInShort(left),
     "Some of it is only on GitHub: commits of 1 closed pull request.",
+  );
+});
+
+void test("says which conversations on lines were resolved, or why it isn't known", () => {
+  assert.equal(resolvedWords({ pulls: 3 }), undefined);
+  assert.match(resolvedWords({ "line-comments": 4 }) ?? "", /with a token/);
+  assert.equal(resolvedWords({ "line-comments": 4, threads: 0 }), undefined);
+  assert.equal(
+    resolvedWords({ "line-comments": 4, threads: 1 }),
+    "1 conversation on lines of code was resolved on GitHub, and marked so here.",
+  );
+  assert.equal(
+    readingWords({ list: "threads", came: {} }),
+    "Finding out which comments on lines were resolved",
+  );
+  assert.equal(
+    unreadYet({ list: "threads", came: {}, stopped: "asked" }).what,
+    "Releases and reviews",
   );
 });
 

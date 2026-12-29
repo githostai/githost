@@ -9,7 +9,6 @@ import migration0005 from "../../migrations/github-import/0005-code.sql";
 import migration0006 from "../../migrations/github-import/0006-fetch.sql";
 import migration0007 from "../../migrations/github-import/0007-commits.sql";
 import type * as GithubImport from "./github-import.ts";
-import type { List } from "./github-read.ts";
 
 const githubImportMigrations: readonly Migration[] = [
   { aspect: "github-import", version: 1, name: "tables", sql: migration0001 },
@@ -28,7 +27,7 @@ type Row = {
   readonly ownerId: number;
   readonly token: string | null;
   readonly state: "running" | "stopped" | "done";
-  readonly list: List;
+  readonly list: GithubImport.List;
   readonly next: string | null;
   readonly waitUntil: number | null;
   readonly failed: number;
@@ -68,7 +67,7 @@ function select(sql: SqlStorage): Row | undefined {
 function putRun(
   sql: SqlStorage,
   run: Pick<Row, "run" | "repository" | "act" | "ownerId" | "token">,
-  first: List,
+  first: GithubImport.List,
   now: number,
 ): void {
   sql.exec(
@@ -87,7 +86,7 @@ function putRun(
 }
 
 /** Back to the first list, to read everything again: what came stays counted, and what didn't is counted anew. */
-function again(sql: SqlStorage, first: List): void {
+function again(sql: SqlStorage, first: GithubImport.List): void {
   sql.exec(
     "UPDATE github_import SET list = ?, next = NULL, missed = '{}', elsewhere = '[]', reviewed = 0 WHERE id = 1",
     first,

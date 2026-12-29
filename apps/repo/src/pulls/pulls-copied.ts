@@ -372,6 +372,60 @@ function putLineComment(sql: SqlStorage, c: GithubRead.LineComment): boolean {
   return true;
 }
 
+/** A copied pull request with conversations on its lines, and how many. */
+interface Threads {
+  readonly number: number;
+  readonly threads: number;
+}
+
+const COPIED_THREADS =
+  "FROM review_threads t JOIN review_comments c ON c.comment_id = t.root_id WHERE c.github_id IS NOT NULL";
+
+/** The next `most` pull requests after `number` whose conversations were copied. */
+const threadsAfter = (
+  sql: SqlStorage,
+  number: number,
+  most: number,
+): readonly Threads[] =>
+  sql
+    .exec<{ number: number; threads: number }>(
+      `SELECT t.number AS number, COUNT(*) AS threads ${COPIED_THREADS} AND t.number > ? GROUP BY t.number ORDER BY t.number LIMIT ?`,
+      number,
+      most,
+    )
+    .toArray();
+
+/** How many conversations were copied, in the pull requests after `number`. */
+const countThreadsAfter = (sql: SqlStorage, number: number): number =>
+  sql
+    .exec<{ n: number }>(
+      `SELECT COUNT(*) AS n ${COPIED_THREADS} AND t.number > ?`,
+      number,
+    )
+    .one().n;
+
+/** How many conversations are marked as resolved on GitHub. */
+const countResolvedThere = (sql: SqlStorage): number =>
+  sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM review_threads WHERE resolved_outside IS NOT NULL",
+    )
+    .one().n;
+
+/** The conversation GitHub's comment `id` is in, resolved there by `by`: marked so, unless somebody has settled it here. */
+function markResolved(
+  sql: SqlStorage,
+  id: number,
+  by: GithubRead.Person | null,
+): void {
+  sql.exec(
+    "UPDATE review_threads SET resolved_outside = ? WHERE resolved_at IS NULL AND root_id = " +
+      "(SELECT COALESCE(root_id, comment_id) FROM review_comments WHERE github_id = ?)",
+    IssuesCopied.outside(by ?? IssuesCopied.GHOST),
+    id,
+  );
+}
+
 /** The copied pull request after `number`, whose reviews are read next; undefined after the last. */
 const nextAfter = (sql: SqlStorage, number: number): number | undefined =>
   sql
@@ -383,15 +437,19 @@ const nextAfter = (sql: SqlStorage, number: number): number | undefined =>
     )
     .toArray()[0]?.number;
 
-export type { Put };
+export type { Put, Threads };
 export {
   commitsCame,
+  countResolvedThere,
+  countThreadsAfter,
   countWithout,
   here,
   nextAfter,
+  markResolved,
   putLineComment,
   putPull,
   putReview,
   selectWithout,
   setCloser,
+  threadsAfter,
 };

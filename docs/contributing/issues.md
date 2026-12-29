@@ -142,6 +142,10 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
   halves, down to the pull request that caused it. They take whoever pays up to 80% of their plan's storage and no further
   (`spare` in `usage.ts`), so what nobody chose to bring never stops somebody's next push. Once somebody has had a commit removed from the repository for good, the rest stay
   on GitHub, since one of them could bring it back.
+- **Which conversations on lines were resolved** is asked in GraphQL, the only place GitHub says it, and only with a token
+  (`github-threads-ops.ts`, githost#1025). It's asked only of the conversations that came, a few pull requests at a time, since GitHub
+  counts a question by what it could answer. GitHub names who resolved one and not when, so `review_threads.resolved_outside`
+  holds the person and `resolved_at` stays empty. Where GitHub won't say, the copy goes on and counts them as not known.
 - **What's only on GitHub is found out beside a list's first page** (`findOnlyThere`), one question a list, so no step asks more than twice.
   Whether a wiki has pages is something only github.com says, so it's asked without the token, and for a public project alone.
 - **Whoever began it hears once when it ends** (`tellEnded`), unless somebody stopped it. A later end takes the earlier line's place.
