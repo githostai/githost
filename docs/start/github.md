@@ -46,6 +46,28 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
 
+### Clones that still point at GitHub
+
+git works here over HTTPS only. githost has no SSH, so an address such as `git@github.com:<owner>/<name>.git` has to change. In a
+clone you have already:
+
+```sh
+git remote set-url origin https://git.example.com/<owner>/<name>.git
+```
+
+Where many clones, submodules or scripts still name GitHub, two lines on a computer send them all here instead:
+
+```sh
+git config --global --add url."https://git.example.com/<owner>/".insteadOf "git@github.com:<old owner>/"
+git config --global --add url."https://git.example.com/<owner>/".insteadOf "ssh://git@github.com/<old owner>/"
+```
+
+They redirect every repository of that owner, including any you haven't brought here, which then aren't found. To undo them,
+run `git config --global --remove-section url."https://git.example.com/<owner>/"`.
+
+Where a server used a **deploy key** to read a repository, make a
+[token limited to that repository](../using/access.md#personal-access-tokens-pats), with **Contents** set to read-only.
+
 ### A history over 100 MB
 
 One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
@@ -180,7 +202,12 @@ merging a site like that on GitHub.
 - **Actions.** Your workflow files stay where they are, and most run as they are: published actions,
   Docker, `container:` and `services:` among them. Jobs run on x86 Linux, on Ubuntu 24.04 with its
   own set of tools, so a job may install what it needs in a step
-  ([workflow files](../using/ci.md#workflow-files-the-supported-subset)).
+  ([workflow files](../using/ci.md#workflow-files-the-supported-subset)). Three things to expect on the first runs:
+  - **Every branch you push starts the workflows that run on a push to it,** old branches too. A push of more than three tags
+    starts none for its tags.
+  - **Secrets don't come.** Set them again under **Settings**. A job that fails names the ones with no value here.
+  - **A job that asks for the old name is skipped.** If its `if:` compares `github.repository` or
+    `github.repository_owner` with your name on GitHub, change it to the one here.
 - **A pull request's checks run on its own commit,** not on a merge with the base.
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
   `git/commits`), so bots and release tools can make theirs that way. Moving a branch counts as a push:
