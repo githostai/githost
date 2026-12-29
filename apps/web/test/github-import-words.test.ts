@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  commitsLeft,
+  commitsTake,
   leftInShort,
   missedInTwo,
   missedWords,
@@ -28,6 +30,29 @@ void test("lists what didn't come, whole things first", () => {
   assert.deepEqual(
     missedWords({ assignees: 1, "pull-requests": 7 }).map((m) => m.what),
     ["7 pull requests", "1 assignment"],
+  );
+});
+
+void test("says what closed pull requests' commits take, and which stayed on GitHub, once the copy is past them", () => {
+  const commits = { state: "here", came: 606, left: 0, bytes: 48e6 } as const;
+  assert.equal(commitsTake(undefined), undefined);
+  assert.equal(commitsTake({ ...commits, bytes: 0 }), undefined);
+  assert.equal(commitsTake(commits), "Closed pull requests' commits: 48 MB.");
+  assert.deepEqual(commitsLeft(undefined), []);
+  assert.deepEqual(commitsLeft(commits), []);
+  assert.deepEqual(commitsLeft({ ...commits, state: "coming", left: 2 }), []);
+  const [left] = commitsLeft({
+    ...commits,
+    state: "missing",
+    left: 1,
+    why: "no-room",
+  });
+  assert.equal(left?.what, "Commits of 1 closed pull request");
+  assert.match(left?.why ?? "", /no storage left/);
+  // In the line at the top, for whoever would delete the project on GitHub.
+  assert.equal(
+    leftInShort(left === undefined ? [] : [left]),
+    "Some of it is only on GitHub: commits of 1 closed pull request.",
   );
 });
 

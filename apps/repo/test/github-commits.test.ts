@@ -224,7 +224,7 @@ async function finish(context: Repo.Context, world: World): Promise<void> {
 function jobOf(world: World): {
   readonly id: string;
   readonly job: Extract<JobRequest["job"], { kind: "fetch" }>;
-  readonly asked: readonly number[];
+  readonly asked: number[];
 } {
   const req = world.started.at(-1);
   if (req?.job.kind !== "fetch") throw new Error("no fetch started");
@@ -236,7 +236,7 @@ function jobOf(world: World): {
 }
 
 const brought = (
-  whole: readonly number[],
+  whole: number[],
   over: { stored?: boolean; bytes?: number } = {},
 ): FetchResult => ({
   stored: true,
@@ -332,7 +332,7 @@ describe("the commits of closed pull requests", () => {
       expect(holding(context)).toEqual([1, 3]);
       expect(PullsSql.letGoWhy(context.sql, 2)).toBe("copied");
       expect(PacksSql.select(context.sql)).toMatchObject([
-        { key: job.key, bytes: 1_000_000, hidden: true, stray: undefined },
+        { key: job.key, bytes: 1_000_000, hidden: true },
       ]);
       expect(settled(context)).toEqual(["r1"]);
       expect(PacksSql.selectJobRunning(context.sql)).toBe(false);
@@ -375,6 +375,22 @@ describe("the commits of closed pull requests", () => {
         state: "done",
         commits: { state: "missing", came: 0, left: 1, bytes: 0 },
       });
+    });
+  });
+
+  it("aren't taken from an engine that doesn't know of them, whose pack is of something else", async () => {
+    await inCopy(1, async (context, world) => {
+      await step(context, world);
+      const { whole: _, ...old } = brought([1]) as Extract<
+        FetchResult,
+        { stored: boolean }
+      >;
+      await report(context, world, old);
+      await step(context, world);
+      expect(holding(context)).toEqual([]);
+      expect(PacksSql.select(context.sql)).toEqual([]);
+      expect(garbage(context)).toContain(jobOf(world).job.key);
+      expect(viewOf(context).commits).toMatchObject({ state: "coming" });
     });
   });
 

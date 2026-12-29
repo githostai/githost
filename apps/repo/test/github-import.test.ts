@@ -80,7 +80,22 @@ async function inNew<T>(
       "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/its-own', ?, NULL)",
       "f".repeat(40),
     );
-    return fn(context);
+    // Closed pull requests' commits find no room, and stay on GitHub (github-commits.test.ts has them come).
+    return fn({
+      ...context,
+      ports: {
+        ...context.ports,
+        tenant: {
+          ...context.ports.tenant,
+          reserve: () =>
+            Promise.resolve({
+              ok: false,
+              reason: "over-limit",
+              message: "No room",
+            }),
+        },
+      },
+    });
   });
 }
 
@@ -1123,7 +1138,8 @@ describe("copying a GitHub repository's pull requests", () => {
     await inNew(async (context) => {
       const github = githubOf(world, 100);
       await start(context, github);
-      while (viewOf(context).list !== "reviews") await next(context, github);
+      while (viewOf(context).commits?.state !== "missing")
+        await next(context, github);
       let items = 0;
       const cost = await rowsIn(
         context.sql,

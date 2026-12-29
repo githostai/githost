@@ -15,7 +15,7 @@
 //
 // Steps (github-import/step): one begins a fetch, and the job's end queues the next, which lands it.
 import type { FetchResult } from "@githost/engine/contract";
-import { jobDeadlineMs } from "@githost/engine/contract";
+import { jobDeadlineMs, MAX_FETCHED_PULLS } from "@githost/engine/contract";
 import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -40,8 +40,6 @@ import * as GithubCommits from "./github-commits.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
 import type * as GithubImport from "./github-import.ts";
 
-/** The most one fetch asks for: as many as the engine takes. */
-const MAX_PULLS = 5000;
 /** Trouble of GitHub's or ours, this many fetches in a row, leaves the rest there. */
 const MAX_FAILED = 4;
 /** Fetches refused for something in them, in all: a few such pull requests are found, and a project full of them isn't. */
@@ -65,7 +63,7 @@ const BEGUN: GithubCommits.Kept = {
   bytes: 0,
   why: undefined,
   after: 0,
-  most: MAX_PULLS,
+  most: MAX_FETCHED_PULLS,
   failed: 0,
   refused: 0,
 };
@@ -146,10 +144,11 @@ async function step(
   storage.transactionSync(() => {
     if (!isStill(context, row)) return;
     const now = Date.now();
-    if (result !== undefined && result.why === undefined)
-      return land(context, row, fetch, result, now);
+    if (result?.why === undefined && result?.whole !== undefined)
+      return land(context, row, fetch, { ...result, whole: result.whole }, now);
     GithubCodeOps.letGo(context, row, "its commits didn't come", now);
-    if (result === undefined) return tryAgain(context, row, now);
+    // An engine from before it knew of them brings the branches and tags again, and says nothing of which are whole.
+    if (result?.why === undefined) return tryAgain(context, row, now);
     failed(context, row, fetch, result, now);
   });
 }
@@ -348,7 +347,9 @@ function land(
   context: Repo.Context,
   row: GithubImportSql.Row,
   fetch: GithubCode.Fetch,
-  brought: Extract<FetchResult, { stored: boolean }>,
+  brought: Extract<FetchResult, { stored: boolean }> & {
+    readonly whole: readonly number[];
+  },
   now: number,
 ): void {
   const { sql } = context;
@@ -356,7 +357,7 @@ function land(
   const through = fetch.through ?? kept.after;
   const asked = PullsCopied.countWithout(sql, kept.after, through);
   countItems(asked);
-  const came = PullsCopied.commitsCame(sql, brought.whole ?? [], {
+  const came = PullsCopied.commitsCame(sql, brought.whole, {
     after: kept.after,
     through,
   });
@@ -391,7 +392,7 @@ function land(
       bytes: kept.bytes + (isListed ? brought.bytes : 0),
       after: through,
       failed: 0,
-      most: Math.min(MAX_PULLS, kept.most * 2),
+      most: Math.min(MAX_FETCHED_PULLS, kept.most * 2),
     },
     now,
   );

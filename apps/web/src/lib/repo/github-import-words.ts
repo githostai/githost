@@ -1,4 +1,5 @@
 // A copy from GitHub in words: what came, what didn't and why, and why one stopped.
+import { formatBytes } from "@githost/lib/plan-config";
 import type * as GithubImport from "@githost/repo/github-import";
 
 /** GitHub's form for a token that can read a project and change nothing, filled in. */
@@ -102,10 +103,13 @@ export const readingWords = ({
   list,
   reviewed = 0,
   came,
-}: Pick<GithubImport.View, "list" | "reviewed" | "came">): string =>
-  list === "reviews"
-    ? `Reading reviews: ${NUMBER.format(reviewed)} of ${count(came.pulls ?? 0, ...CAME.pulls)} done`
-    : `Reading ${CAME[list][1]}`;
+  commits,
+}: Pick<GithubImport.View, "list" | "reviewed" | "came" | "commits">): string =>
+  commits?.state === "coming"
+    ? "Fetching closed pull requests' commits"
+    : list === "reviews"
+      ? `Reading reviews: ${NUMBER.format(reviewed)} of ${count(came.pulls ?? 0, ...CAME.pulls)} done`
+      : `Reading ${CAME[list][1]}`;
 
 /** Those still open on GitHub that this copy doesn't name: it keeps the first of them. */
 export const moreElsewhere = ({
@@ -246,6 +250,42 @@ export const missedInTwo = (
     MISSED_ORDER.filter((kind) => !LEFT_THERE.some((k) => k === kind)),
   ),
 });
+
+/** What closed pull requests' commits take of the owner's storage, in a line: undefined where they take nothing. */
+export const commitsTake = (
+  commits: GithubImport.View["commits"],
+): string | undefined =>
+  commits === undefined || commits.bytes === 0
+    ? undefined
+    : `Closed pull requests' commits: ${formatBytes(commits.bytes)}.`;
+
+const COMMITS_LEFT: Readonly<
+  Record<NonNullable<GithubImport.Commits["why"]>, string>
+> = {
+  "no-room": "Whoever pays for this repository has no storage left for them.",
+  "too-large":
+    "With them, this repository would be larger than githost can open.",
+  trouble: "They couldn't be fetched, after several tries.",
+  refused: "Too many of them hold something that can't be taken here.",
+};
+
+/** The closed pull requests whose commits stayed on GitHub, once the copy is past them. */
+export const commitsLeft = (
+  commits: GithubImport.View["commits"],
+): readonly Missed[] =>
+  commits === undefined || commits.state === "coming" || commits.left === 0
+    ? []
+    : [
+        {
+          what: `Commits of ${count(commits.left, "closed pull request")}`,
+          why: `${
+            commits.why === undefined
+              ? "GitHub no longer has all of them, or something in them can't be taken here."
+              : COMMITS_LEFT[commits.why]
+          } What was said on each is here, with a link to its changes there.`,
+          short: `commits of ${count(commits.left, "closed pull request")}`,
+        },
+      ];
 
 /** That something didn't come, in a line, by the most telling of it: undefined where all of it came. */
 export const missingLine = (
