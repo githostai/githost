@@ -9351,7 +9351,13 @@ void describe("server rendering", () => {
     );
     assert.equal((await byId("99", signedIn)).status, 404);
     assert.equal((await byId("core", signedIn)).status, 404);
-    assert.equal((await byId("1", {})).status, 404);
+    // Signed out, a team there is and one there isn't answer alike: sign in first.
+    for (const id of ["1", "99"]) {
+      const out = await byId(id, {});
+      assert.equal(out.status, 303);
+      assert.match(out.headers.get("location") ?? "", /^\/signin\?next=/);
+      assert.doesNotMatch(out.headers.get("location") ?? "", /core/);
+    }
     // A team's page: its members, and an owner's ways to change it.
     const core = await get("/orgs/acceptance/teams/core");
     assert.match(core, /Core/);

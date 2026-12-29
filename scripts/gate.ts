@@ -62,6 +62,11 @@ import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { rewordedProblem } from "./listed-queries.ts";
 import { NODE_TEST } from "./node-test.ts";
+import {
+  startChrome,
+  startWebkit,
+  type SuiteBrowser,
+} from "./suite-browsers.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -135,6 +140,10 @@ interface Suite {
   build?: boolean | undefined;
   /** Runs against the built binaries and web UI (GITHOST_PREBUILT). */
   prebuilt?: boolean | undefined;
+  /** Checks pages in the Chrome $PROGRAM_BROWSER names: given one where that isn't set (scripts/suite-browsers.ts). */
+  chrome?: boolean | undefined;
+  /** The same in Safari's engine, which $PROGRAM_WEBKIT names. */
+  webkit?: boolean | undefined;
   env?: (() => Record<string, string | undefined>) | undefined;
   /** Whether this checkout has it. */
   when?: (() => boolean) | undefined;
@@ -160,6 +169,8 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
         group: "api",
         cmd: [node, "tests/api/run.ts", "--serve"],
         prebuilt: true,
+        chrome: true,
+        webkit: true,
       },
     ]
   : (
@@ -173,6 +184,9 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
       group: "api",
       cmd: [node, "tests/api/run.ts", "--serve", flag, parts],
       prebuilt: true,
+      chrome: true,
+      // Where its oauth part is.
+      webkit: i === 1,
       after: i === 2 ? "api/1" : undefined,
     }));
 /**
@@ -371,6 +385,7 @@ const SUITES: Suite[] = [
     name: "web",
     cmd: [node, "tests/web/run.ts", "--serve"],
     prebuilt: true,
+    chrome: true,
   },
   {
     name: "battery",
@@ -406,6 +421,7 @@ const SUITES: Suite[] = [
       ),
     ],
     prebuilt: true,
+    chrome: true,
   },
   // Sign-in with GitHub, Google and OIDC against a local mock IdP (tests/signin/): the flows, the
   // join policy, the claim and the refusals; real-browser flows too.
@@ -413,6 +429,8 @@ const SUITES: Suite[] = [
     name: "signin",
     cmd: [node, "tests/signin/run.ts", "--serve"],
     prebuilt: true,
+    chrome: true,
+    webkit: true,
   },
   // The real GitHub CLI (pinned; tests/gh/fetch-gh.ts fetches it once per machine) and GitHub's
   // own MCP server (pinned; tests/fetch-pinned.ts) against its own serve.
@@ -953,12 +971,64 @@ function runSuite(s: Suite): Promise<Result> {
             log: "",
             why: "the gate was stopped",
           })
-        : runSuiteNow(s, held.env)
+        : withBrowsers(s, held.env)
     ).finally(() => {
       held.release();
       release();
     });
   });
+}
+/** The suite, with browsers of its own where it checks pages in them and none is named. */
+async function withBrowsers(
+  s: Suite,
+  turnEnv: Record<string, string>,
+): Promise<Result> {
+  const onGithub = process.env.GITHUB_ACTIONS === "true";
+  const profile = join(run, `${s.name.replace("/", "-")}-chrome`);
+  const wanted: [string, () => Promise<SuiteBrowser>][] = [];
+  if (s.chrome === true)
+    wanted.push(["PROGRAM_BROWSER", () => startChrome(profile)]);
+  if (s.webkit === true)
+    wanted.push(["PROGRAM_WEBKIT", () => startWebkit(onGithub)]);
+  if (wanted.length === 0) return runSuiteNow(s, turnEnv);
+  const browsers: SuiteBrowser[] = [];
+  const named: Record<string, string> = {};
+  mkdirSync(profile);
+  scratch.add(profile);
+  try {
+    for (const [variable, start] of wanted) {
+      if (env(variable) !== undefined) continue;
+      try {
+        const browser = await start();
+        live.add(browser.process);
+        browsers.push(browser);
+        named[variable] = browser.endpoint;
+      } catch (e) {
+        const why = `no browser for its pages: ${(e as Error).message}`;
+        // Nobody reads a passed suite's log on GitHub, so a check skipped there is one nobody knows is missing.
+        if (onGithub) {
+          say(`${s.name} FAILED (${why})`);
+          return { name: s.name, ok: false, secs: "0", log: "", why };
+        }
+        say(`${s.name}: ${why}. Its checks there are skipped`);
+      }
+    }
+    return await runSuiteNow(s, { ...turnEnv, ...named });
+  } finally {
+    for (const { process: p } of browsers) {
+      live.delete(p);
+      try {
+        process.kill(-p.pid!, "SIGKILL");
+      } catch {}
+    }
+    rmSync(profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+    scratch.delete(profile);
+  }
 }
 function runSuiteNow(
   s: Suite,
@@ -1001,6 +1071,9 @@ function runSuiteNow(
     c.stderr.pipe(out, { end: false });
     createInterface({ input: c.stdout }).on("line", (line) => {
       if (line.startsWith(REFUSED)) say(`${s.name} ${line}`);
+      // What a suite left out is said beside "passed": its own log is one nobody opens then.
+      const skip = /^(?:ℹ )?\s*(SKIP .*)/.exec(line)?.[1];
+      if (skip !== undefined) say(`${s.name} ${skip}`);
     });
     running.set(s.name, log);
     say(`${s.name} started (log ${log})`);
