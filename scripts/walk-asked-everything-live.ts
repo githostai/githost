@@ -8,7 +8,7 @@
 //
 // Everything it makes is named gorse…, and goes at the end.
 import type { LiveWalk } from "./live.ts";
-import { tool, turn } from "./play-agent.ts";
+import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
 export const minutes = 15;
@@ -202,8 +202,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const lead = await works("lead");
     await works("hand", lead);
     const solo = await works("solo");
-    await turn(team, lead, `${TAG}-lead`, "over");
-    await turn(team, solo, `${TAG}-solo`, "over");
+    // Each ends its turn with its goal not done and nothing it waits for, as githost's plugin says it.
+    for (const [token, short] of [
+      [lead, "lead"],
+      [solo, "solo"],
+    ] as const) {
+      const { goal } = await turn(team, token, `${TAG}-${short}`, "over");
+      await tool(team, token, "turn_rest", {
+        version: field(goal, "version"),
+        as: "idle",
+        on: [],
+      });
+      await hear(team, token);
+    }
     // A turn just over still reads as one for most of a minute.
     let now = "";
     for (let i = 0; i < 20 && now !== RESTS; i++) {
