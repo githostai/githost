@@ -348,6 +348,23 @@ struct Runner<'a> {
     matchers: matchers::Matchers,
     /// Whether the step now running printed GitHub's own address for this repository's release files.
     named_github: bool,
+    /// The command a shell of the step now running last said it couldn't find.
+    not_found: Option<String>,
+}
+
+/// The command a shell's line says it couldn't find: `step.sh: line 1: yarn: command not found` from bash and sudo,
+/// `sh: 1: yarn: not found` from sh.
+fn not_found(line: &str) -> Option<&str> {
+    let said = line.trim_end();
+    let said = said
+        .strip_suffix(": command not found")
+        .or_else(|| said.strip_suffix(": not found"))?;
+    let name = said.rsplit(": ").next()?;
+    (!name.is_empty()
+        && !name.starts_with('.')
+        && name.len() <= 64
+        && name.chars().all(|c| c.is_ascii_graphic() && c != '`'))
+    .then_some(name)
 }
 
 /// What's said under a step that failed after it sent a release's file to GitHub. `uploadReleaseAsset`
@@ -496,6 +513,7 @@ pub fn run(env: &RunEnv, plan: &Plan, job_id: u64, needs: Value, cancel: Arc<Ato
         annotations_dropped: 0,
         matchers: matchers::Matchers::default(),
         named_github: false,
+        not_found: None,
     };
     r.run(needs);
     r.cleanup();
@@ -934,6 +952,7 @@ impl Runner<'_> {
             self.report("in_progress", None, None);
             self.step_outputs = Map::new();
             self.named_github = false;
+            self.not_found = None;
 
             let step_timeout = match &step.timeout_minutes {
                 Some(v) => expr::eval_deep(v, &scope).ok().and_then(|v| {
@@ -958,6 +977,18 @@ impl Runner<'_> {
                     self.line(&format!(
                         "##[error]Process completed with exit code {code}."
                     ));
+                    // 127 is a shell's own word for it: a command missed earlier, and gone on without, isn't why.
+                    if code == 127
+                        && let Some(name) = self.not_found.take()
+                    {
+                        let why = format!(
+                            "`{name}` isn't installed where this job runs. GitHub's machines come with more than githost's, so add a step before this one that installs it: {}/docs/using/ci#whats-installed",
+                            self.env.github["server_url"].as_str().unwrap_or_default()
+                        );
+                        self.line(&format!("##[warning]{why}"));
+                        // On the check run too, as below.
+                        self.annotations.push(Annotation::warning(&why));
+                    }
                     "failure"
                 }
                 Ok(Proc::TimedOut) => {
@@ -1673,6 +1704,9 @@ impl Runner<'_> {
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         let text = String::from_utf8_lossy(raw).to_string();
         self.named_github |= names_github_uploads(&text, &self.env.repo);
+        if let Some(name) = not_found(&text) {
+            self.not_found = Some(name.into());
+        }
         if let Some(tok) = &self.stop_token {
             if text.trim() == format!("::{tok}::") {
                 self.stop_token = None;
@@ -2785,6 +2819,30 @@ fn names_the_runs_commit(g: &Value, r: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_a_shell_cant_find_is_known_by_name() {
+        for (line, name) in [
+            (
+                "/tmp/step-3.sh: line 1: yarn: command not found",
+                Some("yarn"),
+            ),
+            (
+                "sudo: /etc/init.d/mysql: command not found",
+                Some("/etc/init.d/mysql"),
+            ),
+            ("sh: 1: gradle: not found", Some("gradle")),
+            (
+                "curl: (22) The requested URL returned error: 404 Not Found",
+                None,
+            ),
+            ("no such package: left pad: not found", None),
+            ("sh: 1: ./build.sh: not found", None),
+            (": not found", None),
+        ] {
+            assert_eq!(not_found(line), name, "{line}");
+        }
+    }
 
     #[test]
     fn githubs_address_for_release_files_is_known_for_this_repository_alone() {

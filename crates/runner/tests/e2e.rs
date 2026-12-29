@@ -1560,7 +1560,7 @@ fn cache_restore_and_post_save() {
 
 /// A secret the workflow names and nothing here gives it: said in the log, and on the check once the job fails.
 #[test]
-fn a_secret_with_no_value_here_is_named() {
+fn what_a_job_lacks_here_is_named() {
     let root = tmp("unset-secrets");
     let repos = root.join("repos");
     let fake = Fake::start(&repos);
@@ -1576,6 +1576,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo "${{ secrets.CODECOV_TOKEN }}"
+      - run: no-such-tool || true
+  tool:
+    runs-on: ubuntu-latest
+    steps:
+      - run: no-such-tool --version
 "#;
     let sha = commit(&repos, "acme/unset", &[(".github/workflows/a.yml", wf)]);
     let sh = shared(&fake, &root.join("data"));
@@ -1604,6 +1609,12 @@ jobs:
         fake.log("deploy")
             .contains("Secrets: nothing here is saved as SSH_HOST and SSH_KEY")
     );
+    // A tool the machine lacks is named, and only where that's what failed.
+    let named = |job: &str| {
+        fake.log(job)
+            .contains("`no-such-tool` isn't installed where this job runs")
+    };
+    assert!(named("tool") && !named("fine"), "{}", fake.log("tool"));
     // One that passed says it in its log alone.
     assert_eq!(fake.conclusion("fine"), "success");
     assert!(

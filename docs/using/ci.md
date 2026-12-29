@@ -568,7 +568,9 @@ action always comes from github.com, never from a githost repository of the same
   added, and the log says why. A problem in a file that isn't in the repository goes on the job's own
   annotation, as on GitHub.
 
-**What's installed.** githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
+### What's installed
+
+githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
 Node 24, npm and Yarn, Python 3.12, gcc, make, CMake and Ninja, curl, wget, jq, zip and zstd, shellcheck, and `psql`,
 `mysql` and `sqlite3` to talk to a database. It has far less than GitHub's image. It has no Android SDK, Java, Go, PHP,
 Ruby or .NET, and no database server. Install what's missing in a step, with a setup action or `sudo apt-get install`, and
