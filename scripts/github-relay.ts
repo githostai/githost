@@ -4,12 +4,13 @@
 //   NODE_USE_ENV_PROXY=1 node scripts/github-relay.ts &
 //   GITHOST_GITHUB_API=http://127.0.0.1:7811 GITHOST_GITHUB=http://127.0.0.1:7812 pnpm serve
 //
-// Both names are scripts/workers.ts's (testReceivers). It listens on this machine alone.
+// Both names are scripts/workers.ts's (testReceivers), and set for the relay too they give it other ports, where
+// somebody else on this machine has those. It listens on this machine alone.
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 
-const API_PORT = 7811;
-const WEB_PORT = 7812;
+const API = process.env["GITHOST_GITHUB_API"] ?? "http://127.0.0.1:7811";
+const WEB = process.env["GITHOST_GITHUB"] ?? "http://127.0.0.1:7812";
 
 /** What's asked of `at`, asked of `origin` as it was sent. */
 async function relay(at: string, origin: string): Promise<void> {
@@ -50,7 +51,7 @@ async function relay(at: string, origin: string): Promise<void> {
 }
 
 await Promise.all([
-  relay(`http://127.0.0.1:${String(API_PORT)}`, "https://api.github.com"),
-  relay(`http://127.0.0.1:${String(WEB_PORT)}`, "https://github.com"),
+  relay(API, "https://api.github.com"),
+  relay(WEB, "https://github.com"),
 ]);
 console.log("github-relay: api.github.com and github.com are answered here");
