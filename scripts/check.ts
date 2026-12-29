@@ -44,6 +44,7 @@ import {
   imageSuites,
   importersOf,
   pagesReached,
+  poolsOn,
   rowsReached,
   unrun,
 } from "./bearing.ts";
@@ -451,6 +452,11 @@ const inWorkerd = (dir: string, file: string): boolean => {
   if (!script.includes("vitest")) return false;
   return !script.includes("node --test") || file.startsWith("test/workerd/");
 };
+// What every test of a Workers pool runs on, which none of them imports.
+if (!noTests)
+  for (const dir of poolsOn(root, changed))
+    for (const t of globSync(`${dir}/test/**/*.test.ts`, { cwd: root }))
+      if (inWorkerd(dir, t.slice(dir.length + 1))) chosen.add(t);
 /**
  * The tests that only read source files: nothing built, a few seconds together. They're a step of their own, so
  * `--quick` runs them on the author's machine. Five checks in a day were refused by one of these, some for a single

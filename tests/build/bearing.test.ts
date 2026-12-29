@@ -10,6 +10,7 @@ import {
   importersOf,
   SHARED,
   imageSuites,
+  poolsOn,
   rowsReached,
   unrun,
 } from "../../scripts/bearing.ts";
@@ -277,4 +278,35 @@ void test("a change to a Worker that keeps rows brings the row ceilings, and its
     ]),
     false,
   );
+});
+
+void test("what every test of a Workers pool runs on is found through the pool's config, and a Worker's source isn't", () => {
+  const pool = tree({
+    "packages/lib/package.json": `{"name":"@x/lib"}`,
+    "packages/lib/test/forget.ts": "",
+    "apps/a/package.json": `{"name":"@x/a"}`,
+    "apps/a/vitest.config.ts": `setupFiles: ["../../packages/lib/test/forget.ts"], main: "./test/workerd/worker.ts"`,
+    "apps/a/test/workerd/worker.ts": `import "./stand-in.ts"; import "../../src/index.ts";`,
+    "apps/a/test/workerd/stand-in.ts": "",
+    "apps/a/test/workerd/beside.ts": "",
+    "apps/a/test/workerd/one.test.ts": "",
+    "apps/a/src/index.ts": "",
+    "apps/b/package.json": `{"name":"@x/b"}`,
+    "apps/b/vitest.config.ts": `main: "./src/index.ts"`,
+    "apps/b/src/index.ts": "",
+  });
+  for (const f of [
+    "packages/lib/test/forget.ts",
+    "apps/a/vitest.config.ts",
+    "apps/a/test/workerd/worker.ts",
+    "apps/a/test/workerd/stand-in.ts",
+  ])
+    assert.deepEqual(poolsOn(pool, [f]), ["apps/a"], f);
+  for (const f of [
+    "apps/a/test/workerd/beside.ts",
+    "apps/a/test/workerd/one.test.ts",
+    "apps/a/src/index.ts",
+    "apps/b/src/index.ts",
+  ])
+    assert.deepEqual(poolsOn(pool, [f]), [], f);
 });
