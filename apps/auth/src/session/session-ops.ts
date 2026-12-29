@@ -2800,6 +2800,8 @@ async function startAs(
   let resumes: Session.Val | undefined;
   // Asleep on a computer that's offline and hasn't come back: it starts elsewhere, if it may.
   let movesFrom: Session.Val | undefined;
+  // Renewed where it's asleep, for a start that asks for nowhere else.
+  let stays = was.asleep === true;
   // Asleep in a codespace, and the start names where it goes: it leaves if its person stopped that one.
   let inCodespace: Session.Val | undefined;
   const found = Starting.decide(live, body, now);
@@ -2827,6 +2829,7 @@ async function startAs(
     case "renews":
       renewed = decided.live;
       if (decided.resumes) resumes = decided.live;
+      stays ||= decided.stays;
       break;
     case "moves":
       movesFrom = decided.live;
@@ -2868,7 +2871,7 @@ async function startAs(
     leaves: inCodespace !== undefined,
     // Begun afresh for whoever pressed Start: a place chosen for it isn't passed over either. A wake that begins it
     // afresh has no choice of theirs to go by, and goes on where it is.
-    stays: was.asleep === true && pressed && body.runner === null,
+    stays: stays && pressed && body.runner === null,
     start:
       was.waits === undefined
         ? was.start
@@ -2897,7 +2900,7 @@ async function startAs(
           agent.login +
           " was started already, by a message to it, and hasn't come up yet. To run it somewhere else, cancel that start, then start it there",
       });
-    if (was.asleep === true) throw startsWhereItIs(agent.login);
+    if (stays) throw startsWhereItIs(agent.login);
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
@@ -4974,15 +4977,6 @@ function requireAsleepStill(context: Account.Context, live: Session.Val): void {
   if (now?.id !== live.id || now.state !== "asleep") throw busy();
 }
 
-const goesOnAsItWas = (login: string): HttpError =>
-  new HttpError({
-    status: 409,
-    type: "busy",
-    message:
-      login +
-      " is asleep, and a start goes on with its conversation as it was. To change what it runs as, stop its session first, then start it",
-  });
-
 /** Asleep in one place, and started with another named, or chosen for it since. */
 const startsWhereItIs = (login: string): HttpError =>
   new HttpError({
@@ -5341,8 +5335,6 @@ function startRefused(login: string, why: Starting.Refusal): HttpError {
       return begunAsWritten(login);
     case "stays-where-it-is":
       return startsWhereItIs(login);
-    case "stays-as-it-was":
-      return goesOnAsItWas(login);
     case "busy":
       return busy();
   }

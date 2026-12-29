@@ -6943,28 +6943,62 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     });
   });
 
-  it("is told to stop its session where the start asks for another model, and stopped, takes it with its conversation", async () => {
-    const id = await stoppedOn("turn-refused");
-    const queued = (await jobs()).length;
-    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
-    expect(again.status).toBe(409);
-    expect(JSON.stringify(again.body)).toContain("stop its session first");
-    expect(await newest()).toMatchObject({ id });
-    expect((await jobs()).length).toBe(queued);
-    const stop = await call(
-      AGENT,
-      await seal("person"),
-      "DELETE",
-      "/session",
-      null,
+  it.each(["turn-refused", "budget", "no-key"])(
+    "on %s, is restarted on another model the start asks for, with its conversation and what the start says (githost#1185)",
+    async (cause) => {
+      const id = await stoppedOn(cause);
+      const queued = (await jobs()).length;
+      const again = await start({
+        ...AGAIN,
+        model: "claude-haiku-5-5",
+        message: "Try a smaller one.",
+      });
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      expect(again.body).toMatchObject({
+        renews: id,
+        resumes: id,
+        runner: "r1",
+        model: "claude-haiku-5-5",
+      });
+      await runDurableObjectAlarm(stubOf("agent"));
+      // One job, which ends the old session: it isn't woken on the model it had.
+      expect((await jobs()).slice(queued)).toMatchObject([
+        {
+          spec: {
+            kind: "fresh",
+            ends: id,
+            resumes: id,
+            message: "Try a smaller one.",
+            agent: { model: "claude-haiku-5-5" },
+          },
+        },
+      ]);
+    },
+  );
+
+  it("wakes the same session where the start names the model it has, as the Start form does untouched (githost#1185)", async () => {
+    await world();
+    const id = await started({ model: "claude-haiku-5-5", effort: "low" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "failed: refused", cause: "budget" }),
     );
-    expect(stop.status).toBe(204);
-    await runDurableObjectAlarm(stubOf("agent"));
-    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
-    const then = await start({ ...AGAIN, model: "claude-haiku-5-5" });
-    expect(then.status, JSON.stringify(then.body)).toBe(202);
-    expect(then.body).toMatchObject({ resumes: id, runner: "r1" });
-    expect(await newest()).toMatchObject({ model: "claude-haiku-5-5" });
+    const again = await start({
+      ...AGAIN,
+      model: "claude-haiku-5-5",
+      effort: "low",
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+  });
+
+  it("isn't restarted on another model where it is once another place is chosen for it", async () => {
+    const id = await stoppedOn("budget");
+    await chosenGithost();
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
   });
 
   it.each(["turn-refused", "budget", "credential"])(
