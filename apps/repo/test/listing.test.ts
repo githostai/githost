@@ -4250,6 +4250,23 @@ describe("the owner's listing row", () => {
     )) as Listing.Rows;
     expect(agents.map((a) => a.accountId - CHILD)).toEqual([1, 2, 3, 4]);
     expect(agents[3]?.trying?.cause).toBe("no-way-to-run");
+    // One that stopped with its goal not done says whether any agent below it is at work (githost#1178).
+    expect(agents.some((a) => "teamWorks" in a)).toBe(false);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+        A.person,
+        CHILD + 1,
+      );
+    });
+    const again = (await ok(
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(ISSUE),
+      await personSeal(),
+    )) as Listing.Rows;
+    expect(again.agents.find((a) => a.accountId === CHILD + 1)?.teamWorks).toBe(
+      false,
+    );
     for (const issue of ["", "mona/site", "mona/site#0", '"mona/site#7"'])
       expect(
         (
