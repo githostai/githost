@@ -375,6 +375,91 @@ fn a_project_joins_as_a_computer_of_its_own_beside_the_persons() {
     assert!(!ok && said.contains("this folder ("), "{said}");
 }
 
+/// Up to 0.9.13, a running githost-runner starts the version installed over it with the words it was started with
+/// itself (githost/githost#1202). Given a used `join`, that one runs on where the last one did. Typed later by
+/// somebody, the same words still say that this computer has joined.
+#[test]
+fn handed_a_join_by_the_version_before_it_goes_on_running() {
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("onward"));
+    let harbor = c.0.join("code/harbor");
+    std::fs::create_dir_all(&harbor).unwrap();
+    let mine = "7QK2-M4XD-9TWH";
+    let join = |dir: &Path, code: &str| {
+        let mut j = c.join(&g.url, code);
+        j.current_dir(dir);
+        j
+    };
+    let hands_over = |home: &Path, secs_ago: u64| {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            - secs_ago;
+        let said = format!("{}\n", json!({ "stopped": "upgraded", "at": at }));
+        std::fs::write(home.join("records.jsonl"), said).unwrap();
+    };
+    let goes_on = |dir: &Path, home: &Path, code: &str| {
+        hands_over(home, 1);
+        let (heard, asked) = (
+            g.calls("/api/runner/report").len(),
+            g.calls("/api/runner/join").len(),
+        );
+        let log = c.0.join("onward.log");
+        let mut run = join(dir, code)
+            .stdin(Stdio::null())
+            .stdout(std::fs::File::create(&log).unwrap())
+            .stderr(std::fs::File::create(c.0.join("onward.err")).unwrap())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(60);
+        while g.calls("/api/runner/report").len() == heard {
+            let ended = run.try_wait().unwrap();
+            assert!(
+                ended.is_none() && Instant::now() < until,
+                "{ended:?} {} {}",
+                std::fs::read_to_string(&log).unwrap(),
+                std::fs::read_to_string(c.0.join("onward.err")).unwrap()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // It holds the lock of the home it runs with, so nothing else can.
+        let lock = std::fs::File::open(home.join("githostd.lock")).unwrap();
+        assert!(lock.try_lock().is_err(), "it runs with another home");
+        run.kill().unwrap();
+        run.wait().unwrap();
+        assert_eq!(g.calls("/api/runner/join").len(), asked, "a code was tried");
+    };
+
+    // The person's own, its command pasted in a terminal that's open in a project.
+    let mut first = join(&harbor, mine);
+    first.arg("--no-trust");
+    let (ok, said) = given(first, b"y\n");
+    assert!(ok && c.home().join("runner-token").exists(), "{said}");
+    goes_on(&harbor, &c.home(), mine);
+    goes_on(&c.0, &c.home(), mine);
+
+    // The project's own, beside it. The one that went on has ended by now, and its handover with it.
+    hands_over(&c.home(), 3600);
+    let mut second = join(&harbor, CLIENTS);
+    second.arg("--no-trust");
+    let (ok, said) = given(second, b"y\n");
+    assert!(ok, "{said}");
+    let theirs = std::fs::read_dir(c.home().join("projects"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    goes_on(&harbor, &theirs, CLIENTS);
+    // The person's own, started there before the project had its own.
+    std::fs::remove_file(theirs.join("records.jsonl")).unwrap();
+    goes_on(&harbor, &c.home(), mine);
+
+    hands_over(&c.home(), 3600);
+    let (ok, said) = given(join(&c.0, mine), b"");
+    assert!(!ok && said.contains("is already on"), "{said}");
+}
+
 #[cfg(unix)]
 #[test]
 fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
