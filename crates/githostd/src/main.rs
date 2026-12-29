@@ -704,6 +704,11 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
 /// The commands a session's settings or the container's image name (`cli::INTERNAL`). An argument they
 /// don't know is passed over: whoever wrote it may be of another version.
 fn internal(cmd: &str, mut args: Vec<String>) {
+    // Before any option is read: they're the dev container CLI's, and those of whatever it's asked to run.
+    #[cfg(unix)]
+    if cmd == "devcontainer" {
+        std::process::exit(githostd::devcontainer_up::run(args.get(1..).unwrap_or(&[])));
+    }
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
         let v = args.get(i + 1).cloned();
@@ -741,8 +746,6 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             std::process::exit(helper::token(&s, &n));
         }
-        #[cfg(unix)]
-        "devcontainer" => std::process::exit(githostd::devcontainer_up::run(&args)),
         // Docker on a machine of githost's, as root, until it ends (docker.sh). Its user is 1000 in
         // every image (Dockerfile).
         #[cfg(unix)]
