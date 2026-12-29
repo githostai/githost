@@ -48,9 +48,11 @@ function parseWas(was: unknown): number | null | undefined {
 
 /** POST /budget/fund's body, and PUT /budget/children/:id's. */
 function parseFund(body: unknown): Budget.FundBody & Budget.AllotBody {
-  const { amount, was, key } = record(body);
+  const { amount, was, key, starts } = record(body);
   if (!BudgetOps.isAmount(amount)) throw invalid("amount: " + BudgetOps.AMOUNT);
-  return { amount, was: parseWas(was), key: parseKey(key) };
+  if (starts !== undefined && starts !== true)
+    throw invalid("starts: true, or absent");
+  return { amount, was: parseWas(was), key: parseKey(key), starts };
 }
 
 /** PUT /budget's body: a number, null for none, or what may still be spent. */

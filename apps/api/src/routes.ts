@@ -5046,7 +5046,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Copy a GitHub repository's issues and pull requests here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
+      "Copy a GitHub repository's issues and pull requests here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit, github-alone or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
   },
   {
     aspect: "rest",
@@ -7256,7 +7256,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 22,
     summary:
-      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>, session?}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1, and at most 16 for what the goal's repository doesn't settle), then that one level's keys object (1, ≤ 3 R, 0 W). {session}, in a person's own codespace, is the agent's session whose stand-in it is: verify (1), the codespace's RunnerQueue for the agent (1), and auth's POST /codespaces/agent-secrets for auth's own. {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
+      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>, session?}, on the engine's claim for that container alone (docs/contributing/secrets.md): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1, and at most 16 for what the goal's repository doesn't settle), then that one level's keys object (1, ≤ 3 R, 0 W). {session}, in a person's own codespace, is the agent's session whose stand-in it is: verify (1), the codespace's RunnerQueue for the agent (1), and auth's POST /codespaces/agent-secrets for auth's own. {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
   },
   {
     aspect: "runner",

@@ -1,11 +1,11 @@
-// GitHub's Codespaces secrets over REST (the wiki's Secrets-variables-and-the-instance): a person's at
+// GitHub's Codespaces secrets over REST (docs/contributing/secrets.md): a person's at
 // `/api/v3/user/codespaces/secrets`, an organization's at `/api/v3/orgs/:org/codespaces/secrets`, a
 // repository's at `/api/v3/repos/:owner/:repo/codespaces/secrets`. `gh secret set --app codespaces` works
 // unchanged: a value comes sealed to the level's public-key, and is never answered.
 //
 // Who may is decided where the secrets' owner is: auth for an account's (POST /codespaces/claim, which also
 // signs the claim the account's keys object takes), Repo for a repository's. githost's additions:
-// - `held_back` (the wiki's How-an-agent-uses-a-key-it-never-sees): null, or `{hosts, headers?, calls?}` (lib's KeyPlace, snake_case). A held-back
+// - `held_back` (docs/contributing/secrets.md): null, or `{hosts, headers?, calls?}` (lib's KeyPlace, snake_case). A held-back
 //   secret never enters a machine: the machine sees a stand-in, and the egress puts the value in only toward
 //   those hosts. `headers` absent: the model login's own header, else `authorization` as a bearer token; `calls`
 //   absent: any call there.
@@ -204,7 +204,7 @@ function valueIn(
       return invalid("encrypted_value and key_id must be strings");
     return { encrypted, keyId };
   }
-  // GitHub's PUT only: a value in clear is refused (the wiki's How-an-agent-uses-a-key-it-never-sees).
+  // GitHub's PUT only: a value in clear is refused (docs/contributing/secrets.md).
   if (body["value"] !== undefined)
     return invalid(
       "send encrypted_value and key_id: the value sealed to codespaces/secrets/public-key, as gh secret set does",
