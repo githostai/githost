@@ -21,6 +21,8 @@ import type * as Tenant from "../tenant.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
+import * as CreatorPath from "@githost/lib/creator-path";
+import * as NeedsSql from "../needs/needs-sql.ts";
 import * as ListingOps from "../listing/listing-ops.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as Listing from "../listing/listing.ts";
@@ -586,7 +588,15 @@ const standsFor = (
   until: s.until,
   teamWorks: s.teamWorks,
   unread: s.unread,
-  waits: s.waits === null ? null : { started: s.waits.started, on: s.waits.on },
+  waits:
+    s.waits === null
+      ? null
+      : {
+          started: s.waits.started,
+          on: s.waits.on,
+          // One account's answer or review, as its page says it to whoever answers for it.
+          who: s.waits.started === null ? (s.waits.who ?? null) : null,
+        },
   forYou: reader !== null && s.who === reader,
   madeByYou: reader !== null && creatorId === reader,
 });
@@ -665,6 +675,66 @@ function agentNow(
             mayAnswer: ListingOps.mayCallOf(row, reader),
           },
   };
+}
+
+/** Most agents that may need the reader looked at for one answer, and most of them answered. */
+const NEEDING_LOOKED = 100;
+const NEEDING_SHOWN = 20;
+
+/**
+ * Those that need `reader`, below `under` (null: anywhere here), whichever page of the tree they're on (githost#1178): that
+ * asked them or say to them that they're done, that stopped with a goal they set still open, or that they made and can't go
+ * on. Read by the two indexes that hold only agents that need somebody. Whether one's move is the reader's in the end is
+ * for whoever shows it, by the rule its page's rows have.
+ */
+function needing(
+  context: Tenant.Context,
+  reader: number,
+  under: number | null,
+  /** Whether the reader reads its statuses. */
+  reads: (agentId: number) => boolean,
+): NonNullable<Feed.AgentsNowAnswer["needing"]> {
+  const { sql } = context;
+  // Those it made that are stuck have the head it has; a person's own have them as theirs.
+  const head = isAgentId(reader)
+    ? ListingSql.selectActed(sql, reader)?.row.headId
+    : reader;
+  const most = NEEDING_LOOKED + 1;
+  const asking = NeedsSql.selectAsking(sql, reader, most);
+  const made =
+    head === undefined || head === null
+      ? []
+      : NeedsSql.selectStuckMadeBy(sql, head, reader, most);
+  const ids = [...new Set([...asking, ...made].map((r) => r.agentId))];
+  const teamWorksOf = ListingOps.teamsLooked(sql);
+  const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
+  let more = asking.length === most || made.length === most;
+  for (const id of ids) {
+    if (under !== null) {
+      const path = ListingSql.selectActed(sql, id)?.row.path;
+      if (
+        id === under ||
+        path === undefined ||
+        !CreatorPath.idsOf(path).includes(under)
+      )
+        continue;
+    }
+    if (!reads(id)) continue;
+    const one = agentNow(context, id, reader, true, teamWorksOf);
+    const { stands } = one;
+    if (
+      stands === null ||
+      stands.teamWorks === true ||
+      !(stands.forYou || (stands.is === "stuck" && stands.madeByYou))
+    )
+      continue;
+    if (agents.length === NEEDING_SHOWN) {
+      more = true;
+      break;
+    }
+    agents.push(one);
+  }
+  return { agents, more };
 }
 
 /** teamsOf reads at most this many; a reader with as many may have more, so isn't signed. */
@@ -844,6 +914,7 @@ async function pull(
 export {
   MAX_AGENTS,
   agentNow,
+  needing,
   agents,
   events,
   head,

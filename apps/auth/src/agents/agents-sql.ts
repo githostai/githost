@@ -13,6 +13,7 @@ import migration0022 from "../../migrations/agents/0022-standing.sql";
 import migration0023 from "../../migrations/agents/0023-live-count.sql";
 import migration0024 from "../../migrations/agents/0024-revoked-count.sql";
 import migration0025 from "../../migrations/agents/0025-by-state.sql";
+import migration0026 from "../../migrations/agents/0026-path-by-state.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -27,6 +28,12 @@ const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 23, name: "live-count", sql: migration0023 },
   { aspect: "agents", version: 24, name: "revoked-count", sql: migration0024 },
   { aspect: "agents", version: 25, name: "by-state", sql: migration0025 },
+  {
+    aspect: "agents",
+    version: 26,
+    name: "path-by-state",
+    sql: migration0026,
+  },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -400,7 +407,8 @@ function depthOfPath(path: string): number {
  * down, in path order (the chain, siblings as they were made), after the cursor `after` (a page's
  * last path), at most `limit` + 1. `under` null: every agent from the top. One range of the path
  * index: rows read follow the page, never the tree. Below `depth` levels the range is read and
- * skipped, so a shallow page of a deep tree reads more; the pages ask MAX depth.
+ * skipped, so a shallow page of a deep tree reads more; the pages ask MAX depth. `active`: only those that aren't
+ * revoked, by an index of their own; one below a revoked agent is still there.
  */
 function pageTree(
   sql: SqlStorage,
@@ -408,6 +416,7 @@ function pageTree(
   depth: number,
   after: string | null,
   limit: number,
+  active: boolean,
 ): InTree[] {
   const prefix = under === null ? "" : selectPath(sql, under);
   if (prefix === undefined) return [];
@@ -418,6 +427,7 @@ function pageTree(
       "SELECT " +
         OWNED_COLUMNS +
         ", path, created FROM OwnedAgent WHERE retiredAt IS NULL AND made = 1 " +
+        (active ? "AND revokedAt IS NULL " : "") +
         "AND path > ? AND path < ? AND length(path) <= ? ORDER BY path LIMIT ?",
       from,
       prefix + PATH_END,
@@ -444,6 +454,29 @@ function pageTree(
       top: tops.get(root) ?? null,
     };
   });
+}
+
+/** The most revoked agents counted below one: past it, that many or more is all that's known. */
+const REVOKED_COUNTED = 100;
+
+/** How many below `under`, at most `depth` levels down, are revoked: at most REVOKED_COUNTED. */
+function countRevokedBelow(
+  sql: SqlStorage,
+  under: number | null,
+  depth: number,
+): number {
+  const prefix = under === null ? "" : selectPath(sql, under);
+  if (prefix === undefined) return 0;
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM OwnedAgent WHERE retiredAt IS NULL AND made = 1 " +
+        "AND revokedAt IS NOT NULL AND path > ? AND path < ? AND length(path) <= ? LIMIT ?)",
+      prefix,
+      prefix + PATH_END,
+      prefix.length + depth * SEGMENT,
+      REVOKED_COUNTED,
+    )
+    .one().n;
 }
 
 /** Each of these agents' creators (one row each). */
@@ -1231,6 +1264,7 @@ function selectHeadedOne(
 }
 
 export {
+  countRevokedBelow,
   deleteOwned,
   selectMadeAfter,
   selectChains,

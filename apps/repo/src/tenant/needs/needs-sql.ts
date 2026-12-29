@@ -86,6 +86,24 @@ function selectAsking(
     .toArray();
 }
 
+/** Those `maker` made that can't go on, by id: `head` is who its chain starts at, whose agents that need somebody are read. */
+function selectStuckMadeBy(
+  sql: SqlStorage,
+  head: number,
+  maker: number,
+  limit: number,
+): readonly { readonly agentId: number }[] {
+  return sql
+    .exec<{ readonly agentId: number }>(
+      "SELECT account_id AS agentId FROM agent_listing INDEXED BY agent_listing_needs " +
+        "WHERE head_id = ? AND needs IS NOT NULL AND needs = 'stuck' AND creator_id = ? ORDER BY account_id LIMIT ?",
+      head,
+      maker,
+      limit,
+    )
+    .toArray();
+}
+
 type ActingRow = {
   readonly accountId: number;
   readonly stoppedAt: number | null;
@@ -183,5 +201,6 @@ export {
   selectAsking,
   selectBelow,
   selectSent,
+  selectStuckMadeBy,
   selectTold,
 };

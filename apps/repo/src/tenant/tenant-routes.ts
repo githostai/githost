@@ -2386,11 +2386,15 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "Where each of ?ids= (at most 50) stands now, its newest session's run as kept, or null when none is known, whether it waits for a place among its owner's agents at once, what it last said, when it last did something and its goal, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
+      "Where each of ?ids= (at most 50) stands now, its newest session's run as kept, or null when none is known, whether it waits for a place among its owner's agents at once, what it last said, when it last did something and its goal, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session. ?needing=all, or an agent's id: also the first 20 that need the caller, anywhere or below it, whichever were asked of.",
     // A page of 50: whose agent it is, its listing row, its newest run and its newest event, a row or two each.
     // Measured 5 R an agent in all (listing.test.ts). Then, of those that stopped with their goal not done, whether anybody is
     // below, a row each, and whether any of those is at work, for the first TEAMS_LISTED that have a team: TEAM_LOOK + 2 each.
-    rows: { read: 10 + 50 * 8 + 50 + 20 * 32, written: 0 },
+    // `needing`: at most 101 of each kind that need somebody, a row or two each, whose agent each is, and 21 as above.
+    rows: {
+      read: 10 + 50 * 8 + 50 + 20 * 32 + (200 * 2 + 200 * 8 + 21 * 9 + 20 * 32),
+      written: 0,
+    },
   },
   // reviews
   {

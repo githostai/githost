@@ -2596,25 +2596,37 @@ type StandsRead = Older<
 >;
 
 /** Its answer, also from a home that doesn't say yet how each stands (githost#1148). */
-interface AgentsNowRead extends Omit<Feed.AgentsNowAnswer, "agents"> {
-  readonly agents: readonly (Omit<
-    Feed.AgentsNowAnswer["agents"][number],
-    "stands"
-  > & { readonly stands?: StandsRead | null | undefined })[];
+type AgentNowRead = Omit<Feed.AgentsNowAnswer["agents"][number], "stands"> & {
+  readonly stands?: StandsRead | null | undefined;
+};
+interface AgentsNowRead extends Omit<
+  Feed.AgentsNowAnswer,
+  "agents" | "needing"
+> {
+  readonly agents: readonly AgentNowRead[];
+  readonly needing?:
+    | { readonly agents: readonly AgentNowRead[]; readonly more: boolean }
+    | undefined;
 }
 
-/** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
+/**
+ * Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. `needing`: also those
+ * that need the caller below that agent, or `all`, whichever ids were asked of.
+ */
 async function tenantFeedAgentsNow(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
+  needing: number | "all" | null = null,
 ): Promise<AgentsNowRead> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/feed/agents/now?ids=" + ids.join(","),
+      "/feed/agents/now?ids=" +
+        ids.join(",") +
+        (needing === null ? "" : "&needing=" + String(needing)),
     )
   ).json<AgentsNowRead>();
 }
