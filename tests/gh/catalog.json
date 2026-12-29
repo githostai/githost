@@ -1914,6 +1914,36 @@
       "commands": ["gh variable delete"]
     },
     {
+      "method": "PUT",
+      "path": "/repos/gwen/more-{R}/environments/staging",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables/V_ENV",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables/V_ENV",
+      "commands": ["gh variable get"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables",
+      "commands": ["gh variable list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables/V_ENV",
+      "commands": ["gh variable delete"]
+    },
+    {
       "method": "POST",
       "path": "/repos/gwen/more-{R}/labels",
       "commands": ["gh label create"]
