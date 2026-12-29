@@ -342,6 +342,21 @@ describe("the one that asked", () => {
       }),
     );
   };
+  /** The asker made the helper: only those above an agent are shown its status. */
+  const makeMaker = async (): Promise<void> => {
+    await makeAsker();
+    await within(HELPER, (c) =>
+      c.sql
+        .exec(
+          "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?1, ?2, ?3) " +
+            "ON CONFLICT (accountId) DO UPDATE SET creatorId = ?2, chain = ?3 RETURNING accountId",
+          HELPER,
+          ASKER,
+          JSON.stringify([ASKER, ACCOUNTS.person]),
+        )
+        .toArray(),
+    );
+  };
   const tell = async (
     at = Date.now(),
     how = NOTHING_LEFT,
@@ -359,7 +374,7 @@ describe("the one that asked", () => {
   };
 
   it("hears it as a message from the one that stopped, only while its own goal is open", async () => {
-    await makeAsker();
+    await makeMaker();
     const said = JSON.parse((await tell()) ?? "null") as GoalActor.GoalMessage;
     expect(said).toMatchObject({ to: ASKER, from: HELPER });
     expect(said.id).toMatch(new RegExp("^over-" + String(HELPER) + "-"));
@@ -429,8 +444,55 @@ describe("the one that asked", () => {
     expect(said).not.toContain("budget");
   });
 
-  it("is told what it last said, where it said that since", async () => {
+  it.each([
+    ["at once where its home refuses to say", 401, 0],
+    ["after a few tries where its home doesn't answer", 503, 2],
+  ])("is told without its status, %s", async (_, status, attempt) => {
+    await makeMaker();
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+      (_instance, state) => state.storage.put("saidRefused", status),
+    );
+    const at = Date.now();
+    const once = (attempt: number): Promise<void> =>
+      within(HELPER, (c) =>
+        AskerToldOps.tell(c, {
+          type: "goal/over-tell",
+          to: ASKER,
+          asked: at - 60_000,
+          at,
+          how: NOTHING_LEFT,
+          attempt,
+        }),
+      );
+    if (attempt > 0) {
+      await once(0);
+      expect(await queued("goal/message")).toEqual([]);
+      expect(await queued("goal/over-tell")).toHaveLength(1);
+    }
+    await once(attempt);
+    const [told] = await queued("goal/message");
+    expect(told?.payload).toContain("mona/scout " + NOTHING_LEFT);
+    // It may have said something: neither sentence about its status is known to be true.
+    expect(told?.payload).not.toContain("status");
+  });
+
+  it("is told without its status being asked for, where the asker isn't above it", async () => {
     await makeAsker();
+    const home = "t" + String(ACCOUNTS.person);
+    const asked = async () =>
+      JSON.stringify(await sentTo(env.TenantDomain, home)).split(
+        "/statuses/since",
+      ).length;
+    const before = await asked();
+    const told = await tell();
+    expect(told).toContain("mona/scout " + NOTHING_LEFT);
+    expect(told).not.toContain("status");
+    expect(await asked()).toBe(before);
+  });
+
+  it("is told what it last said, where it said that since", async () => {
+    await makeMaker();
     const now = Date.now();
     const says = (at: number) =>
       runInDurableObject(

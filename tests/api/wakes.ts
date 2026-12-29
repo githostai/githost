@@ -102,8 +102,14 @@ export async function run(t: Helpers): Promise<void> {
     }
   };
 
-  /** A runner with `a` asleep on it: its next job within `s` seconds. */
-  const asleep = async (a: Agent): Promise<(s: number) => Promise<Job>> => {
+  /** A runner with `a` asleep on it: its next job within `s` seconds, taking a wake, and falling asleep again. */
+  const resting = async (
+    a: Agent,
+  ): Promise<{
+    readonly job: (s: number) => Promise<Job>;
+    readonly wakes: (s: number) => Promise<string>;
+    readonly sleeps: (id: string) => Promise<unknown>;
+  }> => {
     const runner = await joinComputer(t.BASE, {
       session: must(own.session, "the owner's session"),
       name: a.login.split("/").at(-1) ?? a.login,
@@ -166,12 +172,29 @@ export async function run(t: Helpers): Promise<void> {
     } finally {
       await s.client.close();
     }
-    await ok("POST", `/api/runner/sessions/${woken.session}/state`, {
-      auth: bearer(runner),
-      body: { state: "asleep" },
-    });
-    return job;
+    const sleeps = (id: string): Promise<unknown> =>
+      ok("POST", `/api/runner/sessions/${id}/state`, {
+        auth: bearer(runner),
+        body: { state: "asleep" },
+      });
+    await sleeps(woken.session);
+    return {
+      job,
+      sleeps,
+      wakes: async (wait) => {
+        const wake = await job(wait);
+        assert.equal(wake?.kind, "wake", `${a.login} is woken`);
+        await ok("POST", `/api/runner/jobs/${wake.id}/ack`, {
+          auth: bearer(runner),
+          body: { ok: true },
+        });
+        return wake.session;
+      },
+    };
   };
+  /** Its next job within `s` seconds, once it's asleep on a runner. */
+  const asleep = async (a: Agent): Promise<(s: number) => Promise<Job>> =>
+    (await resting(a)).job;
 
   /** What its Inbox holds, unread. */
   const holds = async (a: Agent): Promise<string[]> =>
@@ -359,6 +382,65 @@ export async function run(t: Helpers): Promise<void> {
           await on.close();
         }
       }
+    },
+  );
+
+  await check(
+    // Every call of it goes to the object that really answers: auth's own tests have stand-ins for repo's (githost#1198).
+    "wakes: an agent asleep on a goal is woken once one it wrote to has stopped, and reads what that one last said",
+    async () => {
+      const asker = await agent(own, "wk-asker");
+      // Its own, on its budget: nobody but those above an agent is shown its status.
+      const helper = await agent(asker, "wk-helper");
+      await given(asker);
+      for (const a of [asker, helper])
+        await ok(
+          "PUT",
+          `/api/v3/repos/${repo}/collaborators/${encodeURIComponent(a.login)}`,
+          { auth: bearer(own), body: { permission: "push" } },
+        );
+      const helping = await resting(helper);
+      const asking = await resting(asker);
+      await ok("PUT", `${at(asker)}/goal`, {
+        auth: bearer(own),
+        body: { sentence: "Print the tide tables", body: "" },
+      });
+      /** Woken, it takes in what came, does `then`, and sleeps again: what it read. */
+      const wakesFor = async (
+        a: Agent,
+        on: typeof asking,
+        then?: () => Promise<unknown>,
+      ): Promise<string> => {
+        const id = await on.wakes(90);
+        const s = await session(t.BASE, a.token);
+        try {
+          await new Courier(port(s.host)).begin();
+        } finally {
+          await s.client.close();
+        }
+        await then?.();
+        await on.sleeps(id);
+        return s.transcript.join("\n");
+      };
+      await wakesFor(asker, asking, () =>
+        told(asker, "send", {
+          to: [helper.login],
+          text: "Proof the tide tables, please.",
+        }),
+      );
+      const asked = await wakesFor(helper, helping, () =>
+        told(helper, "status", { text: "Every table is proofed." }),
+      );
+      assert.match(asked, /Proof the tide tables, please\./);
+      const heard = await wakesFor(asker, asking);
+      say("10. the asker, once its helper stopped", heard);
+      assert.ok(
+        heard.includes(
+          `${helper.login} has finished its turn, and nothing of its is still running. You wrote to it, so githost tells you, this once.`,
+        ),
+        heard,
+      );
+      assert.match(heard, /> Every table is proofed\./);
     },
   );
 

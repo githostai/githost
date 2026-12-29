@@ -14311,6 +14311,38 @@ describe("the feed and reviews, as a reader sees them", () => {
     const full = await ok(home, "GET", "/statuses/since", agent);
     expect(full).toMatchObject({ more: true });
     expect(JSON.stringify(full)).not.toContain("Carriers drop");
+    // auth, telling who asked it that it stopped, by the seal its queue signs: what it said, and nothing it did (githost#1198).
+    const queue: Caller = { ...auth("status"), for: "agent" };
+    const toAuth = { own: { id: said }, acted: [], more: false };
+    expect(await ok(home, "GET", "/statuses/since", queue)).toMatchObject(
+      toAuth,
+    );
+    for (const [path, caller, status] of [
+      ["/statuses/since", { ...queue, for: "orgAgent" }, 404],
+      ["/statuses/since", { ...queue, for: "person" }, 404],
+      ["/statuses/since", { ...queue, iss: "mcp" }, 401],
+      ["/statuses/around", queue, 401],
+      ["/statuses/beside", queue, 401],
+    ] as const) {
+      const refused = await call(home, "GET", path, caller);
+      expect.soft([path, refused.status]).toEqual([path, status]);
+      await refused.text();
+    }
+    // Retiring is one of the ways it stops.
+    const retired = (is: boolean): Promise<void> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_instance: TenantDomain, state: DurableObjectState) => {
+          if (is)
+            DirectorySql.retireAccount(state.storage.sql, A.agent, now, null);
+          else DirectorySql.unretireAccount(state.storage.sql, A.agent);
+        },
+      );
+    await retired(true);
+    expect(await ok(home, "GET", "/statuses/since", queue)).toMatchObject(
+      toAuth,
+    );
+    await retired(false);
     // Only the agent itself, through mcp.
     for (const on of ["person", "orgAgent"] as const) {
       const other = await call(home, "GET", "/statuses/since", {
