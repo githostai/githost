@@ -11,13 +11,15 @@ interface Props {
   open: boolean;
   /** Why the one just given wasn't taken. */
   why?: string | undefined;
+  /** It's asked for so as not to wait, and not because the project is private. */
+  sooner?: boolean | undefined;
 }
-const { open, why } = Astro.props;
+const { open, why, sooner = false } = Astro.props;
 ---
 <details class="form-more" open={open}>
-  <summary>Is it private on GitHub?</summary>
+  <summary>{sooner ? "Go on now, with a token" : "Is it private on GitHub?"}</summary>
   <div class="gt">
-    <p class="gt-p">githost needs a key from you to read a private project. GitHub calls it a token.</p>
+    <p class="gt-p">{sooner ? "With a key of yours, GitHub counts what is asked as yours, so you don\'t wait for githost. GitHub calls it a token." : "githost needs a key from you to read a private project. GitHub calls it a token."}</p>
     <ol class="gt-steps">
       <li><a href={GITHUB_TOKEN_FORM} target="_blank" rel="noopener">Open GitHub's form</a>. What the token may do is filled in already: it can read, and change nothing.</li>
       <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and this project.</li>

@@ -172,6 +172,15 @@ export default async function walk(w: Walk): Promise<void> {
     const [, name = "", list] =
       /^\/repos\/tides\/([^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
     if (name === "" || name === "nowhere") return send(404, {});
+    // An hour's requests are used up, for whoever sends no token.
+    if (name === "busy") {
+      res.setHeader("x-ratelimit-remaining", "0");
+      res.setHeader(
+        "x-ratelimit-reset",
+        String(Math.ceil(Date.now() / 1000) + 17 * 60),
+      );
+      return send(403, {});
+    }
     // GitHub shows a private project only to somebody it knows.
     if (name === "secret" && req.headers.authorization === undefined)
       return send(404, {});
@@ -217,6 +226,11 @@ export default async function walk(w: Walk): Promise<void> {
     await press.click();
     await page.getByText(/GitHub shows nobody a project/).waitFor();
     await both("2-nowhere");
+    await project.fill("tides/busy");
+    await press.click();
+    await page.getByText(/as much as it may just now/).waitFor();
+    await both("2-no-requests-left", true);
+    await page.goto(form);
     await project.fill("tides/huge");
     await press.click();
     await page.getByText(/githost opens at most/).waitFor();
