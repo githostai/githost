@@ -6155,7 +6155,8 @@ describe("the owner's listing row", () => {
     expect(stopped).toEqual(spent);
     expect(faulted).toEqual(spent);
     expect({ ...left, headId: spent.headId }).toEqual(spent);
-    // Started with nothing to run on: a member's row is the same as before anybody started it (githost#1194).
+    // Started with nothing to run on: a member's row is the same as before anybody
+    // started it, but for the issue it was started on, for whoever may read that (githost#1194).
     const before = await held(
       "run_state = 'none', run_since = NULL, run_session = NULL, run_offline = NULL, run_offline_since = NULL, run_offline_of = NULL, run_window = NULL, spent = 0, needs = NULL",
     );

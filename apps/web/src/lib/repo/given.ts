@@ -31,7 +31,8 @@ export function givenWords(a: Row, now: number): string {
 /**
  * The agents given `issue` (`owner/name#12`), in the home of the repository's owner and in the reader's own, whose agents
  * may work on somebody else's (1 call each). None for a reader who isn't signed in, or where a home can't be read: the
- * page stands without them.
+ * page stands without them. The owner's home is asked even for a reader with no role in the repository: a member of an
+ * organization that gives its members none is one, and the home answers them.
  */
 export async function givenTo(
   s: Services,
