@@ -1,7 +1,7 @@
 ---
 title: "Work on the machine a repository's Dockerfile describes"
 date: "2026-12-29"
-order: 3
+order: 6
 added: "2026-12-30T07:00:00Z"
 docs:
   label: "A machine of the repository's own"
