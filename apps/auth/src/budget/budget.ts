@@ -334,6 +334,11 @@ interface BudgetFundBody {
    * then answers with the budget as it stands (`replayed`). Another amount or agent under it is 422.
    */
   readonly key?: string | undefined;
+  /**
+   * The funder starts the agent next: asleep, it isn't told of the money, which would wake it as it was before the start
+   * says what it's to run as (githost#1185). It reads its budget as it starts.
+   */
+  readonly starts?: true | undefined;
 }
 
 /** POST /budget/fund's answer: whether a session stopped for its budget resumed. */

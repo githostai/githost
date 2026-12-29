@@ -217,6 +217,16 @@ const permissionToCopy = (
 ): "members:admin" | "contents:write" =>
   madeBy !== null && madeBy === accountId ? "contents:write" : "members:admin";
 
+/** The error for a GitHub that can't be asked just now, which says what helps: waiting, a token, or both. */
+const waitType = ({
+  limited,
+  alone,
+}: Extract<GithubRead.Page<never>, { readonly kind: "wait" }>):
+  | "github-alone"
+  | "github-down"
+  | "github-limit" =>
+  !limited ? "github-down" : alone === true ? "github-alone" : "github-limit";
+
 /**
  * Whether nothing narrows what a caller may do here: a token with limits of its own, or a role held to some branches or
  * folders. A copy writes every branch, workflow files, issues, pull requests and releases, so it takes all of them.
@@ -315,11 +325,13 @@ async function start(
   if (newest.kind === "wait")
     throw new HttpError({
       status: 503,
-      type: newest.limited ? "github-limit" : "github-down",
+      type: waitType(newest),
       message: newest.limited
-        ? token === null
-          ? `githost has asked GitHub for as much as it may just now. Try again in ${howLong(newest.at, asked)}, or give a GitHub token, which has an allowance of its own.`
-          : `This token has used up what GitHub answers in an hour. Try again in ${howLong(newest.at, asked)}.`
+        ? newest.alone === true
+          ? "This githost isn't set up with a GitHub app, so GitHub counts what it asks together with others at the same internet address, and won't answer more of it just now. Give a GitHub token, which has an allowance of its own."
+          : token === null
+            ? `githost has asked GitHub for as much as it may just now. Try again in ${howLong(newest.at, asked)}, or give a GitHub token, which has an allowance of its own.`
+            : `This token has used up what GitHub answers in an hour. Try again in ${howLong(newest.at, asked)}.`
         : "githost can't ask GitHub just now. Try again in a minute.",
     });
   const isComing = GithubCodeOps.brings(context);
@@ -987,5 +999,6 @@ export {
   stop,
   view,
   viewNow,
+  waitType,
   WHY,
 };

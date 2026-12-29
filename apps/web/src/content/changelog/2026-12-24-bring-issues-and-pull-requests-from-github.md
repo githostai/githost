@@ -20,9 +20,9 @@ none.
 Since December 29, githost can [bring the whole project](/changelog#2026-12-29-bring-a-project-from-github), its code too, into a new repository.
 
 Into one you have already, push the branches and tags first, and copy before anyone opens an issue, pull request or milestone here.
-Merged and closed pull requests come without their commits and changed files, so the page links to the diff on GitHub.
+Since December 30, merged and closed pull requests come [with what they changed](/changelog#2026-12-30-read-what-closed-pull-requests-changed).
 One still open comes if both its branches are here with something to merge. The rest, such as those from forks, are
-listed with links to GitHub. Assignees and reactions don't come, nor which comments on lines were resolved.
+listed with links to GitHub. Assignees and reactions don't come.
 
 Since December 26, if Vercel or GitHub Pages puts a website online from that repository, the page says so, and what to do so that
 your site stays up to date. Vercel may refuse changes you make here when the repository on GitHub is private, so for those the page

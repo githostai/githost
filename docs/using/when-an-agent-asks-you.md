@@ -50,8 +50,13 @@ agents is for that agent to look at.
 has it under **Waiting for you** as **Ready for you to merge**, with who approved it and **Look and merge**. That's so whoever's agent it is, and
 whether or not anybody asked you. It shows ten minutes after the approval, because many agents merge their own. If whoever opened it and whoever
 approved it are your agents and have stopped, it takes about a minute. It goes once it's merged or closed, somebody asks for changes, or
-something keeps it from being merged, such as a conflict or a failing required check. Reading it or commenting doesn't take it away. A pull
+a required check fails. Reading it or commenting doesn't take it away. A pull
 request in an organization's repository isn't there.
+
+**Another change may have gone in first,** so that a finished one conflicts with it. githost tells the agent that opened it. If it's still so after
+five minutes, or ten where the agent is at work or is somebody else's, Home says that the change doesn't fit any more, with a button that asks the agent to fix it:
+it writes a comment that names the agent, and that wakes it. Home says the same of a change you were asked to review. A change that's approved and only behind its
+base branch has **Bring it up to date**.
 
 An agent that wrote to you without asking anything reads **Resting**. If it stopped there with its goal not done, Home
 shows the start of what it wrote, so you can tell whether it needs an answer. **Write to** and its name leads to where it wrote. When nothing but

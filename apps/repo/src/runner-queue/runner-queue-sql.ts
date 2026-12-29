@@ -6,6 +6,7 @@ import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.s
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
 import update0001 from "../../migrations/runner-queue/runner-update/0001-columns.sql";
+import base0001 from "../../migrations/runner-queue/runner-base/0001-column.sql";
 import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.sql";
 import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-queue/runner-said/0002-cannot-start.sql";
@@ -31,6 +32,7 @@ const runnerMigrations: readonly Migration[] = [
   // What a self-hosted runner runs, as it reports it: an aspect of its own for the same reason.
   { aspect: "runner-versions", version: 1, name: "columns", sql: versions0001 },
   { aspect: "runner-update", version: 1, name: "columns", sql: update0001 },
+  { aspect: "runner-base", version: 1, name: "column", sql: base0001 },
   // What it does with workflow jobs (githost#463): its columns here, and its table, workflows-sql.ts's.
   { aspect: "workflows", version: 1, name: "tables", sql: workflows0001 },
   // The agents a computer's going stopped (link-actor.ts): an aspect of its own for the same reason.
@@ -82,7 +84,7 @@ type RunnerRow = {
 const COLUMNS =
   "runner_id AS runnerId, owner_id AS ownerId, owner_type AS ownerType, name, kind, capacity, " +
   "agent_id AS agentId, " +
-  "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
+  "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, COALESCE(base, image) AS image, left_at AS leftAt, left_how AS leftHow, " +
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
   "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
   "can_update AS canUpdate, update_asked_at AS updateAskedAt, updates, " +
@@ -190,13 +192,14 @@ function insertRunner(
     readonly agentId?: number | undefined;
     readonly size?: AgentSize | undefined;
     readonly image?: AgentImage | undefined;
+    readonly base?: AgentImage | null | undefined;
   },
   now: number,
 ): RunnerQueue.Val | undefined {
   const rows = sql
     .exec<RunnerRow>(
-      "INSERT INTO runner (k, runner_id, owner_id, owner_type, name, kind, capacity, agent_id, size, image, created_at) " +
-        "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (k) DO NOTHING RETURNING " +
+      "INSERT INTO runner (k, runner_id, owner_id, owner_type, name, kind, capacity, agent_id, size, image, base, created_at) " +
+        "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (k) DO NOTHING RETURNING " +
         COLUMNS,
       def.runnerId,
       def.ownerId,
@@ -207,6 +210,7 @@ function insertRunner(
       def.agentId ?? null,
       def.size ?? null,
       def.image ?? null,
+      def.base ?? null,
       now,
     )
     .toArray();
@@ -252,9 +256,14 @@ function setSize(sql: SqlStorage, size: AgentSize): void {
   sql.exec("UPDATE runner SET size = ? WHERE k = 1", size);
 }
 
-/** A container's image from its next start on, as a start chose it. */
+/** A container's image from its next start on, as a start chose it, in place of a base its repository's file asked for. */
 function setImage(sql: SqlStorage, image: AgentImage): void {
-  sql.exec("UPDATE runner SET image = ? WHERE k = 1", image);
+  sql.exec("UPDATE runner SET image = ?, base = NULL WHERE k = 1", image);
+}
+
+/** The base its repository's devcontainer.json asks for, from its next start on; null when it asks for none. */
+function setBase(sql: SqlStorage, base: AgentImage | null): void {
+  sql.exec("UPDATE runner SET base = ? WHERE k = 1", base);
 }
 
 /** What a report says of the runner beyond its sessions and folders, as `seen` writes it. */
@@ -565,5 +574,6 @@ export {
   addUpdate,
   setSize,
   setImage,
+  setBase,
   setMachine,
 };
