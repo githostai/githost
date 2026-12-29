@@ -70,30 +70,39 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const ines = await signInByLink(base, String(link["url"]), "ines", "ines");
 
+  /** Gives `login` a role in mara's repository, who takes it with one of `tokens`. */
+  const asksIn = async (
+    login: string,
+    ...tokens: readonly string[]
+  ): Promise<void> => {
+    const r = await ask(
+      mara,
+      "PUT",
+      `/api/v3/repos/${REPO}/collaborators/${encodeURIComponent(login)}`,
+      { permission: "push" },
+    );
+    let isIn = r.status === 204;
+    if (r.status === 201) {
+      const id = String(Reflect.get(Object(r.body), "id"));
+      for (const token of tokens) {
+        const took = await ask(
+          token,
+          "PATCH",
+          `/api/v3/user/repository_invitations/${id}`,
+        );
+        isIn = took.status < 300;
+        if (isIn) break;
+      }
+    }
+    check(`${login} has a role there`, isIn, r.status);
+  };
   /** Another person's agent, with a role in mara's repository. */
   const theirs = async (name: string): Promise<string> => {
     const made = await must(ines.token, "POST", "/api/v3/user/agents", {
       name,
     });
-    const r = await ask(
-      mara,
-      "PUT",
-      `/api/v3/repos/${REPO}/collaborators/ines%2F${name}`,
-      { permission: "push" },
-    );
-    check(`ines/${name} is asked in`, r.status < 300, r.status);
     const token = String(made["token"]);
-    if (r.status === 201) {
-      const id = String(Reflect.get(Object(r.body), "id"));
-      for (const who of [token, ines.token]) {
-        const took = await ask(
-          who,
-          "PATCH",
-          `/api/v3/user/repository_invitations/${id}`,
-        );
-        if (took.status < 300) break;
-      }
-    }
+    await asksIn(`ines/${name}`, token, ines.token);
     return token;
   };
   const opens = async (
@@ -129,6 +138,8 @@ export default async function walk(w: Walk): Promise<void> {
       body: "Looks right to me. I'm not merging it: that's yours.",
     });
 
+  // An agent may do no more there than the person it works for.
+  await asksIn("ines", ines.token);
   const hand = await theirs("bun-hand");
   const lead = await theirs("bun-lead");
   const closedDay = await opens(

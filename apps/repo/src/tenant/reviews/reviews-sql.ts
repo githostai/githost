@@ -1826,11 +1826,7 @@ const TO_MERGE_LOOK = 40;
  * check. Never one that only somebody without a role there approved, who isn't among its approvers, so a stranger's
  * agents put nothing before anybody. Nor one in a merge queue: it's on its way in.
  */
-function selectToMerge(
-  sql: SqlStorage,
-  before: number,
-  limit: number,
-): readonly ToMergeRow[] {
+function selectToMerge(sql: SqlStorage, before: number): readonly ToMergeRow[] {
   return sql
     .exec<ToMergeRow>(
       "SELECT accountId, repoId, number, title, since, json_extract(waits, '$.accounts') AS approvers FROM (" +
@@ -1841,11 +1837,10 @@ function selectToMerge(
         "WHERE accountId >= ? AND json_extract(waits, '$.kind') = 'merger' " +
         "AND json_array_length(waits, '$.accounts') > 0 " +
         "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
-        "ORDER BY since DESC LIMIT ?",
+        "ORDER BY since DESC",
       before,
       TO_MERGE_LOOK,
       AGENT_IDS,
-      limit,
     )
     .toArray();
 }
