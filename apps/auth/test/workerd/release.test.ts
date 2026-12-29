@@ -1,7 +1,7 @@
 // Hearing of a newer githost (src/release/release-ops.ts): run after run on a clock of the test's own, beside a list
 // of releases the test publishes, and the fake Inboxes, which keep what they're sent.
 import { applyD1Migrations, env } from "cloudflare:test";
-import { reads } from "@githost/directory/d1";
+import { query, reads } from "@githost/directory/d1";
 import {
   afterEach,
   beforeEach,
@@ -12,16 +12,24 @@ import {
   vi,
 } from "vitest";
 import {
+  FORMULA_URL,
   LIST_URL,
   READ_EVERY_MS,
   RETRY_MS,
+  RUNNER_EVERY_MS,
   TOLD_PAGE,
   followReleases,
+  newestRunner,
   readStanding,
   setReading,
 } from "../../src/release/release-ops.ts";
 import type { Release } from "../../src/release/release.ts";
-import { claimQuery, write, writer } from "../../src/signin/signin-d1.ts";
+import {
+  claimQuery,
+  settingsQuery,
+  write,
+  writer,
+} from "../../src/signin/signin-d1.ts";
 import { sentTo } from "./replay.ts";
 
 const T0 = Date.UTC(2027, 0, 1);
@@ -46,6 +54,9 @@ let first = 19_000;
 /** What GitHub answers, and every request it was sent. */
 let answer: () => Response;
 let asked: Request[] = [];
+/** What it answers for githost-runner's formula, and how often that was asked for: apart, as it's read hourly. */
+let formula: () => Response;
+let formulaAsked = 0;
 
 const publish = (...releases: readonly Release[]): void => {
   answer = () => Response.json({ releases });
@@ -67,6 +78,9 @@ async function run(
   );
 }
 
+const runner = async () =>
+  newestRunner(await query(reads(env.signin), settingsQuery()))?.version;
+
 const standing = async () => await readStanding(reads(env.signin), BUILD);
 
 async function heard(i: number): Promise<unknown[]> {
@@ -79,8 +93,14 @@ describe("hearing of a newer githost", () => {
   beforeEach(async () => {
     first += 100;
     asked = [];
+    formulaAsked = 0;
+    formula = () => new Response('  version "0.9.12"\n');
     publish(at("1.0.0"));
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (url === FORMULA_URL) {
+        formulaAsked++;
+        return Promise.resolve(formula());
+      }
       asked.push(new Request(url, init));
       return Promise.resolve(answer());
     });
@@ -124,6 +144,51 @@ describe("hearing of a newer githost", () => {
       ["accept", "application/json"],
       ["user-agent", "githost"],
     ]);
+  });
+
+  it("reads the newest githost-runner once an hour, from a day after somebody could say no", async () => {
+    await run(T0);
+    await run(T0 + DAY - 1);
+    expect(formulaAsked).toBe(0);
+    // The list's turn, then the formula's.
+    await run(T0 + DAY);
+    expect(formulaAsked).toBe(0);
+    const t = T0 + DAY + 120_000;
+    await run(t);
+    await run(t + RUNNER_EVERY_MS - 1);
+    expect(formulaAsked).toBe(1);
+    expect(await runner()).toBe("0.9.12");
+    formula = () => new Response('  version "0.9.13"\n');
+    await run(t + RUNNER_EVERY_MS);
+    expect(formulaAsked).toBe(2);
+    expect(await runner()).toBe("0.9.13");
+  });
+
+  it("keeps the githost-runner it knew where the formula can't be read, and tries again in an hour", async () => {
+    await run(T0);
+    await run(T0 + DAY);
+    let t = T0 + DAY + 120_000;
+    await run(t);
+    for (const broken of [
+      () => new Response("no", { status: 503 }),
+      () => new Response("<!DOCTYPE html>"),
+    ]) {
+      formula = broken;
+      t += RUNNER_EVERY_MS;
+      await run(t);
+      expect(await runner()).toBe("0.9.12");
+    }
+    expect(formulaAsked).toBe(3);
+  });
+
+  it("neither reads nor names the newest githost-runner once it's told not to look", async () => {
+    await run(T0);
+    await run(T0 + DAY);
+    await run(T0 + DAY + 120_000);
+    await setReading(reads(env.signin), false, T0 + DAY + 180_000);
+    expect(await runner()).toBeUndefined();
+    await run(T0 + 2 * DAY);
+    expect(formulaAsked).toBe(1);
   });
 
   it("keeps an ordinary release to the settings page", async () => {

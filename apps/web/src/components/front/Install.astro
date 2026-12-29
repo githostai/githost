@@ -1,5 +1,6 @@
 ---
-// How to add githost to Claude Code: two commands, as text to copy.
+// How to add githost to Claude Code: two commands, as text to copy, and how to have it update itself, which only the
+// person can turn on (githost#1177).
 import Icon from "../Icon.astro";
 const COMMANDS = ["plugin marketplace add githostai/githost", "plugin install githost@githost"];
 ---
@@ -8,6 +9,7 @@ const COMMANDS = ["plugin marketplace add githostai/githost", "plugin install gi
     <p class="path"><Icon name="device-desktop" size={16} /> Terminal</p>
     <div class="code">{COMMANDS.map((c, i) => <p class="cmd"><span class="ps" aria-hidden="true">$</span><span class="typed" style={`--i:${i}`}><b>claude</b> {c}</span></p>)}</div>
   </div>
+  <p class="does">Then <a href="/docs/using/claude-code-plugin#install-it">have it keep itself up to date</a>, so you get what githost mends.</p>
   <p class="does"><a href="/docs/using/claude-code-plugin#what-the-plugin-does-in-your-session">What the plugin does in your session</a></p>
 </div>
 <style>

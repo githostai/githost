@@ -117,6 +117,7 @@ export const refuseJoin = (
 /** Installing githost-runner, and taking it off again: install.sh on a Mac or Linux, which needs nothing there first,
  * or Homebrew for whoever has it; and install.ps1 in Windows' PowerShell, which lists it under Installed apps to uninstall there. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
+export const UPGRADE_HOMEBREW = "brew upgrade githost-runner";
 export const INSTALL_SCRIPT =
   "curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.sh | sh";
 export const INSTALL_WINDOWS =

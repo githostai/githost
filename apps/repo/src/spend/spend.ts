@@ -52,7 +52,7 @@ interface SpendRow extends SpendTold {
 }
 
 /**
- * GET /spend: the largest rows, largest first. Unfiltered: who may see each agent's money is auth's
+ * GET /spend: one issue's rows, largest first. Unfiltered: who may see each agent's money is auth's
  * to say (requireBudgetReader), and the reader filters these before showing any. `more` when rows
  * were left out past the limit.
  */
