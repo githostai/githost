@@ -4714,8 +4714,15 @@ async function updateCollaborators(
           : `${x.person.login} is ${String(gone.get(x.person.id))}, so it can't be given a role`,
       );
   await alarmFirst(ctx);
-  await sayChanging(ctx, project, sets, had, gone);
+  // Swept before the Tenant is told: a role given to one of the gone during that call is a new one, and stands.
   sweepRetired(ctx, project, had, gone);
+  await sayChanging(
+    ctx,
+    project,
+    sets,
+    ProjectsSql.selectCollaborators(ctx.sql),
+    gone,
+  );
   // Counted before the change is written: a refusal leaves the collaborators as the sweep left them.
   const after = new Map(
     ProjectsSql.selectCollaborators(ctx.sql).map((c) => [c.person.id, c.role]),

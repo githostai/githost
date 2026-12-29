@@ -3,8 +3,10 @@
 //
 // The Project says who is about to change, and what each held, just before it writes the change (`POST
 // /projects/roles-changing`), and this owner's Tenant queues `told/project`. A few seconds later it asks the Project
-// what each holds now, and queues a line for each whose role is another. So a change that's saved is always told, one
-// that was refused or taken straight back never is, and the Project makes one call however many people it names.
+// what each holds now, and queues a line for each whose role is another. So a change that's saved is told, one that was
+// refused or taken straight back isn't, and the Project makes one call however many people it names. One case goes
+// untold: this Tenant's answer taking longer than AFTER_MS to reach the Project, so that it's looked at before it's
+// written.
 //
 // - A line gives the Project's number, never its title. Anybody can make a Project and give anyone a role on it, so a
 //   title would let a stranger write into somebody's Notifications, and it would stay there once they'd lost the role.

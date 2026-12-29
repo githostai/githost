@@ -18,6 +18,7 @@ import {
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import type * as Projects from "../src/projects/projects.ts";
+import * as TenantClient from "../src/tenant/tenant-client.ts";
 import * as TenantProjectsToldOps from "../src/tenant/projects/tenant-projects-told-ops.ts";
 import * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
 import * as ReachPersonToldOps from "../src/tenant/reach/reach-person-told-ops.ts";
@@ -32,6 +33,8 @@ const OWNER = 7801;
 const MEMBER = 7802;
 const STRANGER = 7803;
 const ORG = 7804;
+/** Joins the organization and leaves it. */
+const LEAVER = 7805;
 /** An agent of STRANGER's. */
 const AGENT = 1_073_750_801;
 
@@ -236,7 +239,7 @@ const said = async (ownerId: number) =>
 
 beforeAll(async () => {
   await applyDirectory(env.directory);
-  for (const id of [OWNER, MEMBER, STRANGER]) {
+  for (const id of [OWNER, MEMBER, STRANGER, LEAVER]) {
     await addAccount(env.directory, { id, login: "p" + String(id) });
     await fromAuth(id, "/", "construct", {
       tenantId: id,
@@ -418,6 +421,43 @@ describe("whoever a Project gives a role by name is told (githost#1175)", () => 
     await org("PUT", "/blocks/" + String(STRANGER));
     expect(await said(ORG)).toEqual([]);
     await org("DELETE", "/blocks/" + String(STRANGER));
+  });
+
+  it("both of two changes at once, one to somebody who had left, whose new role stands", async () => {
+    const p = await make(ORG);
+    await join(LEAVER);
+    await give(p, { [LEAVER]: "read" });
+    await org("DELETE", "/reach/members/" + String(LEAVER));
+    await told(ORG);
+    // The second comes while the first, which has read that they left, waits for the Tenant.
+    const { rolesChanging } = TenantClient;
+    const between = vi
+      .spyOn(TenantClient, "rolesChanging")
+      .mockImplementationOnce(async (...args) => {
+        await rolesChanging(...args);
+        await give(p, { [LEAVER]: "write" });
+      });
+    try {
+      await give(p, { [STRANGER]: "read" });
+      expect(between).toHaveBeenCalledTimes(2);
+    } finally {
+      between.mockRestore();
+    }
+    const access = await ok(
+      projectOf(p.id),
+      await sealOf(OWNER),
+      "GET",
+      "/access",
+    );
+    expect(Reflect.get(Object(access), "collaborators")).toMatchObject([
+      { person: { id: OWNER }, role: "admin" },
+      { person: { id: STRANGER }, role: "read" },
+      { person: { id: LEAVER }, role: "write" },
+    ]);
+    const { lines } = await told(ORG);
+    expect(new Set(lines.map((l) => l.to))).toEqual(
+      new Set([STRANGER, LEAVER]),
+    );
   });
 
   it("an agent, waking it only for somebody above it, and its person where somebody else did it", async () => {
