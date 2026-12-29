@@ -51,6 +51,14 @@ export function parseGoal(v: string): Goal | null | undefined {
   return t.length > GOAL_TEXT_MAX ? undefined : { text: t };
 }
 
+/** An issue a link names for an agent to start on, `owner/repo#12`; null for anything else. */
+export function issueNamed(v: string | null): string | null {
+  const g = parseGoal(v ?? "");
+  return g !== null && g !== undefined && "repo" in g && g.text === undefined
+    ? `${g.repo}#${String(g.number)}`
+    : null;
+}
+
 /** Most a goal's words may be, as auth takes them (Session.MAX_GOAL_TEXT). */
 export const GOAL_TEXT_MAX = 2_000;
 

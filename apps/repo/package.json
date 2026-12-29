@@ -102,6 +102,7 @@
     "./pitr": "./src/repo/pitr.ts",
     "./repo": "./src/repo/repo.ts",
     "./repo-client": "./src/repo/repo-client.ts",
+    "./too-large": "./src/repo/too-large.ts",
     "./repo-service-client": "./src/repo/repo-service-client.ts",
     "./sends": "./src/sends/sends.ts",
     "./said": "./src/said/said.ts",

@@ -1,0 +1,116 @@
+// The code of a project brought from GitHub, in words (githost#1180): how far it is, what came, and what's only there.
+// People may delete the original on the strength of these, so each says no more than the copy knows.
+import type * as GithubImport from "@githost/repo/github-import";
+import { formatBytes } from "@githost/lib/plan-config";
+import { count, type Missed } from "./github-import-words.ts";
+
+/** Said nothing for this long, a fetch may be stuck: its page says since when. */
+const QUIET_MS = 3 * 60_000;
+
+/** How much of the code has arrived, in whole hundredths: never 100, since it isn't here until it's checked. */
+export const shareOf = ({
+  step,
+  objects,
+}: Pick<GithubImport.Code, "step" | "objects">): number | undefined =>
+  step !== "fetching" || objects === undefined || objects.of <= 0
+    ? undefined
+    : Math.min(99, Math.floor((objects.arrived / objects.of) * 100));
+
+/** What's being done about the code now, as a heading and a sentence. */
+export const comingWords = (
+  code: Pick<GithubImport.Code, "step" | "objects" | "bytes">,
+): { readonly now: string; readonly more: string } => {
+  const share = shareOf(code);
+  const size = code.bytes > 0 ? formatBytes(code.bytes) : undefined;
+  switch (code.step) {
+    case "asking":
+      return {
+        now: "Asking GitHub for the code",
+        more: "It answers in a moment with how much there is.",
+      };
+    case "fetching":
+      return {
+        now:
+          share === undefined
+            ? "The code is arriving"
+            : `${String(share)}% of the code has arrived`,
+        more: `${size === undefined ? "" : `${size} so far. `}You can use it once all of it is here.`,
+      };
+    case "checking":
+      return {
+        now: "Checking the code",
+        more: `All of it has arrived${size === undefined ? "" : `, ${size}`}. githost checks it before you can use it, which takes longer for a large project.`,
+      };
+  }
+};
+
+/** Since when nothing was heard of a fetch that should be moving; undefined while it is. */
+export const quietSince = (
+  { state, heardAt }: Pick<GithubImport.Code, "state" | "heardAt">,
+  now: number,
+): number | undefined =>
+  state === "coming" && now - heardAt > QUIET_MS ? heardAt : undefined;
+
+/** "14 branches and 32 tags". */
+export const hereWords = ({
+  branches,
+  tags,
+}: Pick<GithubImport.CodeHere, "branches" | "tags">): string =>
+  `${count(branches, "branch", "branches")}${tags === 0 ? "" : ` and ${count(tags, "tag")}`}`;
+
+/** What of the code itself isn't here. */
+export const codeMissed = (
+  here: GithubImport.CodeHere | undefined,
+): readonly Missed[] => {
+  if (here === undefined) return [];
+  const { largeFiles, submodules } = here;
+  return [
+    ...(largeFiles === undefined
+      ? [
+          {
+            what: "Large files, if it has any",
+            why: "githost couldn't look for files kept in Git LFS. If the project uses it, those files are only on GitHub.",
+          },
+        ]
+      : largeFiles.count === 0
+        ? []
+        : [
+            {
+              what: `${count(largeFiles.count, "large file")}, ${formatBytes(largeFiles.bytes)}`,
+              why: "They're kept in Git LFS, and only a small stand-in for each came. Anything that opens one here finds the stand-in. Bring them from a computer, with git lfs.",
+            },
+          ]),
+    ...(submodules === undefined || submodules === 0
+      ? []
+      : [
+          {
+            what: count(
+              submodules,
+              "folder that's another repository",
+              "folders that are other repositories",
+            ),
+            why: "Each is a submodule, and still leads to where it was.",
+          },
+        ]),
+  ];
+};
+
+/** What this project has on GitHub that no copy brings, where GitHub says so. */
+export const onlyThereWords = (
+  there: GithubImport.OnlyThere | undefined,
+): readonly Missed[] => [
+  ...(there?.wiki === true
+    ? [{ what: "Its wiki", why: "It has pages, and they're only on GitHub." }]
+    : []),
+  ...(there?.discussions === true
+    ? [{ what: "Its discussions", why: "They're only on GitHub." }]
+    : []),
+  ...((there?.protectedBranches ?? 0) > 0
+    ? [
+        {
+          what: `The rules on ${count(there?.protectedBranches ?? 0, "protected branch", "protected branches")}`,
+          why: "Here, whoever can write can push to any branch until you set rules in Settings, under Branches.",
+        },
+      ]
+    : []),
+];

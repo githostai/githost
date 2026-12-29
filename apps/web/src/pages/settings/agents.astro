@@ -17,6 +17,7 @@ import { viewerRef } from "../../lib/account/read";
 import { keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
 import { myOrgs } from "../../lib/account/orgs";
 import { codespacesPath, orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../lib/format";
+import { issueNamed } from "../../lib/goal";
 import { repoTyped } from "../../lib/roles";
 import { flash } from "../../lib/page";
 
@@ -79,6 +80,7 @@ const checking = q.get("check") === "1";
       repo={repoTyped(q.get("repo") ?? "")}
       on={q.get("on")}
       ask={ask}
+      issue={issueNamed(q.get("issue"))}
       secrets={secrets}
       owned={orgs.filter((o) => o.role === "owner").map((o) => o.org)}
       confirm={q.get("confirm")}

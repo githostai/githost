@@ -1,6 +1,10 @@
 // A copy from GitHub in words: what came, what didn't and why, and why one stopped.
 import type * as GithubImport from "@githost/repo/github-import";
 
+/** GitHub's form for a token that can read a project and change nothing, filled in. */
+export const GITHUB_TOKEN_FORM =
+  "https://github.com/settings/personal-access-tokens/new?name=Copy+to+githost&contents=read&issues=read&pull_requests=read&deployments=read";
+
 const NUMBER = new Intl.NumberFormat("en-US");
 
 /** "1 issue", "1,319 issues". */
@@ -265,4 +269,9 @@ export const STOPPED: Readonly<
     "Whoever began it no longer administers this repository. Someone who does can have it go on.",
   full: "This repository takes all the room a copy may use.",
   asked: "Someone stopped it.",
+  "code-too-large":
+    "The code is larger than githost can open: at most 15 GB of history. Large files make up most of a history like that, and moving them to Git LFS on GitHub makes room.",
+  "no-room": "Whoever pays for this repository has no storage left for it.",
+  "too-long": "The code took longer to arrive than githost waits.",
+  "code-refused": "Something in the code can't be taken here.",
 };

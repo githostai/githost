@@ -151,6 +151,15 @@ function standingOf(
     releases: row.releases === 1,
     reviewed: row.reviewed,
     site: siteOf(context, row, byAdmin),
+    // Our own JSON, read back as written.
+    code:
+      row.code === null
+        ? undefined
+        : (JSON.parse(row.code) as GithubImport.Code),
+    onlyThere:
+      row.onlyThere === null
+        ? undefined
+        : (JSON.parse(row.onlyThere) as GithubImport.OnlyThere),
   };
 }
 

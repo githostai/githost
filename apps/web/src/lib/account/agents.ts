@@ -36,6 +36,7 @@ import {
   type NotGiven,
   type NamedRepo,
 } from "../new-agent";
+import { issueNamed } from "../goal";
 import { againAsked } from "./again-words";
 import { secretChoices, type SecretChoices } from "../secrets/secrets";
 import { postedRunsOn } from "../runs-on";
@@ -292,6 +293,8 @@ export interface SentAgent {
   readonly on: string | null;
   /** What they asked another agent for and want of this one, by the name a link has for it (asked-again.ts). */
   readonly again: string | null;
+  /** The issue it's made to start on, `owner/repo#12`, which its start form then has filled in. */
+  readonly issue: string | null;
 }
 
 /** Why a new agent wasn't made: `why` for the form, unless it's beside the repositories it's about. */
@@ -439,6 +442,7 @@ export async function agentsAction(
       againAsked(formText(form, "again")) === null
         ? null
         : formText(form, "again"),
+    issue: issueNamed(formText(form, "issue")),
   };
   const refuse = (formError: string, title = NOT_SAVED) => ({
     refused: { formError, title, sent },
@@ -555,6 +559,7 @@ export async function agentsAction(
           ...(typed.length === 0 ? { nowhere: "1" } : {}),
           ...(sent.on !== null ? { on: sent.on } : {}),
           ...(sent.again !== null ? { again: sent.again } : {}),
+          ...(sent.issue !== null ? { issue: sent.issue } : {}),
         })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }

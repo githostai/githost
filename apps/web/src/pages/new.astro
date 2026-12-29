@@ -17,7 +17,7 @@ import Layout from "../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { GITIGNORE_NAMES, LICENSES } from "@githost/rest/starters";
 import { createRepository, placesOf, templateNamed, templatesOf, type Start, type Template } from "../lib/account/new-repo";
-import { newRepoPath, repoPath } from "../lib/format";
+import { bringPath, newRepoPath, repoPath } from "../lib/format";
 
 const { services, me } = Astro.locals;
 if (!me || me.kind === "admin") return Astro.rewrite("/404");
@@ -98,7 +98,7 @@ const others = LICENSES.filter((l) => !l.featured);
 ---
 <Layout title="New repository">
   <PageHeader title="Create a new repository">
-    <Fragment slot="description">A repository holds a project's files and their history.</Fragment>
+    <Fragment slot="description">A repository holds a project's files and their history. Is it on GitHub already? <a href={bringPath(owner === me.name ? undefined : owner)}>Copy it from there</a></Fragment>
   </PageHeader>
   <div class="nr">
     <form method="post" action={newRepoPath()} class="nr-sheet">
