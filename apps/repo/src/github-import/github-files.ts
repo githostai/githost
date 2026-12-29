@@ -1,0 +1,48 @@
+// The files of a copy's project that GitHub keeps in Git LFS (githost#1193), as the copy's row keeps how far they are.
+// github-files-ops.ts brings them.
+import type * as GithubImport from "./github-import.ts";
+import type * as GithubImportSql from "./github-import-sql.ts";
+
+/** As the row has it: what's shown, and how the next step goes. */
+interface GithubFilesKept extends GithubImport.Files {
+  /** How many the next step asks for at most. */
+  readonly most: number;
+  /** Steps in a row that GitHub's trouble gave nothing for, and that it asked to wait in. */
+  readonly failed: number;
+  readonly waited: number;
+  /** The next step first has those that could come now asked for again: up to 10,000 rows, which no request writes. */
+  readonly again: boolean;
+}
+
+/** Those that asking again could bring. */
+const RETRIED: readonly GithubImport.FilesLeft[] = [
+  "refused",
+  "allowance",
+  "no-room",
+  "trouble",
+];
+
+/** Our own JSON, read back as written. */
+const keptOf = (
+  row: Pick<GithubImportSql.Row, "files">,
+): GithubFilesKept | undefined =>
+  row.files === null ? undefined : (JSON.parse(row.files) as GithubFilesKept);
+
+/** What anybody who sees the copy is told. Its names are the default branch's paths, for whoever `mayRead` the code. */
+function shownOf(
+  row: Pick<GithubImportSql.Row, "files">,
+  mayRead: boolean,
+): GithubImport.Files | undefined {
+  const kept = keptOf(row);
+  if (kept === undefined) return undefined;
+  const { state, today, older, stepAt, left, names } = kept;
+  return { state, today, older, stepAt, left, names: mayRead ? names : [] };
+}
+
+/** Whether going on could bring more of them: some that didn't come might now, or `older` ones nobody asked for yet. */
+const canGoOn = (kept: GithubFilesKept, older: boolean): boolean =>
+  RETRIED.some((why) => kept.left[why] !== undefined) ||
+  (older && !kept.older.wanted && kept.older.files > 0);
+
+export type { GithubFilesKept as Kept };
+export { canGoOn, keptOf, RETRIED, shownOf };

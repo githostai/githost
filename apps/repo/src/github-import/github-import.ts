@@ -180,6 +180,54 @@ interface GithubImportCommits {
   readonly why?: GithubImportCommitsLeft | undefined;
 }
 
+/** Why a file kept in Git LFS stayed on GitHub. */
+type GithubImportFilesLeft =
+  /** GitHub doesn't have it. */
+  | "gone"
+  /** Larger than githost takes. */
+  | "too-large"
+  /** Past as many as the engine names. */
+  | "too-many"
+  /** GitHub refused it, and didn't say why. */
+  | "refused"
+  /** GitHub said that its owner's allowance for these is used up. */
+  | "allowance"
+  /** Whoever pays for the repository has no room left for it. */
+  | "no-room"
+  /** It broke off, or GitHub had trouble, again and again. */
+  | "trouble";
+
+interface GithubImportTally {
+  readonly files: number;
+  readonly bytes: number;
+  readonly came: number;
+  readonly cameBytes: number;
+}
+
+/**
+ * The files GitHub keeps in Git LFS, which the code only points to (githost#1193). They come after the code: those the
+ * default branch shows today, and the older ones, which only an earlier commit or another branch has, once somebody asks.
+ */
+interface GithubImportFiles {
+  /** "missing" once it's over and some of those asked for didn't come. */
+  readonly state: "coming" | "here" | "missing";
+  readonly today: GithubImportTally;
+  readonly older: GithubImportTally & { readonly wanted: boolean };
+  /** When the step under way began; missing between steps. */
+  readonly stepAt?: Repo.Millis | undefined;
+  /** How many didn't come, for each reason. */
+  readonly left: Readonly<
+    Partial<
+      Record<
+        GithubImportFilesLeft,
+        { readonly today: number; readonly older: number }
+      >
+    >
+  >;
+  /** Where the default branch has the first few that didn't come; none for somebody who may not read the code. */
+  readonly names: readonly string[];
+}
+
 interface GithubImportView {
   /** `owner/name` on github.com. */
   readonly repository: string;
@@ -214,6 +262,8 @@ interface GithubImportView {
   readonly code?: GithubImportCode | undefined;
   /** Missing in a copy made before they came, and until it gets to them. */
   readonly commits?: GithubImportCommits | undefined;
+  /** Missing where the project has none, and in a copy made before they came. */
+  readonly files?: GithubImportFiles | undefined;
   readonly onlyThere?: GithubImportOnlyThere | undefined;
   /** Whether it's private on GitHub, for administrators and whoever began it; missing where that isn't known. */
   readonly private?: boolean | undefined;
@@ -243,6 +293,8 @@ interface GithubImportElsewhere {
 interface GithubImportStart {
   readonly repository: string;
   readonly token?: string | undefined;
+  /** Bring the files in Git LFS that only older commits or other branches use, too. */
+  readonly older?: boolean | undefined;
 }
 
 /** What the engine's door to GitHub is told (apps/engine github-door.ts Answer). */
@@ -265,6 +317,8 @@ export type {
   GithubImportCommitsLeft as CommitsLeft,
   GithubImportCounts as Counts,
   GithubImportElsewhere as Elsewhere,
+  GithubImportFiles as Files,
+  GithubImportFilesLeft as FilesLeft,
   GithubImportMissed as Missed,
   GithubImportOnlyThere as OnlyThere,
   GithubImportSite as Site,

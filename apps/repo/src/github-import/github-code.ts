@@ -38,6 +38,20 @@ function queueStep(sql: SqlStorage, run: string, at: number): void {
   );
 }
 
+/** github-import/files: the next few files kept in Git LFS, of the copy that's running (github-files-ops.ts). */
+interface GithubImportFilesMessage {
+  readonly type: "github-import/files";
+  readonly run: string;
+}
+
+function queueFiles(sql: SqlStorage, run: string, at: number): void {
+  QueueSql.enqueue<GithubImportFilesMessage>(
+    sql,
+    { type: "github-import/files", run },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
+}
+
 /** Our own JSON, read back as written. */
 const fetchOf = (
   row: Pick<GithubImportSql.Row, "fetch">,
@@ -89,6 +103,7 @@ function ended(sql: SqlStorage, jobId: string, now: number): boolean {
 
 export type {
   GithubCodeFetch as Fetch,
+  GithubImportFilesMessage as FilesMessage,
   GithubImportStepMessage as StepMessage,
 };
-export { codeOf, ended, fetchOf, progressOf, queueStep };
+export { codeOf, ended, fetchOf, progressOf, queueFiles, queueStep };

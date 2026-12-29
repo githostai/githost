@@ -46,6 +46,7 @@ import type * as Repo from "../repo/repo.ts";
 import { LARGEST_REPOSITORY } from "../repo/too-large.ts";
 import * as TemplatesSql from "../templates/templates-sql.ts";
 import * as GithubCode from "./github-code.ts";
+import * as GithubFilesOps from "./github-files-ops.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
 import type * as GithubImport from "./github-import.ts";
 import * as GithubRead from "./github-read.ts";
@@ -783,6 +784,7 @@ function land(
     },
     null,
   );
+  GithubFilesOps.begin(context, row.run, brought.lfs);
   GithubCode.queueStep(sql, row.run, now);
   return undefined;
 }
