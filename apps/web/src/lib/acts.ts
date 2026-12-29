@@ -5,7 +5,7 @@ import type { GitEvent } from "./api";
 import { sessionOf, refWords } from "./feedrows";
 import { commitPath, issuePath, pullPath } from "./format";
 import { saidOf } from "./said";
-import { ownAct, type Act } from "./transcript";
+import { ownAct, type Act } from "./transcript-page";
 
 /** An event of the agent's as an act of this session's, or null when it isn't one to show. */
 export function actOf(

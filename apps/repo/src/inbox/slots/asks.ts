@@ -24,6 +24,7 @@
 // A review put away, not given, stays away when its author answers: that's news in the conversation, not a new
 // ask. One they gave, short of an approval, is asked again by that answer (slots-ops.ts answered).
 // Messages are a conversation of their own, never a line here.
+import { isAgentId } from "@githost/directory/read";
 import { wakes } from "@githost/github-shapes/notifications";
 import { APPROVAL } from "../inbox-json.ts";
 import { ASK_KIND_NAMES, isAskKind } from "../inbox.ts";
@@ -92,7 +93,7 @@ const TOOK_BACK = "r";
 
 /**
  * The facet that says when the owner last answered everybody waiting on them there, or put it all away: milliseconds, tagged
- * CLOSED where they wrote nothing. ANSWER knows the newest question alone, so without this, one they'd answered would
+ * CLOSED where they wrote nothing. ANSWER may hold a newer question by then, so without this, one they'd answered would
  * wait again as soon as another agent asked there (githost#1160).
  */
 const ENDED = "ended";
@@ -177,6 +178,133 @@ function keepOver(seen: Held, now: Held, over: Over, by?: number): boolean {
   seen[facet] = held;
   now[facet] = held;
   return true;
+}
+
+/**
+ * `answer:<account id>`: a question of theirs that a person hasn't answered, and that isn't, or wasn't always, the newest
+ * there (githost#1162). ANSWER has room for one, so each asker's own stays here once somebody else asks: when it was asked
+ * and where, `<milliseconds>:<where>`, under the version it was asked at. Held as seen, since it was news when it was asked.
+ * Once those after it are over it moves back into ANSWER (`inOrder`) and stays here too, to say when it was asked.
+ * An agent's Inbox has none: who waits on an agent is the Tenant's to say.
+ */
+const BEHIND = "answer:";
+
+const behindKey = (by: number): string => BEHIND + String(by);
+
+/** Questions a slot keeps behind the newest at most. Past it the agents' oldest go first, whose sessions say that they wait. */
+const KEPT_BEHIND = 20;
+
+/** One asker's question, as BEHIND keeps it. */
+interface Question {
+  readonly by: number;
+  readonly at: number;
+  /** The facet with its words, as ANSWER's value. */
+  readonly where: string;
+  readonly version: number;
+  readonly tag: string;
+}
+
+/** Every question BEHIND keeps, over or not, the newest first. */
+const allKept = (now: Held): Question[] =>
+  Object.entries(now)
+    .flatMap(([k, [value, version, tag, by]]) => {
+      const colon = value.indexOf(":");
+      return k.startsWith(BEHIND) && by !== undefined && colon > 0
+        ? [
+            {
+              by,
+              at: Number(value.slice(0, colon)),
+              where: value.slice(colon + 1),
+              version,
+              tag,
+            },
+          ]
+        : [];
+    })
+    .toSorted((a, b) => (b.at === a.at ? b.version - a.version : b.at - a.at));
+
+/** Whether it's the one ANSWER holds. */
+const isNewest = (now: Held, q: Question): boolean =>
+  now[ANSWER]?.[3] === q.by && now[ANSWER][0] === q.where;
+
+/** Whether what ended there since, or what was put away (`done`), ended this one too. */
+function isOverNow(now: Held, q: Question, done: number): boolean {
+  const one = overForOf(now);
+  return (
+    q.version <= done ||
+    q.at <= Number(now[ENDED]?.[0] ?? 0) ||
+    (one?.by === q.by && q.at <= one.at)
+  );
+}
+
+/** The questions that wait on the owner beside the newest one, the newest first. */
+const alsoAwaited = (now: Held, done = 0): readonly Question[] =>
+  allKept(now).filter((q) => !isNewest(now, q) && !isOverNow(now, q, done));
+
+/** When the question ANSWER holds was asked, where BEHIND says. */
+const newestAskedAt = (now: Held): number | undefined =>
+  allKept(now).find((q) => isNewest(now, q))?.at;
+
+function keepBehind(seen: Held, now: Held, q: Question): void {
+  const held: Held[string] = [
+    String(q.at) + ":" + q.where,
+    q.version,
+    q.tag,
+    q.by,
+  ];
+  now[behindKey(q.by)] = held;
+  seen[behindKey(q.by)] = held;
+}
+
+/** The question `by` has behind the newest goes, whether there was one. */
+function dropBehind(seen: Held, now: Held, by: number): boolean {
+  const facet = behindKey(by);
+  const had = now[facet] !== undefined;
+  delete now[facet];
+  delete seen[facet];
+  return had;
+}
+
+/**
+ * After anything that may have ended a question: those that are over go, and where the newest is, the next one still
+ * waiting takes its place, so ANSWER is empty only when nobody waits. It's no news, and takes `version`, that of
+ * what ended the newest, since a facet's version never goes back. Returns when the one that moved was asked.
+ */
+function inOrder(
+  seen: Held,
+  now: Held,
+  done: number,
+  version: number,
+): number | undefined {
+  const newest = now[ANSWER];
+  for (const q of allKept(now)) {
+    // Its asker has asked anew since, through a release that kept nothing here.
+    if (awaited(now) !== undefined && newest?.[3] === q.by && !isNewest(now, q))
+      dropBehind(seen, now, q.by);
+    if (!isOverNow(now, q, done)) continue;
+    // The owner's answer, handled after it had moved up.
+    if (newest !== undefined && isNewest(now, q)) {
+      now[ANSWER] = ["", newest[1], newest[2]];
+      seen[ANSWER] = now[ANSWER];
+    }
+    dropBehind(seen, now, q.by);
+  }
+  const waiting = alsoAwaited(now);
+  for (const q of waiting
+    .toSorted((a, b) => Number(isAgentId(a.by)) - Number(isAgentId(b.by)))
+    .slice(KEPT_BEHIND))
+    dropBehind(seen, now, q.by);
+  const [next] = alsoAwaited(now);
+  if (awaited(now) !== undefined || next === undefined) return undefined;
+  const held: Held[string] = [
+    next.where,
+    Math.max(version, newest?.[1] ?? 0),
+    next.tag,
+    next.by,
+  ];
+  now[ANSWER] = held;
+  seen[ANSWER] = held;
+  return next.at;
 }
 
 /** What's ready on the slot now, null when nothing is. */
@@ -310,21 +438,27 @@ function askedIn(kind: Inbox.AskKind, now: Held): number {
 const newestOf = (now: Held): number =>
   Math.max(0, ...Object.values(now).map((h) => h[1]));
 
-export type { AskOf };
+export type { AskOf, Question };
 export {
   ANSWER,
   BY_ANSWER,
   ASK_KINDS,
   CLOSED,
   TOOK_BACK,
+  alsoAwaited,
   askOf,
   askedIn,
   askedBy,
   asks,
   awaited,
+  behindKey,
   canBeNews,
+  dropBehind,
+  inOrder,
   isAskKind,
+  keepBehind,
   keepOver,
+  newestAskedAt,
   newestOf,
   overForOf,
   overOf,

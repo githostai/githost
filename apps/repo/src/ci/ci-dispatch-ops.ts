@@ -239,6 +239,14 @@ const fromFork = (
 ): body is Dispatch.Body & { readonly pr: NonNullable<Dispatch.Body["pr"]> } =>
   body.pr?.fork === true && !isTarget(body);
 
+/** Started by a run that had no secrets: it has none, and no variable of the organization's, whatever its file is. */
+const underNone = (body: Dispatch.Body): boolean =>
+  body.after !== undefined && body.after.noSecrets !== null;
+
+/** Whether nothing of the organization's reaches `body`'s runs, whichever of their files asks. */
+const outsiders = (body: Dispatch.Body): boolean =>
+  fromFork(body) || underNone(body);
+
 /** Which of a commit's workflow files run as the repository's own, with its secrets. */
 interface Own {
   readonly paths: ReadonlySet<string>;
@@ -282,7 +290,7 @@ interface Judged {
 
 function judgedBy(context: Repo.Context, body: Dispatch.Body): Judged | null {
   const { sql, entity } = context;
-  if (fromFork(body)) return null;
+  if (outsiders(body)) return null;
   const tip = RefsSql.select(sql, "refs/heads/" + entity.defaultBranch)?.oid;
   const act = broughtBy(sql, body);
   const scopes = Acts.pathScopesOf(act);
@@ -356,7 +364,7 @@ async function ownFiles(
  * registration.
  *
  * `run`: the run it starts again, if any. One that needed approval stays as it was approved, without
- * secrets: its approver was told so.
+ * secrets: its approver was told so. One that another run started has none where that one had none.
  */
 function noSecretsWhy(
   body: Dispatch.Body,
@@ -366,6 +374,8 @@ function noSecretsWhy(
 ): string | null {
   if (fromFork(body))
     return "Pull request #" + String(body.pr.number) + " comes from a fork";
+  if (body.after !== undefined && body.after.noSecrets !== null)
+    return body.after.noSecrets;
   if (run !== undefined && run.approved !== null)
     return "This run needed approval to start";
   if (own.paths.has(path)) return null;
@@ -768,7 +778,7 @@ async function planOne(
   else if (asked.length === 0) runs = [];
   else {
     if (
-      !fromFork(d.body) &&
+      !outsiders(d.body) &&
       files.some((f) => CiSecretsOps.namesVars(f.content))
     )
       orgVars = await CiSecretsOps.orgVarsFor(context);
@@ -833,7 +843,7 @@ async function planOne(
       )
     : new Map<string, CiCalledOps.Read>();
   if (
-    !fromFork(d.body) &&
+    !outsiders(d.body) &&
     [...elsewhere.values()].some(
       (f) => "content" in f && CiSecretsOps.namesVars(f.content),
     ) &&
@@ -1017,6 +1027,7 @@ function registerRun(
       ? undefined
       : CiRunsSql.selectRun(sql, repoId, rerun.runId);
   if (rerun !== undefined && last === undefined) return false;
+  const { after } = d.body;
   const source = sources.get(answer.path) ?? "";
   // The reusable workflows it calls: as its commit has them (one it hasn't is its caller's to say), or as
   // they were read elsewhere.
@@ -1068,6 +1079,10 @@ function registerRun(
         pulls: d.body.pr === undefined ? [] : [d.body.pr.number],
         act: d.act,
         noSecrets,
+        after:
+          after === undefined
+            ? undefined
+            : CiRunsSql.selectNamed(sql, after.runId, after.foreign),
       },
       now,
     );
@@ -1588,6 +1603,14 @@ function insertQueued(
       pulls: d.body.pr === undefined ? [] : [d.body.pr.number],
       act: d.act,
       noSecrets: null,
+      after:
+        d.body.after === undefined
+          ? undefined
+          : CiRunsSql.selectNamed(
+              sql,
+              d.body.after.runId,
+              d.body.after.foreign,
+            ),
     },
     now,
   );
@@ -1604,6 +1627,8 @@ function againWords({ event, ref }: Dispatch.Body): string {
       return "Push again to start them.";
     case "issue_comment":
       return "Comment again to start them.";
+    case "workflow_run":
+      return "Run the workflow they wait for again to start them.";
     default:
       return "githost won't try them again by itself.";
   }

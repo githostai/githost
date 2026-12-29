@@ -9,6 +9,8 @@
     "./forks": "./src/forks.ts",
     "./deps": "./src/deps.ts",
     "./search": "./src/search.ts",
+    "./conversation": "./src/conversation.ts",
+    "./goals-given": "./src/goals-given.ts",
     "./issue-spend": "./src/issue-spend.ts",
     "./spent": "./src/spent.ts",
     "./silent": "./src/silent.ts",

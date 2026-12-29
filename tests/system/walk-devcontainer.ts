@@ -6,6 +6,8 @@
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-devcontainer.ts           (Linux, away.ts)
 //
+// WALK_BUILD=1 walks a file that builds its own image: nothing in it is run on githost's, and the agent's page says so.
+//
 // WALK_ORG=1 walks the same in an organization's repository, whose member the agent's owner is.
 //
 // Starts its own serve with agents' containers on (GITHOST_AGENT_CONTAINERS=1: githostd under Docker,
@@ -23,6 +25,7 @@ import { keepModelSecret } from "./model-secret.ts";
 const PERSON = "rhea";
 /** Whose repository it is: the agent's owner's, or an organization's. */
 const ORG = process.env.WALK_ORG === "1" ? "millworks" : null;
+const BUILD = process.env.WALK_BUILD === "1";
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, [PERSON]);
 const code = randomBytes(24).toString("base64url");
@@ -149,8 +152,7 @@ try {
   });
   const config = {
     name: "walk",
-    // Not built: the rest of the file applies all the same, and the agent's page says which image it asked for.
-    build: { dockerfile: "Dockerfile" },
+    ...(BUILD ? { build: { dockerfile: "Dockerfile" } } : {}),
     containerEnv: { WALK: "devcontainer-applied" },
     postCreateCommand: 'echo "$WALK" > walk-made.txt',
   };
@@ -187,7 +189,10 @@ try {
   step("MCP start_agent", started);
   const agentLogin = String(Reflect.get(Object(started), "agent"));
   // The machine: until githostd has applied the config (postCreateCommand wrote its file), or WALK_MINUTES.
-  const until = Date.now() + Number(process.env.WALK_MINUTES ?? "6") * 60_000;
+  // Nothing is to come where the file builds its own, so that's a shorter look.
+  const until =
+    Date.now() +
+    Number(process.env.WALK_MINUTES ?? (BUILD ? "2" : "6")) * 60_000;
   let listed = "";
   let made: string | null = null;
   let up = false;
@@ -217,7 +222,8 @@ try {
     "GET /-/machine/file walk-made.txt (written by postCreateCommand from containerEnv)",
     made ?? "not found",
   );
-  if (made === null || !made.includes("devcontainer-applied")) failed = true;
+  if (BUILD ? made !== null : made?.includes("devcontainer-applied") !== true)
+    failed = true;
   const page = await fetch(`${BASE}/agents/${agentLogin}`, {
     headers: { Cookie: `githost_session=${session}` },
   });
@@ -226,7 +232,7 @@ try {
     "the agent's page, on the image its file asks for",
     told?.[0] ?? `${String(page.status)}: nothing`,
   );
-  if (told === null) failed = true;
+  if ((told !== null) !== BUILD) failed = true;
 } catch (e) {
   failed = true;
   console.error(e);

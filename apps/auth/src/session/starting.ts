@@ -21,6 +21,8 @@ type Stands = Pick<
   | "runner"
   | "place"
   | "guide"
+  | "model"
+  | "effort"
   | "nativeId"
   | "stopCause"
   | "wakeRefused"
@@ -39,8 +41,6 @@ type Refusal =
   | "begun-by-message"
   /** It's asleep, and the start names somewhere else. */
   | "stays-where-it-is"
-  /** It's asleep, and the start asks for what a wake can't change, such as another model. */
-  | "stays-as-it-was"
   | "busy";
 
 interface Refused {
@@ -63,8 +63,16 @@ type ByHand<S> =
 type Decision<S> =
   /** Begins one. `over`: asleep in a window on somebody's own machine, which it takes over from. */
   | { readonly does: "starts"; readonly over: S | undefined }
-  /** Renews it where it is; `resumes`: with the same conversation. */
-  | { readonly does: "renews"; readonly live: S; readonly resumes: boolean }
+  /**
+   * Renews it where it is; `resumes`: with the same conversation. `stays`: a place chosen for the agent since isn't
+   * passed over, so the start is refused where that's another.
+   */
+  | {
+      readonly does: "renews";
+      readonly live: S;
+      readonly resumes: boolean;
+      readonly stays: boolean;
+    }
   /** Wakes it where it is, with what the start says. */
   | { readonly does: "goes-on"; readonly live: S }
   /** Waits for its computer, and moves once that has been away long enough. */
@@ -162,9 +170,12 @@ const startsHere = (
   (runner === Runner.CONTAINER_RUNNER && live.place === "githost") ||
   (runner === Runner.CODESPACES_RUNNER && live.place === "codespace");
 
-/** Whether a start asks for something a sleeping session's wake can't change about what it runs as. */
+/**
+ * Whether a start asks for something a sleeping session's wake can't change about what it runs as. Naming what it has
+ * asks for nothing: the Start form sends the model chosen for the agent, touched or not.
+ */
 function asksAnother(
-  live: Pick<Stands, "guide">,
+  live: Pick<Stands, "guide" | "model" | "effort">,
   body: Session.StartBody,
 ): boolean {
   const { role } = body;
@@ -175,8 +186,8 @@ function asksAnother(
       : live.guide?.role === role.role && live.guide.program === role.program);
   return (
     !sameRole ||
-    typeof body.model === "string" ||
-    typeof body.effort === "string" ||
+    (typeof body.model === "string" && body.model !== live.model) ||
+    (typeof body.effort === "string" && body.effort !== live.effort) ||
     body.repos !== undefined ||
     body.size !== undefined ||
     body.image !== undefined ||
@@ -242,6 +253,7 @@ function decide<S extends Stands>(
       does: "renews",
       live,
       resumes: body.resume && live.nativeId !== null,
+      stays: false,
     };
   }
   if (live === undefined || asleepOnMachine(live))
@@ -250,21 +262,20 @@ function decide<S extends Stands>(
   // woken where it stopped, with its memory, rather than refused as busy (githost#126).
   // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
   // it can use. Until then the pick refuses, saying which to choose.
-  if (Session.waitsOnBudget(live) || Session.waitsOnKey(live))
-    return startsHere(live, body.runner)
-      ? { does: "goes-on", live }
-      : refuses("stays-where-it-is");
   // Stopped by anything else, such as a turn Claude refused or a Claude Code that kept crashing: the same, as its
   // page's Wake does (githost#240, #821). Its computer gone, or its codespace and the start names somewhere else,
   // what's below decides where it goes.
   if (
-    Session.stoppedAsleep(live) &&
-    goneAsleep(live) === undefined &&
-    (live.place !== "codespace" || startsHere(live, body.runner))
+    Session.waitsOnBudget(live) ||
+    Session.waitsOnKey(live) ||
+    (Session.stoppedAsleep(live) &&
+      goneAsleep(live) === undefined &&
+      (live.place !== "codespace" || startsHere(live, body.runner)))
   ) {
     if (!startsHere(live, body.runner)) return refuses("stays-where-it-is");
+    // A wake can't change what it runs as, so it's restarted as the start asks, with its conversation (githost#1185).
     return asksAnother(live, body)
-      ? refuses("stays-as-it-was")
+      ? { does: "renews", live, resumes: live.nativeId !== null, stays: true }
       : { does: "goes-on", live };
   }
   // It leaves a codespace its person stopped, as it leaves a computer that's gone: the pick refuses any other.

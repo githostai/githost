@@ -1478,6 +1478,33 @@ describe("jobs", () => {
     expect(f.sent.at(-1)).toMatchObject({ session: "a-1", state: "asleep" });
   });
 
+  it("drops a wake no runner has taken when its session is renewed, so it never comes up as it was (githost#1185)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await send(start("a-1", 901, "ann"));
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    await ok(RN1, "PUT", "/sessions/a-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await send(ofAnn({ kind: "wake", session: "a-1" }));
+    await send(ofAnn({ kind: "fresh", session: "a-2", ends: "a-1" }));
+    const renewal = await take();
+    expect(renewal).toMatchObject({ session: "a-2" });
+    await ok(RN1, "POST", "/jobs/" + (renewal?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-2",
+    });
+    expect(await take()).toBeNull();
+    await drain();
+    expect(
+      f.sent.filter((m) => m.session === "a-1").map((m) => m.state),
+    ).not.toContain("starting");
+  });
+
   it("puts a session that was asleep back to sleep when its renewal is refused, never to work", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);

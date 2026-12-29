@@ -20,6 +20,8 @@ interface FakeJob {
   readonly matrix?: readonly string[] | "late";
   readonly failFast?: boolean;
   readonly always?: boolean;
+  /** Its `if` skips it, for this reason. */
+  readonly skips?: string;
   readonly concurrency?: Plan.Group;
   readonly continues?: boolean;
   readonly secrets?: readonly string[];
@@ -248,9 +250,16 @@ function step(i: Plan.Step): Plan.Stepped {
       const named = (q: Plan.JobNow): string =>
         q.call?.key === j.call?.key ? q.id : (q.call?.via ?? "");
       const needs = jobs.filter((q) => def.needs?.includes(named(q)) === true);
-      const end = (conclusion: "cancelled" | "skipped"): void => {
+      const end = (
+        conclusion: "cancelled" | "skipped",
+        error?: string,
+      ): void => {
         jobs[n] = { ...j, state: "done", conclusion };
-        out.end.push({ key: j.key, conclusion });
+        out.end.push({
+          key: j.key,
+          conclusion,
+          ...(error === undefined ? {} : { error }),
+        });
         changed = true;
       };
       if (i.cancelled || sibling(j)) end("cancelled");
@@ -268,6 +277,7 @@ function step(i: Plan.Step): Plan.Stepped {
         needs.some((q) => result(q) !== "success")
       )
         end("skipped");
+      else if (def.skips !== undefined) end("skipped", def.skips);
       else if (unread.has(def.uses ?? "")) {
         jobs[n] = { ...j, state: "done", conclusion: "failure" };
         out.end.push({

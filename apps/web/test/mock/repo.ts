@@ -2349,6 +2349,7 @@ const ciRun = (runId: number, over: Record<string, unknown>) => ({
   approved: null,
   noSecrets: null,
   called: [],
+  after: null,
   dispatch: null,
   pulls: [],
   createdAt: now - 4 * H,
@@ -2368,7 +2369,7 @@ const ciRuns = [
     updatedAt: now - H,
     startedAt: now - H,
   }),
-  ciRun(11, {}),
+  ciRun(11, { after: { runId: 12, workflow: "Tests", number: 5 } }),
   // A fork's pull request by someone who can't write here: held for a writer's approval.
   ciRun(13, {
     title: "Fix the docs link",

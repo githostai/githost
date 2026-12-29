@@ -86,7 +86,10 @@ interface JobDevcontainer {
   readonly recovery: boolean;
   /** The base it asked for that githost has built, if it asked for one: githostd runs as its `vscode`. */
   readonly base?: DevcontainerBase | undefined;
-  /** The image it asks for that githost doesn't have, so the machine runs on githost's own: its agent and person are told. */
+  /**
+   * The image it asks for that githost doesn't have. The machine runs on githost's own, with nothing else of the file
+   * applied, and its agent and person are told how to start the one it describes.
+   */
   readonly imageMissing?: ImageAsked | undefined;
   readonly containerEnv: { readonly [name: string]: string };
   /** null unsets, as the spec says. */
@@ -364,12 +367,15 @@ function hostRequirementsOf(
   };
 }
 
-/** The base `image` names, if it's one of the common ones, by any tag or digest. */
+/**
+ * The base `image` names, if it's one of the common ones, by any tag or digest. `typescript-node` is `javascript-node`
+ * with TypeScript's compiler and linter added, so it stands for both.
+ */
 function baseOf(image: string): DevcontainerBase | undefined {
   const m = /^mcr\.microsoft\.com\/devcontainers\/([a-z-]+)(?:[:@].*)?$/.exec(
     image.trim(),
   );
-  const name = m?.[1];
+  const name = m?.[1] === "javascript-node" ? "typescript-node" : m?.[1];
   return DEVCONTAINER_BASES.find((b) => b === name);
 }
 
@@ -385,6 +391,11 @@ function imageAskedOf(v: unknown): ImageAsked | undefined {
     : undefined;
 }
 
+/** What's said of a file that asks for a machine githost's own image can't stand for. */
+const elsewhere = (what: string): string =>
+  what +
+  ": githost's own image runs this machine, and nothing else in the file is applied to it. `devcontainer up` starts the machine it describes, in Docker, here";
+
 /** What the image keys ask, and the note for what isn't honored. */
 function imageOf(
   config: { readonly [key: string]: unknown },
@@ -397,14 +408,12 @@ function imageOf(
   const { image, build, dockerComposeFile } = config;
   if (dockerComposeFile !== undefined) {
     notes.push(
-      "dockerComposeFile isn't honored: the codespace runs on githost's image, with the rest of this file applied",
+      elsewhere("dockerComposeFile starts containers from a Compose file"),
     );
     return { asked: { by: "dockerComposeFile" } };
   }
   if (build !== undefined) {
-    notes.push(
-      "build (a Dockerfile) isn't honored: a codespace runs on githost's image, with the rest of this file applied",
-    );
+    notes.push(elsewhere("build makes an image from a Dockerfile"));
     return { asked: { by: "build" } };
   }
   if (image === undefined) return {};
@@ -420,9 +429,9 @@ function imageOf(
   const base = baseOf(name);
   if (base === undefined) {
     notes.push(
-      "image " +
-        JSON.stringify(image) +
-        " isn't honored: githost runs only images it has built, so the codespace runs on githost's image, with the rest of this file applied",
+      elsewhere(
+        "image " + JSON.stringify(image) + " is one githost hasn't built",
+      ),
     );
     return { asked };
   }
@@ -455,8 +464,8 @@ const IGNORED: Readonly<Record<string, string>> = {
   containerUser: "githost's image runs as its own user",
   updateRemoteUserUID: "githost's image runs as its own user",
   userEnvProbe: "githostd gives commands their environment itself",
-  service: "dockerComposeFile isn't honored",
-  runServices: "dockerComposeFile isn't honored",
+  service: "it names one of a Compose file's, and the file has none",
+  runServices: "it names a Compose file's, and the file has none",
 };
 
 /** What `config` says, checked: everything but the path, commit and hash. Throws Broken. */
@@ -470,19 +479,23 @@ function readConfig(
 } {
   if (!isObject(config)) throw new Broken("is a JSON object");
   const { base, image, asked: imageAsked } = imageOf(config, notes);
+  // Everything else in a file for an image githost doesn't have is for that image: its commands expect its tools, and
+  // run there as `devcontainer up` starts it. It's still read, so that a mistake in it is said.
+  const itsOwn = image === undefined && imageAsked !== undefined;
+  const said = itsOwn ? [] : notes;
   for (const [key, why] of Object.entries(IGNORED))
-    if (config[key] !== undefined) notes.push(key + " is ignored: " + why);
+    if (config[key] !== undefined) said.push(key + " is ignored: " + why);
   const remoteUser = config.remoteUser;
   if (
     remoteUser !== undefined &&
     !(base !== undefined && remoteUser === "vscode")
   )
-    notes.push(
+    said.push(
       "remoteUser is ignored: githostd runs as githost's image's own user" +
         (base === undefined ? "" : ", or as vscode on a devcontainers base"),
     );
-  const containerEnv = containerEnvOf(config.containerEnv, notes);
-  const remoteEnv = remoteEnvOf(config.remoteEnv, notes);
+  const containerEnv = containerEnvOf(config.containerEnv, said);
+  const remoteEnv = remoteEnvOf(config.remoteEnv, said);
   const features = featuresOf(config.features);
   const order = config.overrideFeatureInstallOrder;
   if (order !== undefined && !isStrings(order))
@@ -497,6 +510,15 @@ function readConfig(
     if (command !== undefined) commands[key] = command;
   }
   const host = hostRequirementsOf(config.hostRequirements, notes);
+  if (itsOwn)
+    return {
+      imageAsked,
+      containerEnv: {},
+      remoteEnv: {},
+      features: {},
+      waitFor,
+      ...(host === undefined ? {} : { host }),
+    };
   return {
     ...(base === undefined ? {} : { base }),
     ...(image === undefined ? {} : { image }),

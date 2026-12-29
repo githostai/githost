@@ -18,11 +18,14 @@
 // and its home's owners; the account named in `with`, only that conversation. Pushes are the
 // agent's own acts wherever it acted, so the page leaves out repositories the caller doesn't read,
 // as activity does. Calls past the caller's: the logins (1, or 2 with `with`), the Tenant (1), the
-// names (1), the repositories (1, only when the page has pushes).
+// names (1), the repositories (1, only when the page has pushes). One agent's also carries the words of each goal
+// it was given, as its goal's history gives them to this caller (1, only when the page has one).
+import * as GoalClient from "@githost/auth/goal-client";
 import { accountsByLogins, agentsByLogins } from "@githost/directory/read";
 import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Timeline } from "@githost/repo/tenant";
+import { goalsGiven, type GoalsGiven } from "@githost/rest/goals-given";
 import { json } from "./rest-http.ts";
 import { depsFor, type RestCall } from "./rest-ops.ts";
 import {
@@ -107,6 +110,18 @@ async function page(
       ...askOf(call.url),
     },
   );
+  const { goals, unread }: GoalsGiven =
+    of.kind === "agent"
+      ? await goalsGiven(
+          (q) =>
+            GoalClient.goalHistory(
+              { AccountDomain: call.env.AccountDomain, token: caller.seal },
+              { accountId: of.accountId },
+              { ...q, set_at: q.set_at ?? null },
+            ),
+          answer.events,
+        )
+      : { goals: new Map(), unread: null };
   const repoIds = [
     ...new Set(
       answer.events.flatMap((e) =>
@@ -205,7 +220,8 @@ async function page(
             first: e.first,
           },
         ];
-      case "act":
+      case "act": {
+        const goal = goals.get(e.id);
         return [
           {
             ...base,
@@ -224,8 +240,20 @@ async function page(
             why: e.why,
             before: e.before,
             after: e.after,
+            // The goal it was given then, where the caller reads it: its words are never in the log.
+            ...(goal === undefined
+              ? {}
+              : {
+                  goal: {
+                    id: goal.place,
+                    sentence: goal.sentence,
+                    body: goal.body,
+                    issue: goal.issue,
+                  },
+                }),
           },
         ];
+      }
       case "visit":
         return [
           {
@@ -252,6 +280,7 @@ async function page(
   return json({
     events,
     next: answer.next,
+    ...(unread === null ? {} : { goals_unread: unread }),
     ...(answer.withheld === undefined ? {} : { withheld: answer.withheld }),
     ...(answer.unheard === null
       ? {}
