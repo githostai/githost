@@ -86,6 +86,18 @@ interface Said {
   readonly names: Names | undefined;
 }
 
+/** Another's question on the same issue or pull request. */
+interface AlsoAsking {
+  /** Null where their account is gone. */
+  readonly by: string | null;
+  readonly agent_owner: AgentOwner | null;
+  readonly asked_at: string | null;
+  /** Null where its words aren't kept. */
+  readonly quote: string | null;
+  /** The page opened at the question. */
+  readonly html_url: string;
+}
+
 function askShape(
   origin: string,
   a: ReadyAsk,
@@ -119,6 +131,8 @@ function askShape(
     /** The page they're on, opened at them. */
     readonly html_url: string;
   } | null;
+  /** Everybody else whose question waits on the caller there too, the newest first (githost#1162): what the caller writes there answers them all. */
+  readonly also_asking: readonly AlsoAsking[];
   /** Read already, and still waiting on the caller. */
   readonly read: boolean;
   /** A person who mentioned the caller, or an agent that can't go on without them, waits for their answer there. */
@@ -138,6 +152,7 @@ function askShape(
       ? []
       : [
           {
+            by: m.by,
             author: names?.accounts.get(m.by)?.login ?? null,
             quote,
             ...(m.whole === undefined ? {} : { whole: m.whole }),
@@ -145,6 +160,9 @@ function askShape(
           },
         ];
   });
+  const others = a.others ?? [];
+  // Another's words are said as theirs, below.
+  const [first] = mentions.filter((m) => !others.some((o) => o.by === m.by));
   return {
     kind: a.kind,
     thread_id: a.thread === undefined ? null : String(a.thread),
@@ -157,7 +175,20 @@ function askShape(
     ready_since: iso(a.at),
     by: asker?.login ?? null,
     agent_owner: asker?.owner ?? null,
-    mention: mentions[0] ?? null,
+    mention: first === undefined ? null : withoutBy(first),
+    also_asking: others.map((o) => {
+      const by = names?.accounts.get(o.by);
+      const said = mentions.find((m) => m.by === o.by);
+      return {
+        by: by?.login ?? null,
+        agent_owner: by?.owner ?? null,
+        asked_at: iso(o.at),
+        quote: said?.quote ?? null,
+        html_url:
+          said?.html_url ??
+          links.html_url + (o.wrote === undefined ? "" : anchorOf(o.wrote)),
+      };
+    }),
     read: a.read,
     asks: a.asks,
     replied: a.replied === true,
@@ -165,12 +196,18 @@ function askShape(
   };
 }
 
+const withoutBy = <T extends { readonly by: number }>({
+  by: _,
+  ...rest
+}: T): Omit<T, "by"> => rest;
+
 /** An ask whose repository couldn't be checked: its kind, its reason and when, and nothing of who or what. */
 const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   ...a,
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
   by: null,
   mentions: [],
+  others: undefined,
   asks: false,
   step: null,
 });
@@ -299,6 +336,7 @@ export async function readyThrough(
   ].flatMap((a) => [
     ...(a.by === null ? [] : [a.by]),
     ...a.mentions.map((m) => m.by),
+    ...(a.others ?? []).map((o) => o.by),
   ]);
   people.push(...(answer.news ?? []).flatMap((n) => n.said?.by ?? []));
   const invitedTo = answer.groups.flatMap((g) =>

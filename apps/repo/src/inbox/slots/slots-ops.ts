@@ -206,11 +206,11 @@ const WROTE_KEPT = 20;
  */
 function forgetWords(seen: Held, now: Held): void {
   const unheard: [string, number][] = [];
-  const question = Asks.awaited(now);
+  const questions = questionsIn(now);
   for (const [k, n] of Object.entries(now)) {
     if (!k.startsWith(WROTE)) continue;
     // A question is quoted until it's answered, read or not.
-    if (k === question && n[0] !== "") continue;
+    if (questions.has(k) && n[0] !== "") continue;
     if (n[0] === "" || seen[k]?.[0] === n[0]) {
       delete now[k];
       delete seen[k];
@@ -222,6 +222,14 @@ function forgetWords(seen: Held, now: Held): void {
   }
   forgetWholes(seen, now);
 }
+
+/** Where each question the owner hasn't answered was asked: the newest, and those behind it. */
+const questionsIn = (now: Held): ReadonlySet<string> =>
+  new Set(
+    [Asks.awaited(now), ...Asks.alsoAwaited(now).map((q) => q.where)].flatMap(
+      (where) => where ?? [],
+    ),
+  );
 
 /** Unheard comments a slot keeps the whole text of: the latest, as many as a delivery's line shows whole. */
 const WHOLES_KEPT = 3;
@@ -258,6 +266,15 @@ function forgetWholes(seen: Held, now: Held): void {
     if (held === undefined || w.whole === undefined || kept.has(k)) continue;
     const [value, ...rest] = held;
     now[k] = [withoutWhole(value), ...rest];
+  }
+  // One behind the newest, once heard, keeps its opening words and passages: they say what's asked, and many may wait.
+  for (const { where } of Asks.alsoAwaited(now)) {
+    const held = now[where];
+    if (held === undefined || seen[where]?.[0] !== held[0]) continue;
+    const [value, ...rest] = held;
+    if (wroteOf(where, value)?.whole === undefined) continue;
+    now[where] = [withoutWhole(value), ...rest];
+    seen[where] = now[where];
   }
 }
 
@@ -540,17 +557,93 @@ function tookBack(
   st: Inbox.SlotState,
   actor: Inbox.ActorRef | null,
 ): boolean {
+  if (actor === null) return false;
   const question = now[Asks.ANSWER];
+  // Asked anew since, under another: that one stands. One that moved up is as old as when it was asked.
+  const behind = now[Asks.behindKey(actor.accountId)];
+  if (behind !== undefined && behind[1] >= st.v) return false;
+  const dropped = Asks.dropBehind(seen, now, actor.accountId);
   if (
     question === undefined ||
-    question[1] >= st.v ||
-    question[3] !== actor?.accountId ||
+    (!dropped && question[1] >= st.v) ||
+    question[3] !== actor.accountId ||
     Asks.awaited(now) === undefined
   )
-    return false;
-  now[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
-  seen[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    return dropped;
+  const version = Math.max(question[1], st.v);
+  now[Asks.ANSWER] = ["", version, Asks.TOOK_BACK];
+  seen[Asks.ANSWER] = ["", version, Asks.TOOK_BACK];
   return true;
+}
+
+/**
+ * Somebody asks a person something where another's question may wait already (githost#1162): the one they'd replace is
+ * kept behind theirs. Theirs is kept there itself where it comes late, after a newer one or the end of one, and then it's
+ * true: what the slot holds of it is new. Whether it's over already is `inOrder`'s to say.
+ */
+function askedToo(
+  context: Ctx.Context,
+  row: SlotsSql.SlotRow | undefined,
+  seen: Held,
+  now: Held,
+  st: Inbox.SlotState,
+  d: Inbox.Delivery,
+): boolean {
+  const self = context.entity.accountId;
+  const where = st.now[Asks.ANSWER] ?? "";
+  const asker = d.actor?.accountId;
+  const newest = now[Asks.ANSWER];
+  if (
+    row === undefined ||
+    newest === undefined ||
+    where === "" ||
+    where === Inbox.TAKEN_BACK ||
+    asker === undefined ||
+    isAgentId(self)
+  )
+    return false;
+  if (newest[1] >= st.v) {
+    if (
+      newest[1] === st.v ||
+      newest[3] === asker ||
+      (now[Asks.behindKey(asker)]?.[1] ?? 0) >= st.v
+    )
+      return false;
+    Asks.keepBehind(seen, now, {
+      by: asker,
+      at: d.at,
+      where,
+      version: st.v,
+      tag: d.reason ?? row.reason,
+    });
+    return true;
+  }
+  const [asked, version, tag, held] = newest;
+  const words = wroteOf(asked, now[asked]?.[0] ?? "");
+  const by = held ?? words?.by;
+  if (
+    asked !== "" &&
+    version > row.askDone &&
+    by !== undefined &&
+    by !== asker &&
+    by !== self &&
+    Asks.newestAskedAt(now) === undefined
+  )
+    Asks.keepBehind(seen, now, {
+      by,
+      // The slot's own time is of the newest thing asked there, which may be a mention that asks nothing.
+      at:
+        (row.ask === "mention" && Asks.askedIn("mention", now) === version
+          ? row.askAt
+          : words?.at) ??
+        row.askAt ??
+        row.at,
+      where: asked,
+      version,
+      tag,
+    });
+  Asks.dropBehind(seen, now, asker);
+  return false;
 }
 
 /**
@@ -578,7 +671,7 @@ function deliverSlot(
       : Asks.overOf({ now, ask: row.ask, askAt: row.askAt });
   if (over !== null) Asks.keepOver(seen, now, over);
   const waiting = row !== undefined && differing(seen, now).length > 0;
-  let moved = false;
+  let moved = askedToo(context, row, seen, now, st, d);
   let earlier = false;
   for (const [k, value] of Object.entries(st.now)) {
     if (k === Asks.ANSWER && value === Inbox.TAKEN_BACK) {
@@ -642,6 +735,7 @@ function deliverSlot(
     const old = row === undefined ? undefined : stored(row.watch, watchMatchOf);
     watch = old === undefined ? d.watch : widen(old, d.watch);
   }
+  const since = Asks.inOrder(seen, now, row?.askDone ?? 0, st.v);
   forgetWords(seen, now);
   const ask = Asks.askOf({
     reason,
@@ -672,7 +766,9 @@ function deliverSlot(
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
-    ask: row === undefined ? ask : askWritten(row.ask, ask, held, now),
+    ...(row === undefined
+      ? { ask, askAt: d.at }
+      : askInOrder(row.ask, ask, held, now, since, d.at)),
     firstAt,
     due,
     at: d.at,
@@ -715,7 +811,7 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   }
   wroteThere(seen, now, st, d.at);
   answered(seen, now);
-  keepLook(sql, row, seen, now, t);
+  keepLook(sql, row, seen, now, t, st.v);
 }
 
 /** Keep what a look left of the slot; with nothing newer pending, it's closed and its thread read. */
@@ -725,10 +821,13 @@ function keepLook(
   seen: Held,
   now: Held,
   t: number,
+  version: number,
 ): void {
   const { key } = row;
+  const since = Asks.inOrder(seen, now, row.askDone, version);
   const open = differing(seen, now).length > 0;
-  SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
+  const { ask, askAt } = rowAskInOrder(row, seen, now, since, t);
+  SlotsSql.look(sql, key, seen, now, t, open, ask, askAt);
   if (open) return;
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
@@ -789,15 +888,26 @@ function judgedElsewhere(
   );
   let moved = false;
   const question = now[Asks.ANSWER];
-  if (
+  const over = { at: by.at, answered: !by.closed };
+  const behind = Asks.alsoAwaited(now, row.askDone).find(
+    (q) => q.by === by.from && q.at <= by.at,
+  );
+  if ((by.done || by.gone) && behind !== undefined) {
+    Asks.dropBehind(seen, now, by.from);
+    Asks.keepOver(seen, now, over, by.from);
+    if (reads) wrote.add(behind.version);
+    moved = true;
+  } else if (
     (by.done || by.gone) &&
     question?.[3] === by.from &&
     Asks.awaited(now) !== undefined &&
     // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
-    (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
+    (Asks.newestAskedAt(now) ??
+      (row.ask === "mention" ? (row.askAt ?? row.at) : row.at)) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
-    Asks.keepOver(seen, now, { at: by.at, answered: !by.closed }, by.from);
+    Asks.dropBehind(seen, now, by.from);
+    Asks.keepOver(seen, now, over, by.from);
     if (reads) wrote.add(question[1]);
     moved = true;
   }
@@ -807,7 +917,7 @@ function judgedElsewhere(
     seen[k] = [value, version, "r"];
     moved = true;
   }
-  if (moved) keepLook(context.sql, row, seen, now, t);
+  if (moved) keepLook(context.sql, row, seen, now, t, question?.[1] ?? 0);
 }
 
 /**
@@ -856,8 +966,16 @@ function rewriteKey(
     const asker = now[Asks.ANSWER]?.[3];
     now[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
     seen[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
-    if (asker !== undefined)
+    if (asker !== undefined) {
+      Asks.dropBehind(seen, now, asker);
       Asks.keepOver(seen, now, { at: t, answered: false }, asker);
+    }
+    held = true;
+  }
+  for (const { by, where } of Asks.alsoAwaited(now)) {
+    if (st.now[where] !== "") continue;
+    Asks.dropBehind(seen, now, by);
+    Asks.keepOver(seen, now, { at: t, answered: false }, by);
     held = true;
   }
   for (const [k, value] of Object.entries(st.now)) {
@@ -887,6 +1005,8 @@ function rewriteKey(
     else renewed = true;
   }
   if (!held && !said) return;
+  const since = Asks.inOrder(seen, now, row.askDone, st.v);
+  const { ask, askAt } = rowAskInOrder(row, seen, now, since, t);
   // An edit says the whole text again, also of one whose whole had been dropped.
   forgetWholes(seen, now);
   const thread = ThreadsSql.selectByKey(sql, key);
@@ -903,8 +1023,8 @@ function rewriteKey(
     // As it is now: whether the settle asks for access is its visibility's to say.
     repo: repo === null ? row.repo : JSON.stringify(repo),
     due: again ? t : null,
-    ask: rowAsk(row, seen, now),
-    t,
+    ask,
+    askAt,
   });
   if (again) settleAt(sql, t);
   if (!said || !open) return;
@@ -958,16 +1078,12 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   if (!moved) return;
   answered(seen, now);
   // Asked when it happened, as what a delivery asks is, so the two are in one order.
-  SlotsSql.quiet(
-    sql,
-    key,
+  keepQuiet(sql, row, seen, now, {
+    version: st.v,
+    at: d.at,
     // The agent's next step has a title of its own.
-    step ? JSON.stringify(d.subject) : undefined,
-    seen,
-    now,
-    rowAsk(row, seen, now),
-    d.at,
-  );
+    subject: step ? JSON.stringify(d.subject) : undefined,
+  });
   if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
   // What was said of an agent is over, and it said nothing else. One still settling is withdrawn as it settles.
   if (
@@ -1029,16 +1145,61 @@ function followSlot(context: Ctx.Context, d: Inbox.Delivery): void {
     now[k] = [value, st.v, n0?.[2] ?? row.reason];
     moved = true;
   }
-  if (moved)
-    SlotsSql.quiet(
-      sql,
-      key,
-      undefined,
-      seen,
-      now,
-      rowAsk(row, seen, now),
-      d.at,
-    );
+  if (moved) keepQuiet(sql, row, seen, now, { version: st.v, at: d.at });
+}
+
+/** Keep facets that are no news to the owner, with what's asked of them put in order. */
+function keepQuiet(
+  sql: Ctx.Context["sql"],
+  row: SlotsSql.SlotRow,
+  seen: Held,
+  now: Held,
+  by: {
+    /** Of what changed them, and when it happened. */
+    readonly version: number;
+    readonly at: number;
+    /** What the slot is about from now on, where that's another thing. */
+    readonly subject?: string | undefined;
+  },
+): void {
+  const since = Asks.inOrder(seen, now, row.askDone, by.version);
+  const { ask, askAt } = rowAskInOrder(row, seen, now, since, by.at);
+  SlotsSql.quiet(sql, row.key, by.subject, seen, now, ask, askAt);
+}
+
+/** Everybody whose question waits on the owner there. */
+function askersOf(row: SlotsSql.SlotRow): readonly number[] {
+  const now = SlotsSql.heldOf(row.now);
+  const newest = now[Asks.ANSWER];
+  return [
+    ...(Asks.awaited(now) !== undefined &&
+    newest?.[3] !== undefined &&
+    newest[1] > row.askDone
+      ? [newest[3]]
+      : []),
+    ...Asks.alsoAwaited(now, row.askDone).map((q) => q.by),
+  ];
+}
+
+/** What `by` asked there waits no more, and everybody else's question does: the owner blocked them (githost#1176). */
+function endAsked(
+  context: Ctx.Context,
+  row: SlotsSql.SlotRow,
+  by: readonly number[],
+  t: number,
+): void {
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  const version = now[Asks.ANSWER]?.[1] ?? 0;
+  for (const asker of by) {
+    if (now[Asks.ANSWER]?.[3] === asker) {
+      now[Asks.ANSWER] = ["", version, Asks.CLOSED];
+      seen[Asks.ANSWER] = now[Asks.ANSWER];
+    }
+    Asks.dropBehind(seen, now, asker);
+    Asks.keepOver(seen, now, { at: t, answered: false }, asker);
+  }
+  keepQuiet(context.sql, row, seen, now, { version, at: t });
 }
 
 /**
@@ -1082,6 +1243,7 @@ function openQuietly(
       now,
       done: 0,
     }),
+    askAt: d.at,
     firstAt: null,
     due: null,
     at: d.at,
@@ -2900,7 +3062,10 @@ function sayersOf(row: SlotsSql.SlotRow): readonly number[] {
     const by = id ?? last;
     if (by !== undefined) ids.add(by);
   };
-  if (Asks.isAskKind(row.ask)) say(Asks.askedBy(row.ask, now));
+  if (Asks.isAskKind(row.ask)) {
+    say(Asks.askedBy(row.ask, now));
+    for (const asker of askersOf(row)) ids.add(asker);
+  }
   for (const k of differing(SlotsSql.heldOf(row.seen), now)) {
     // Beside the words they come with, which say whose they are.
     if (k === "comments" || k === "mention") continue;
@@ -2943,7 +3108,63 @@ const askWritten = (
     ? next
     : SlotsSql.askChange(ask, next);
 
-/** What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), as askWritten says it. */
+/** What a slot's `ask` and `ask_at` are written as; no `ask`, and both stay. */
+interface AskToWrite {
+  readonly ask: Inbox.AskKind | null | undefined;
+  readonly askAt: number;
+}
+
+/**
+ * As askWritten, once the questions were put in order (Asks.inOrder): where one moved up, it was asked at `since`, and
+ * its place among what's ready is by that. Under another ask, that one's place stays its own.
+ */
+const askInOrder = (
+  held: string | null,
+  next: Inbox.AskKind | null,
+  before: Held,
+  now: Held,
+  since: number | undefined,
+  t: number,
+): AskToWrite =>
+  since === undefined
+    ? { ask: askWritten(held, next, before, now), askAt: t }
+    : next === "mention"
+      ? { ask: next, askAt: since }
+      : { ask: SlotsSql.askChange(held, next), askAt: t };
+
+const rowAskInOrder = (
+  row: SlotsSql.SlotRow,
+  seen: Held,
+  now: Held,
+  since: number | undefined,
+  t: number,
+): AskToWrite =>
+  since === undefined
+    ? { ask: rowAsk(row, seen, now), askAt: t }
+    : askInOrder(
+        row.ask,
+        readyOn(row, seen, now),
+        SlotsSql.heldOf(row.now),
+        now,
+        since,
+        t,
+      );
+
+/** What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts). */
+const readyOn = (
+  row: Pick<SlotsSql.SlotRow, "reason" | "subject" | "askDone">,
+  seen: Held,
+  now: Held,
+): Inbox.AskKind | null =>
+  Asks.askOf({
+    reason: row.reason,
+    subjectType: subjectOf(parseText(row.subject))?.type ?? "",
+    seen,
+    now,
+    done: row.askDone,
+  });
+
+/** The same, as askWritten says it. */
 function rowAsk(
   row: {
     readonly reason: string;
@@ -2957,13 +3178,7 @@ function rowAsk(
 ): Inbox.AskKind | null | undefined {
   return askWritten(
     row.ask,
-    Asks.askOf({
-      reason: row.reason,
-      subjectType: subjectOf(parseText(row.subject))?.type ?? "",
-      seen,
-      now,
-      done: row.askDone,
-    }),
+    readyOn(row, seen, now),
     SlotsSql.heldOf(row.now),
     now,
   );
@@ -3066,6 +3281,8 @@ export {
   offer,
   pending,
   readSubjects,
+  askersOf as askers,
+  endAsked,
   sayersOf as sayers,
   setAside,
   unread,

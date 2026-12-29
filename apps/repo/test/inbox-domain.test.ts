@@ -11987,17 +11987,23 @@ describe("what's ready (GET /ready)", () => {
       });
     const read = (name: string) =>
       ok(name, "POST", "/subjects/read", as("person"), {
-        repoId: REPOS.personRepo,
-        type: "PullRequest",
-        id: "1",
+        subjects: [
+          { repoId: REPOS.personRepo, type: "PullRequest", number: 1 },
+        ],
       });
-    /** Whose questions still wait, by what they wrote. */
-    const waiting = async (name: string): Promise<string[]> =>
-      (await ready(name)).groups.flatMap((g) =>
+    /** Whose questions still wait and since when, the newest first. */
+    const waiting = async (name: string): Promise<[number | null, number][]> =>
+      (await ready(name, "?times=1&waiting=1")).groups.flatMap((g) =>
         g.asks.flatMap((a) =>
-          a.mentions.flatMap((m) =>
-            m.asks === true ? m.passages.map((p) => p.slice(6)) : [],
-          ),
+          a.asks
+            ? [
+                [a.by, ((a.at ?? 0) - T0) / 1_000] as [number | null, number],
+                ...(a.others ?? []).map((o): [number | null, number] => [
+                  o.by,
+                  (o.at - T0) / 1_000,
+                ]),
+              ]
+            : [],
         ),
       );
     const ends = (name: string, from: number, at: number) =>
@@ -12012,18 +12018,228 @@ describe("what's ready (GET /ready)", () => {
           from,
           at,
           done: true,
-          gone: false,
-          closed: false,
         },
       );
+
+    /** The owner writes there. */
+    const answers = (v: number): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, "mention", { answer: "" }, { answer: "" }),
+      look: true,
+      reason: null,
+      actor: { accountId: A.person, kind: "User", ownerId: null },
+      at: T0 + v * 1_000,
+    });
+    const takesBack = (v: number, actor: Inbox.ActorRef): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, "mention", { answer: "-" }, { answer: "" }),
+      actor,
+      at: T0 + v * 1_000,
+    });
+    const deleted = (v: number, id: number): Inbox.Delivery => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { ["wrote:comment:" + String(id)]: "" },
+        { ["wrote:comment:" + String(id)]: "" },
+      ),
+      rewrite: true,
+      reason: null,
+      at: T0 + v * 1_000,
+    });
+    const facets = (name: string): Promise<string> =>
+      runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ now: string }>("SELECT now_facets AS now FROM slots")
+            .one().now,
+      );
+    const first = bot(A.agent);
+    const second = bot(A.orgAgent);
 
     it("keeps a person's once the agent's that came after it is over", async () => {
       const name = await fresh("person");
       await deliver(name, asks(10, person));
-      await deliver(name, asks(12, bot(A.agent)));
+      await deliver(name, asks(12, first));
       await settle(name);
+      expect(await waiting(name)).toEqual([
+        [A.agent, 12],
+        [A.member, 10],
+      ]);
       await ends(name, A.agent, Date.now() + fake.skew);
       expect(kinds(await ready(name))).toEqual(["mention:1"]);
+      // By when it was asked, never when the other ended.
+      expect(await waiting(name)).toEqual([[A.member, 10]]);
+      await deliver(name, answers(20));
+      expect(await waiting(name)).toEqual([]);
+    });
+
+    it("quotes each of them, read or not, until it's answered", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, first));
+      await deliver(name, asks(14, second));
+      await settle(name);
+      await read(name);
+      // Somebody's word that asks nothing hides none of them.
+      await deliver(name, {
+        ...asks(16, person),
+        ...on(
+          REPOS.personRepo,
+          1,
+          16,
+          "mention",
+          { mention: "c-16", "wrote:comment:16": wroteBy(A.member, 16) },
+          { mention: "c-14", "wrote:comment:16": "" },
+        ),
+      });
+      const [ask] = (await ready(name)).groups.flatMap((g) => g.asks);
+      expect(ask?.mentions.map((m) => m.wrote.id)).toEqual([14, 12, 10, 16]);
+      expect(ask?.by).toBe(A.orgAgent);
+      expect(ask?.others?.map((o) => o.by)).toEqual([A.agent, A.member]);
+    });
+
+    it("ends each by itself: called done, taken back or deleted, whichever is the newest", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, first));
+      await deliver(name, asks(14, second));
+      const at = Date.now() + fake.skew;
+      await ends(name, A.agent, at);
+      expect((await waiting(name)).map(([by]) => by)).toEqual([
+        A.orgAgent,
+        A.member,
+      ]);
+      await deliver(name, asks(16, first));
+      await deliver(name, takesBack(17, second));
+      expect((await waiting(name)).map(([by]) => by)).toEqual([
+        A.agent,
+        A.member,
+      ]);
+      await deliver(name, takesBack(18, first));
+      expect(await waiting(name)).toEqual([[A.member, 10]]);
+      // One that moved up is taken back, or deleted, as any other.
+      await deliver(name, asks(20, second));
+      await deliver(name, deleted(21, 10));
+      expect(await waiting(name)).toEqual([[A.orgAgent, 20]]);
+      await deliver(name, asks(22, first));
+      await deliver(name, deleted(23, 22));
+      expect(await waiting(name)).toEqual([[A.orgAgent, 20]]);
+      await deliver(name, takesBack(24, second));
+      expect(await waiting(name)).toEqual([]);
+      expect(await facets(name)).not.toContain('"answer:');
+    });
+
+    it("brings back nothing put away with Done, once a newer one is over", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, first));
+      await settle(name);
+      const [thread] = (await threadsOf(name, "person")).threads;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(thread?.threadId) + "/done",
+        as("person"),
+      );
+      expect(await waiting(name)).toEqual([]);
+      await deliver(name, asks(14, second));
+      expect(await waiting(name)).toEqual([[A.orgAgent, 14]]);
+      await deliver(name, takesBack(15, second));
+      expect(await waiting(name)).toEqual([]);
+    });
+
+    it("ends what was asked by the time they wrote, handled late, and nothing asked since", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, first));
+      await deliver(name, asks(14, second));
+      await deliver(name, answers(13));
+      expect(await waiting(name)).toEqual([[A.orgAgent, 14]]);
+      // One that has moved up already, under a newer version than the answer's.
+      await deliver(name, asks(20, person));
+      await deliver(name, asks(22, first));
+      await deliver(name, takesBack(24, first));
+      expect(await waiting(name)).toEqual([
+        [A.member, 20],
+        [A.orgAgent, 14],
+      ]);
+      await deliver(name, answers(21));
+      expect(await waiting(name)).toEqual([]);
+    });
+
+    it("keeps one that comes late, after a newer one or its end", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(12, first));
+      await deliver(name, asks(10, person));
+      expect(await waiting(name)).toEqual([
+        [A.agent, 12],
+        [A.member, 10],
+      ]);
+      await deliver(name, takesBack(14, first));
+      await deliver(name, asks(13, second));
+      expect((await waiting(name)).map(([by]) => by).toSorted()).toEqual(
+        [A.member, A.orgAgent].toSorted(),
+      );
+      await deliver(name, answers(30));
+      await deliver(name, asks(29, first));
+      expect(await waiting(name)).toEqual([]);
+    });
+
+    it("reads a row the release before wrote to in between", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, first));
+      const older = (sets: Record<string, unknown>) =>
+        runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+          const { now } = state.storage.sql
+            .exec<{ now: string }>("SELECT now_facets AS now FROM slots")
+            .one();
+          const text = JSON.stringify({
+            ...(JSON.parse(now) as Record<string, unknown>),
+            ...sets,
+          });
+          state.storage.sql.exec(
+            "UPDATE slots SET now_facets = ?, seen_facets = ?",
+            text,
+            text,
+          );
+        });
+      // It ended the newest and knew of no other: the next thing there puts that right.
+      await older({ answer: ["", 14, "r"] });
+      await deliver(name, asks(16, second));
+      expect((await waiting(name)).map(([by]) => by)).toEqual([
+        A.orgAgent,
+        A.member,
+      ]);
+      // It kept that they wrote there, and the facet it didn't know stayed.
+      await older({
+        answer: ["", 18, "mention"],
+        ended: [String(T0 + 18_000), 18, "answer"],
+      });
+      await deliver(name, asks(20, second));
+      expect(await waiting(name)).toEqual([[A.orgAgent, 20]]);
+      await deliver(name, takesBack(21, second));
+      expect(await waiting(name)).toEqual([]);
+    });
+
+    it("lets agents' go before a person's, past as many as it keeps", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(1, person));
+      for (let i = 0; i < 24; i++)
+        await deliver(name, asks(2 + i, bot(A.agent + 100 + i)));
+      const still = await waiting(name);
+      expect(still).toHaveLength(21);
+      expect(still.at(-1)).toEqual([A.member, 1]);
+      expect(still[0]).toEqual([A.agent + 123, 25]);
+    });
+
+    it("keeps none in an agent's Inbox, whose askers the Tenant knows", async () => {
+      const name = await fresh("agent");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, second));
+      expect(await facets(name)).not.toContain('"answer:');
     });
   });
 
@@ -14957,6 +15173,45 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
       "Issue 4",
     ]);
     expect(await state()).toEqual(before);
+  });
+
+  it("ends what the blocked one asked and leaves what others ask there, whoever asked last (githost#1162)", async () => {
+    const asks = (n: number, v: number, actor: Inbox.ActorRef) =>
+      delivery(n, {
+        event: `q${String(n)}-${String(v)}`,
+        actor,
+        reason: "mention",
+        state: {
+          v,
+          now: { mention: "c-" + String(v), answer: "c-" + String(v) },
+          was: { mention: "", answer: "" },
+        },
+      });
+    const name = await fresh("person");
+    await deliver(name, asks(1, 10, member));
+    await deliver(name, asks(1, 12, bot));
+    await deliver(name, asks(2, 10, bot));
+    await deliver(name, asks(2, 12, member));
+    await deliver(name, asks(3, 10, bot));
+    await settle(name);
+    await block("person", A.stranger);
+    await ok(name, "POST", "/blocked", repoSvc("deliver"));
+    await settle(name);
+    const { groups } = (await ok(
+      name,
+      "GET",
+      "/ready",
+      as("person"),
+    )) as Inbox.ReadyAnswer;
+    expect(
+      groups
+        .flatMap((g) => g.asks)
+        .map((x) => [x.subject.number, x.by, x.others])
+        .toSorted(),
+    ).toEqual([
+      [1, A.member, undefined],
+      [2, A.member, undefined],
+    ]);
   });
 
   it("asks the primary whom its person blocks, when it puts away what waits", async () => {
