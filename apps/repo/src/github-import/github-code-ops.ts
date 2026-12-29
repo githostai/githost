@@ -52,6 +52,10 @@ import * as GithubRead from "./github-read.ts";
 const HEADS = "refs/heads/";
 const TAGS = "refs/tags/";
 
+/** Why the code of a project isn't brought where somebody has pushed. */
+const NOT_EMPTY =
+  "Somebody has pushed a branch or a tag to this repository already, and the code comes only into an empty one.";
+
 /** Trouble of GitHub's or ours, this many fetches in a row, stops it: each may have brought most of a large project. */
 const MAX_FAILED = 4;
 /** Until it asks again whether its turn has come. */
@@ -89,6 +93,24 @@ function brings(context: Repo.Context): boolean {
   );
 }
 
+/**
+ * One line as a copy's code begins to come and one as that ends, so the copies between the two can be found: going back
+ * to a release that doesn't know of them means stopping each first (githost#1180). Ids alone.
+ */
+function logCode(
+  context: Repo.Context,
+  run: string,
+  code: GithubImport.Code["state"],
+): void {
+  console.log(
+    JSON.stringify({
+      githubCode: code,
+      repo: `r${String(context.entity.repoId)}`,
+      run,
+    }),
+  );
+}
+
 /** The code of a copy just begun, or going on: to be fetched, already here, or this repository's own. In its transaction. */
 function begin(
   context: Repo.Context,
@@ -99,9 +121,10 @@ function begin(
   const { sql } = context;
   const row = GithubImportSql.select(sql);
   if (row === undefined) return;
-  if (isComing)
+  if (isComing) {
     GithubImportSql.setCode(sql, run, { ...COMING, heardAt: now }, null);
-  else if (GithubCode.codeOf(row)?.state === "missing")
+    logCode(context, run, "coming");
+  } else if (GithubCode.codeOf(row)?.state === "missing")
     // Pushed here since it stopped.
     GithubImportSql.setCode(sql, run, null, null);
 }
@@ -129,6 +152,7 @@ function drop(
     { ...code, ...how, state: "missing", inLine: undefined },
     null,
   );
+  logCode(context, row.run, "missing");
 }
 
 /** A fetch's job ended, its room and its pack let go. In the caller's transaction. */
@@ -364,15 +388,9 @@ async function fetchBegins(
   if (said > LARGEST_REPOSITORY)
     return { why: "code-too-large", code: { bytes: 0 } };
   if (RefsSql.hasRefs(sql) || PacksSql.selectJobRunning(sql)) {
-    // A tag pushed before the copy began is somebody's; a job that's ending makes way.
+    // A tag from before the copy, or a push that had begun by then, is somebody's; a job that's ending makes way.
     if (RefsSql.hasRefs(sql))
-      return {
-        why: "code-refused",
-        code: {
-          refused:
-            "This repository has a tag already, and the code comes only where there's nothing.",
-        },
-      };
+      return { why: "code-refused", code: { refused: NOT_EMPTY } };
     again(context, row, Date.now() + IN_LINE_MS, row.failed, true);
     return undefined;
   }
@@ -561,13 +579,29 @@ async function landing(
         code: { refused: judged.slice(0, MAX_REFUSED) },
       };
     }
-    return context.storage.transactionSync(() => {
-      const refused = isStill(context, row)
-        ? land(access, { row, fetch, brought, act, branch }, judged.verdict)
-        : undefined;
-      letRestGo();
-      return refused;
-    });
+    try {
+      const landed = context.storage.transactionSync(() => {
+        const at = isStill(context, row)
+          ? land(access, { row, fetch, brought, act, branch }, judged.verdict)
+          : "over";
+        letRestGo();
+        return at;
+      });
+      // A stop that came meanwhile has said so itself.
+      if (landed === "over") return undefined;
+      if (landed === undefined) logCode(context, row.run, "here");
+      return landed;
+    } catch (error) {
+      // Nothing of it was written, and the same bytes would fail the same way: from nothing again, and an end to that.
+      console.error(
+        failureLine(
+          `github-import: r${String(entity.repoId)}'s code not landed`,
+          error,
+        ),
+      );
+      context.storage.transactionSync(letRestGo);
+      return tryAgain(context, row, null);
+    }
   } catch (error) {
     context.storage.transactionSync(letRestGo);
     throw error;
@@ -636,7 +670,10 @@ function land(
   const now = Date.now();
   const { refs } = brought;
   countItems(refs.length);
-  if (RefsSql.hasRefs(sql)) throw new Error("github-import: a ref came first");
+  // A push asks whether it may as it opens, so one that opened before the copy began can land while the code is coming.
+  // What somebody pushed stays, and the copy is over: trying again would find the same.
+  if (RefsSql.hasRefs(sql))
+    return { why: "code-refused", code: { refused: NOT_EMPTY } };
   if (branch !== context.entity.defaultBranch)
     RefsOps.setDefault(context, branch, act, now);
   // Before its refs, so what follows a moved one finds what it holds.

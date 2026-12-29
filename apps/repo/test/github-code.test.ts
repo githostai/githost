@@ -13,7 +13,7 @@ import type {
 import { reads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { openBox } from "@githost/lib/sealed-box";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as GithubCode from "../src/github-import/github-code.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
@@ -636,6 +636,84 @@ describe("a project's code from GitHub", () => {
       await step(moved, world);
       expect(viewOf(context).stopped).toBe("access");
       expectNothingLeft(context, world);
+    });
+  });
+
+  it("ends, and keeps what was pushed, where a push that had begun before it lands first", async () => {
+    // Before the fetch begins, and once it has reported.
+    for (const reported of [false, true])
+      await inNew(async (context, world) => {
+        await start(context, world);
+        if (reported) {
+          await step(context, world);
+          await report(context, world, BROUGHT);
+        }
+        context.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
+          oid(9),
+        );
+        await step(context, world);
+        expect(viewOf(context)).toMatchObject({
+          state: "stopped",
+          stopped: "code-refused",
+          code: { refused: expect.stringContaining("already") as string },
+        });
+        expect(refs(context)).toEqual(["refs/heads/main"]);
+        expect(PacksSql.select(context.sql)).toEqual([]);
+        expect(PacksSql.selectJobRunning(context.sql)).toBe(false);
+        if (reported) {
+          expect(garbage(context)).toContain(jobOf(world).job.key);
+          expect(settled(context)).toContain("r1");
+        } else expect(world.started).toEqual([]);
+        await canStill(bare(context), actOf(OWNER), "contents:write");
+        expect(await step(context, world)).toBeUndefined();
+      });
+  });
+
+  it("says in the log when code begins to come, and when that's over", async () => {
+    const lines: unknown[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      if (typeof line === "string" && line.includes("githubCode"))
+        lines.push(JSON.parse(line));
+    });
+    try {
+      await inNew(async (context, world) => {
+        const repo = "r" + String(context.entity.repoId);
+        await start(context, world);
+        await GithubImportOps.stop(context);
+        await start(context, world);
+        await step(context, world);
+        await report(context, world, BROUGHT);
+        await step(context, world);
+        expect(lines).toMatchObject(
+          ["coming", "missing", "coming", "here"].map((githubCode) => ({
+            githubCode,
+            repo,
+          })),
+        );
+      });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("begins again when what came can't be written, and says so when it never can", async () => {
+    await inNew(async (context, world) => {
+      const twice = {
+        ...BROUGHT,
+        refs: [...BROUGHT.refs, { ...BROUGHT.refs[1], oid: oid(8) }],
+      } as FetchResult;
+      await start(context, world);
+      await step(context, world);
+      for (let i = 0; i < 4; i++) {
+        expect(viewOf(context).state).toBe("running");
+        await report(context, world, twice);
+        await step(context, world);
+        expectNothingLeft(context, world);
+        await step(context, world);
+      }
+      expect(world.started).toHaveLength(4);
+      expect(viewOf(context).stopped).toBe("trouble");
     });
   });
 

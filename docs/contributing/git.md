@@ -64,7 +64,11 @@ git's client here: the engine asks GitHub for every branch and tag, and takes th
   The person's token is sealed to the door for that one fetch, and the Container never has it.
 - **Its size is counted as it arrives.** GitHub's word for a project's size is only near, so it decides what machine is asked for and
   what room is held. The limit is what a repository here can be, or what its payer has left where that's less.
-- **Nobody else pushes meanwhile** (`arrives` in `can.ts`), so a landing never meets somebody's branch.
+- **No push begins meanwhile** (`arrives` in `can.ts`). One that had begun before the copy did can still land, since a push asks as
+  it opens: then what was pushed stays, the fetched pack goes, and the copy ends and says why.
+- **Its beginning and its end are each a line in the repository Worker's log,** `{"githubCode":"coming","repo":"r…","run":"…"}` and then
+  `here` or `missing`, for the same `run`. A `coming` with neither after it is a copy to stop before going back to a release that
+  doesn't fetch code: that release would leave it waiting, or finish it without its code. Once the new one is back, it can go on.
 - **The branches here are compared with GitHub's list in the transaction that writes them,** because somebody may delete the
   original on the strength of the page saying they came.
 
