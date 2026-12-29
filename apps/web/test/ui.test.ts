@@ -4452,6 +4452,10 @@ void describe("server rendering", () => {
     assert.match(beyond, /Past the page/);
     assert.match(beyond, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
     const run = await (await get("/acceptance/atlas/actions/runs/11")).text();
+    assert.match(
+      run,
+      /Started by<\/dt><dd[^>]*><a href="\/acceptance\/atlas\/actions\/runs\/12"[^>]*>Tests run 5<\/a>/,
+    );
     assert.match(run, /href="\/acceptance\/atlas\/actions\/jobs\/22"/);
     assert.match(run, /failed at Run tests/);
     // Its artifacts: a kept one downloads, an expired one is only named.

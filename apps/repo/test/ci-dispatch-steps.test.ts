@@ -283,12 +283,12 @@ describe("a dispatch of more jobs than a step registers", () => {
 
 describe("an older push's run that's registered after a newer one's", () => {
   /** An older push whose planning failed once, and a newer one whose run has the group by then. */
-  const late = async (cancelInProgress: boolean) => {
+  const late = async (cancelInProgress: boolean, queueMax = false) => {
     const w = await world();
     w.files = [
       workflow(
         {
-          concurrency: { group: "deploy", cancelInProgress },
+          concurrency: { group: "deploy", cancelInProgress, queueMax },
           jobs: { one: {}, two: {} },
         },
         path(0),
@@ -331,6 +331,15 @@ describe("an older push's run that's registered after a newer one's", () => {
       expect(older?.canceled).toEqual({ kind: "replaced", run: newer?.runId });
       expect((await rows(w)).map((r) => r.state)).toEqual(["sent", "sent"]);
     });
+
+  it("waits behind it with queue: max", async () => {
+    const w = await late(false, true);
+    expect(await runs(w)).toEqual([
+      ["B", path(0), null, 2],
+      ["A", path(0), null, 2],
+    ]);
+    expect(w.started).toHaveLength(2);
+  });
 });
 
 describe("a ci/dispatch step's rows", () => {

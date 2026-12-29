@@ -1,6 +1,7 @@
 // An agent's sessions, read on its Account (auth's session and budget clients) with the viewer's
 // seal: the agent pages (/agents/<name>, its sessions) and their live tail (/-/read/transcript).
 // auth decides who may read: the agent's owner and those it grants; anyone else gets its 404.
+import { chunkOf, type Chunk } from "@githost/rest/conversation";
 import { failureLine } from "@githost/lib/failure-line";
 import type * as Budget from "@githost/auth/budget";
 import * as Ending from "@githost/auth/ending";
@@ -97,22 +98,6 @@ export async function agentNamed(
   return atWork;
 }
 
-/** One chunk of a transcript, as /-/read/transcript answers it. */
-export interface TranscriptChunk {
-  readonly from: number;
-  readonly text: string;
-  /** The `from` for the chunk after it; null: the end so far. */
-  readonly next: number | null;
-  /** The `before` for the one that ends where this one starts; null: nothing earlier is kept. */
-  readonly before: number | null;
-  /** The session closed it: nothing more will come. */
-  readonly final: boolean;
-  /** The byte this chunk reaches: where a live tail asks next once `next` is null. */
-  readonly end: number;
-  /** The rest isn't here: githost's plugin on the computer it ran on is too old to send it (#752). */
-  readonly pluginOld: boolean;
-}
-
 /** How many of the agent's latest shown acts a session page reads. */
 const ACTS_SHOWN = 50;
 
@@ -126,15 +111,13 @@ export type ChunkAt =
   | { readonly at: number }
   | { readonly latest: true };
 
-const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
-
 /** Transcript `session`'s page at `at`, on agent `id`'s Account. */
 export async function transcriptPage(
   s: Services,
   id: number,
   session: string,
   at: ChunkAt,
-): Promise<TranscriptChunk> {
+): Promise<Chunk> {
   const page: Session.TranscriptPage = await s.withSeal(async (on) => {
     s.budget.spend("auth transcript page");
     return SessionClient.getTranscript(
@@ -149,32 +132,7 @@ export async function transcriptPage(
         : at,
     );
   });
-  // auth cuts a page at a character; a chunk ends at a line, so its next one starts a whole line
-  // (the lines past the last newline come again with it). A page with no newline at all stays whole.
-  const cut = page.next === null ? -1 : page.text.lastIndexOf("\n");
-  if (page.next !== null && cut >= 0) {
-    const dropped = page.text.slice(cut + 1);
-    const next = page.next - bytesOf(dropped);
-    return {
-      from: page.from,
-      text: page.text.slice(0, cut + 1),
-      next,
-      before: page.before,
-      final: page.final,
-      end: next,
-      pluginOld: page.pluginOld,
-    };
-  }
-  return {
-    from: page.from,
-    text: page.text,
-    next: page.next,
-    before: page.before,
-    final: page.final,
-    // Where auth says the next page starts, else what this one holds.
-    end: page.next ?? page.from + bytesOf(page.text),
-    pluginOld: page.pluginOld,
-  };
+  return chunkOf(page);
 }
 
 /** The tail's read: agent `login`'s transcript `session` at `at`. */
@@ -183,7 +141,7 @@ export async function transcriptChunk(
   login: string,
   session: string,
   at: ChunkAt,
-): Promise<TranscriptChunk> {
+): Promise<Chunk> {
   const agent = await agentNamed(s, login, "retired-too");
   return transcriptPage(s, agent.id, session, at);
 }
@@ -491,7 +449,7 @@ export interface SessionPage {
   /** The agent's budget, while this is its live session; null otherwise or with none. */
   readonly budget: WebBudget | null;
   /** Null where the viewer may see the session and not what's said in it. */
-  readonly transcript: TranscriptChunk | null;
+  readonly transcript: Chunk | null;
   /** With no transcript: the agent answers to the viewer, and only since the conversation began. */
   readonly answersSince: boolean;
   /** With no transcript: who deleted it for good, and when. */
@@ -561,7 +519,7 @@ export async function sessionPage(
     d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
     readAbout(s, agent),
     transcriptPage(s, agent.id, id, at).catch(
-      (e: unknown): TranscriptChunk | null | "deleted" => {
+      (e: unknown): Chunk | null | "deleted" => {
         if (e instanceof HttpError && e.status === 404) return null;
         // Deleted for good by a person (requirements §7): said as that, not as unreadable.
         if (e instanceof HttpError && e.status === 410) return "deleted";

@@ -226,7 +226,11 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
   revoked or restored; `role` given or taken; `may-start`; `goal` set; `stop`; `funds`; `creator`), `by` whom (null: nobody, and
   `why` says what it followed from), through which `session`, and the whole of it `before` and
   `after`, as ids and numbers. Entries one press made share `act`. An act is listed from when githost
-  began auditing that kind.
+  began auditing that kind. In one agent's timeline, an act that gave it a goal also has that `goal`:
+  `{"id", "sentence", "body", "issue"}`, `body` its brief. You have it as you have the agent's
+  [goal history](accounts.md#an-agents-goal), whose `id` it is: `body` is null where the brief isn't yours to read,
+  and there's no `goal` where the history isn't. Where words that are yours to read aren't here, `goals_unread` says why:
+  githost couldn't read them just then, or the page is too long to have them all.
 - **`session`**: each change in how one of its sessions stands: `state` and `cause` as in
   `session_now` above, and `first`, true where the session began. Who stopped it is the `act` beside
   it. A sleep and a wake within one session for no named cause aren't listed, nor are its starting
@@ -268,7 +272,7 @@ chain and its owner can also read here, in its stream. A message between two peo
 
 The same, merged, for several agents: for an agent, the agents it made; for a person or an
 organization, every agent it owns, for its owners. It covers at most 100 agents, whoever spoke last
-first.
+first. An act that gave a goal has no words here: read that agent's own timeline.
 
 ## GET /api/v3/repos/{owner}/{repo}/agent-statuses
 

@@ -410,6 +410,15 @@ impl OwnCodespace {
         if let Some(image) = missing {
             out += &format!("{}\n", not_its_image(image));
         }
+        if let (Some(dc), Some(w)) = (&k.devcontainer, &k.workspace)
+            && dc.image_missing.is_some()
+        {
+            out += &format!(
+                "Its repository describes a machine of its own in {}. To start it here, in Docker: devcontainer up {}\n",
+                dc.path,
+                devcontainer::up_args(w, &dc.path)
+            );
+        }
         out += &match &k.setup {
             Setup::Cloning if k.workspace.is_some() => format!("{HISTORY_COMING}\n"),
             // While it's cloned, the terminal says so itself (first_shell.rs).

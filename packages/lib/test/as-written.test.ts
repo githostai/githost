@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asWritten } from "../src/lib/as-written.ts";
+import { asWritten } from "../src/as-written.ts";
 
 void test("what somebody pasted shows as they wrote it, without Claude Code's wrapper", () => {
   assert.equal(

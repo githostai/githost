@@ -307,6 +307,34 @@ export function unrun(files: readonly string[]): string[] {
   );
 }
 
+/**
+ * The suites that build an image and run its own tests in it, among those a change reaches. Outside the image cargo passes
+ * over those tests as "ignored", in the middle of a green log: a runner image that didn't work landed so (2026-12-28).
+ */
+export function imageSuites(
+  files: readonly string[],
+): ("job-image" | "codespace")[] {
+  const suites: ("job-image" | "codespace")[] = [];
+  if (
+    files.some((f) =>
+      /^crates\/runner\/(?:Dockerfile$|src\/|tests\/(?:Dockerfile$|image|e2e\.rs$))/.test(
+        f,
+      ),
+    )
+  )
+    suites.push("job-image");
+  // What the agents' image alone holds: its Dockerfile, and the scripts and settings it copies in.
+  if (
+    files.some((f) =>
+      /^crates\/githostd\/(?:Dockerfile$|[^/]+\.sh$|browsers\/(?!.*\.test\.ts$))/.test(
+        f,
+      ),
+    )
+  )
+    suites.push("codespace");
+  return suites;
+}
+
 /** A typed client of one Worker's object, which other Workers call it through. */
 const CLIENT = /^(apps\/[^/]+)\/src\/.*-client\.ts$/;
 

@@ -70,6 +70,8 @@ interface PlanStart {
 interface PlanGroup {
   readonly group: string;
   readonly cancelInProgress: boolean;
+  /** `queue: max`: it stays in line when a newer one arrives. */
+  readonly queueMax?: boolean | undefined;
 }
 
 /** The call of a reusable workflow a job is part of: one combination of the calling job (plan.rs CallOf). */

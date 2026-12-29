@@ -1,3 +1,4 @@
+import { bytesSaid } from "@githost/lib/bytes";
 import { zoneDays } from "@githost/lib/zone-days";
 
 export const short = (oid: string | null | undefined, n = 8) =>
@@ -260,11 +261,7 @@ export function relativeWords(ms: number, now = Date.now()): string {
 
 /** A size for people, in thousands, as pushes, plans and what storage counts say it: 4,200,000 bytes are 4.2 MB. */
 export function bytes(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "";
-  if (n < 1e3) return `${n} B`;
-  if (n < 999_950) return `${Number((n / 1e3).toFixed(1))} kB`;
-  if (n < 999_950_000) return `${Number((n / 1e6).toFixed(1))} MB`;
-  return `${Number((n / 1e9).toFixed(1))} GB`;
+  return n === null || n === undefined ? "" : bytesSaid(n);
 }
 
 export function hue(name: string): number {

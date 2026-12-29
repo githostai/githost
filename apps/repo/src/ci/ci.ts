@@ -126,6 +126,14 @@ interface RunRef extends Repo.Ref {
   readonly runId: number;
 }
 
+/** The run that started another, named as it was then. */
+interface CiStartedBy {
+  readonly runId: number;
+  /** Its workflow's name, and its number among that one's. */
+  readonly workflow: string;
+  readonly number: number;
+}
+
 interface RunVal extends RunRef, Repo.Versioned {
   readonly workflowId: number;
   readonly workflowPath: string;
@@ -153,6 +161,8 @@ interface RunVal extends RunRef, Repo.Versioned {
   readonly noSecrets: string | null;
   /** The reusable workflows its latest attempt calls in repositories on github.com, and the commits they were read at. */
   readonly called: readonly CiCalledFrom[];
+  /** The run that started it (`on: workflow_run`); null for any other. */
+  readonly after: CiStartedBy | null;
   readonly dispatch: CiDispatchState | null;
   /** The pulls whose head this run is for (numbers). */
   readonly pulls: readonly number[];
@@ -806,6 +816,7 @@ interface CiWorkflowDispatched {
 }
 
 export type {
+  CiStartedBy as StartedBy,
   CiCancelWhy as CancelWhy,
   CiCalledFrom as CalledFrom,
   CiWait as Wait,
