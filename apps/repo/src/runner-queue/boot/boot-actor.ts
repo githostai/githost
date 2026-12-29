@@ -20,6 +20,7 @@
 //   waits then, which is what it would have started.
 // - await ports.boot: requests run meanwhile; the container may take the job, or another may be
 //   queued. After it, what waits is read afresh.
+import { DEFAULT_AGENT_IMAGE } from "@githost/lib/agent-image";
 import { wordsShown } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import type { Cause } from "@githost/lib/causes";
@@ -307,7 +308,12 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     ownerId,
     ...user,
     ...(size === null ? {} : { size }),
-    ...(image === null ? {} : { image }),
+    // An agent's is always said: the engine keeps the last it heard, which may be a base its repository no longer asks for.
+    ...(image !== null
+      ? { image }
+      : context.entity.kind === "container"
+        ? { image: DEFAULT_AGENT_IMAGE }
+        : {}),
     ...(presses && !ending ? { pressed: presses } : {}),
   });
   const after = Date.now();

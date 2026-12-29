@@ -52,6 +52,10 @@ async function startCloning(
     readonly stranger?: Stranger;
     /** Chosen for its person's codespace, which brings its own machine. */
     readonly inCodespace?: boolean;
+    /** What the file says, or that there's none; left out, one that names a base. */
+    readonly file?: string | null;
+    /** The image the start names. */
+    readonly image?: "web";
   } = {
     only: null,
   },
@@ -72,13 +76,14 @@ async function startCloning(
   const made = await devcontainerStart(
     ".devcontainer/devcontainer.json",
     "c".repeat(40),
-    '{"image": "mcr.microsoft.com/devcontainers/typescript-node:22"}',
+    home.file ??
+      '{"image": "mcr.microsoft.com/devcontainers/typescript-node:22"}',
   );
   await runInDurableObject(
     env.RepoDomain.getByName("r" + String(SITE)),
     async (_instance, state) =>
       state.storage.put({
-        devcontainer: made,
+        devcontainer: home.file === null ? null : made,
         stranger: home.stranger ?? null,
         hidden: home.hidden === true,
       }),
@@ -101,6 +106,7 @@ async function startCloning(
       fresh: false,
       resume: false,
       ...(repos === undefined ? {} : { repos }),
+      ...(home.image === undefined ? {} : { image: home.image }),
     },
   );
   expect(started.status).toBe(202);
@@ -692,6 +698,31 @@ describe("a start's pick", () => {
     const { sent } = await startCloning(["mona/site", "mona/other"]);
     expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
     expect(sent).not.toMatchObject({ body: { spec: { devcontainer: {} } } });
+  });
+
+  it.each([
+    ["the base its file names", {}, { base: "devcontainers/typescript-node" }],
+    [
+      "that a Dockerfile is no base",
+      { file: '{"build": {"dockerfile": "Dockerfile"}}' },
+      { base: null },
+    ],
+    ["that no file is no base", { file: null }, { base: null }],
+    [
+      "the image the start names, and nothing of its file's",
+      { image: "web" as const },
+      { image: "web" },
+    ],
+  ])("tells the container's queue %s", async (_, home, says) => {
+    const { sent } = await startCloning(["mona/site"], { only: null, ...home });
+    const { image, base } = (
+      sent as { body: { container: { image?: unknown; base?: unknown } } }
+    ).body.container;
+    expect({ image, base }).toEqual({
+      image: undefined,
+      base: undefined,
+      ...says,
+    });
   });
 
   it("passes an image on to the container's queue, and refuses one for a computer", async () => {

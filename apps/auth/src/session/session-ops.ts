@@ -38,7 +38,11 @@ import {
 } from "@githost/lib/causes";
 import { type DeletedWith, lostThere } from "@githost/lib/codespace-deleted";
 import { largerSize } from "@githost/lib/codespace-machines";
-import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
+import {
+  agentImagesSaid,
+  isAgentImage,
+  type AgentImage,
+} from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
@@ -3854,13 +3858,19 @@ async function withDevcontainer(
   const noteRepo = (id: number | null): void => {
     if (container !== undefined) noteMachineRepo(context, id);
   };
+  // The base its file asks for, or that none does, so one an earlier file asked for goes (#1204). An image the start
+  // named wins over the file's, as a machine type named at create does.
+  const onBase = (base: AgentImage | null): Pick<PrepareJob, "container"> =>
+    container === undefined || container.image !== undefined
+      ? {}
+      : { container: { ...container, base } };
   const of =
     goal !== undefined && "repo" in goal
       ? goal.repo
       : onlyRepo(spec.repos, context.env.PUBLIC_ORIGIN);
   if (of === undefined) {
     noteRepo(null);
-    return job;
+    return { ...job, ...onBase(null) };
   }
   const [owner = "", name = ""] = of.split("/");
   const repo = await repoByName(context.directory, owner, name);
@@ -3912,18 +3922,16 @@ async function withDevcontainer(
           },
         };
   const setup = read.devcontainer;
-  if (setup === null || container === undefined) return begun;
+  if (container === undefined) return begun;
+  if (setup === null) return { ...begun, ...onBase(null) };
   if (setup.size !== undefined) noteMachineSizeAtLeast(context, setup.size);
   return {
     ...begun,
     spec: { ...begun.spec, devcontainer: setup.devcontainer },
     container: {
       ...container,
+      ...onBase(setup.image ?? null).container,
       ...(setup.size === undefined ? {} : { sizeAtLeast: setup.size }),
-      // An image the start named wins over the file's, as a machine type named at create does.
-      ...(setup.image === undefined || container.image !== undefined
-        ? {}
-        : { image: setup.image }),
     },
   };
 }

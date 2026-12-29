@@ -392,6 +392,8 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 ### The machine a repository describes
 
+**The base a file names is kept apart from the image a start chose** (githost#1204). An agent's row has both: `base`, which every start that reads the file sets or clears, and `image`, which stays until a start names another. The base runs while there is one. The one to run is said at every boot, since the engine keeps the last image it heard. A start that can't read the file leaves the base as it was.
+
 **A file that asks for an image githost hasn't built applies nothing to githost's own.** Its features and commands were written for that image: run here they'd fail, or leave a half-made copy of what the real machine then makes in the same clone. lib's `devcontainer.ts` empties them, so nothing after it has to know, and keeps only the size. `imageMissing` says which kind it was, the agent is told the two commands (`image_missing_note`), and the page has an Image row.
 
 **The agent starts that machine, and githostd doesn't.** The official CLI builds it, in Docker, in the agent's own container. Built at every wake it would cost minutes on machines whose agent only answers a comment, and it would run a repository's Dockerfile that nobody asked for. What was measured and what else was considered is on githost/githost#572.
