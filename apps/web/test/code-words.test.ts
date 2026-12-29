@@ -8,6 +8,7 @@ import {
   hereWords,
   onlyThereWords,
   quietSince,
+  saidNow,
   shareOf,
   submodulesLeft,
 } from "../src/lib/repo/code-words.ts";
@@ -26,15 +27,36 @@ void test("a share only where GitHub said how much there is, and never all of it
   );
 });
 
-void test("one that waits its turn says so, and isn't taken for a stuck one", () => {
+void test("one that waits its turn says so", () => {
+  assert.equal(comingWords(undefined, true).now, "Waiting for its turn");
+});
+
+void test("where nobody can say how far it is, it's on its way, and never quiet", () => {
+  // What's kept is from when the fetch began, however long ago that was.
+  const kept = {
+    state: "coming",
+    step: "asking",
+    bytes: 0,
+    heardAt: 5,
+  } as const;
+  assert.equal(saidNow(kept, undefined), undefined);
+  assert.equal(saidNow(kept, kept), undefined);
   assert.equal(
-    comingWords({ step: "asking", bytes: 0, inLine: true }).now,
-    "Waiting for its turn",
-  );
-  assert.equal(
-    quietSince({ state: "coming", heardAt: 0, inLine: true }, 9_000_000),
+    saidNow(kept, { ...kept, state: "here", heardAt: 9 }),
     undefined,
   );
+  assert.equal(comingWords(undefined).now, "The code is on its way");
+  assert.equal(quietSince(undefined, 9_000_000), undefined);
+  const objects = { arrived: 6, of: 10 };
+  const far = saidNow(kept, {
+    ...kept,
+    step: "fetching",
+    objects,
+    bytes: 7,
+    heardAt: 9,
+  });
+  assert.deepEqual(far, { step: "fetching", objects, bytes: 7, heardAt: 9 });
+  assert.equal(comingWords(far).now, "60% of the code has arrived");
 });
 
 void test("without a total it says only that it's arriving", () => {
@@ -48,14 +70,10 @@ void test("without a total it says only that it's arriving", () => {
   );
 });
 
-void test("silence is said, while it's coming and not after", () => {
+void test("silence is said, once its machine has said nothing for minutes", () => {
   const now = 10 * 60_000;
-  assert.equal(
-    quietSince({ state: "coming", heardAt: now - 60_000 }, now),
-    undefined,
-  );
-  assert.equal(quietSince({ state: "coming", heardAt: 0 }, now), 0);
-  assert.equal(quietSince({ state: "here", heardAt: 0 }, now), undefined);
+  assert.equal(quietSince({ heardAt: now - 60_000 }, now), undefined);
+  assert.equal(quietSince({ heardAt: 0 }, now), 0);
 });
 
 void test("branches and tags, and no tags where there are none", () => {
