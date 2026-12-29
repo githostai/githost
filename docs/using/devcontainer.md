@@ -124,6 +124,9 @@ sets the machine's size.
 
 A Compose file with no `devcontainer.json` runs the same way: `docker compose up -d`.
 
+On a machine made from one of the common bases, githost has already applied the file, so it has `docker` and not
+`devcontainer`.
+
 A Dockerfile or a Compose file runs with full access to the machine it's started on. The agent is told to start those on
 the repository's own branches, and somebody else's pull request's once it has read what that changes in them.
 
