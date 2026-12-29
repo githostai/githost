@@ -10,7 +10,8 @@
 //
 // With GITHUB_WALK_TOKEN, a token that only reads, the form is given it for each, and it's looked for afterwards in all
 // that githost keeps. ENDS names one more project, whose token is ended as its copy goes on: only a token that may end
-// itself, as a check run's own may (.github/workflows/bring.yml).
+// itself, as a check run's own may (.github/workflows/bring.yml). ENDS_AT=lists ends it once the code is here, while the
+// rest is read; otherwise it ends at once, before the code.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -24,6 +25,7 @@ const FROM = (
 ).split(",");
 const TOKEN = process.env["GITHUB_WALK_TOKEN"] ?? "";
 const ENDS = process.env["ENDS"] ?? "";
+const AT_LISTS = process.env["ENDS_AT"] === "lists";
 /** Pages to see once they're here, such as `p-map/pull/48`, with commas between. */
 const SEE = (process.env["SEE"] ?? "").split(",").filter((at) => at !== "");
 /** A copy that hasn't ended by then is looked at as it stands. */
@@ -153,6 +155,10 @@ export default async function walk({
   }
   if (TOKEN !== "" && ENDS !== "") {
     await bring(ENDS);
+    if (AT_LISTS)
+      await page
+        .getByRole("heading", { name: "The code is here" })
+        .waitFor({ timeout: WAIT_MS });
     const res = await fetch("https://api.github.com/installation/token", {
       method: "DELETE",
       headers: {
@@ -173,6 +179,13 @@ export default async function walk({
         (await page.getByLabel("GitHub token", { exact: true }).isVisible()),
       text.slice(0, 900),
     );
+    if (AT_LISTS)
+      check(
+        "and that the code is here",
+        text.includes("The code is here") &&
+          text.includes("Going on brings them"),
+        text.slice(0, 1500),
+      );
     await shot("token-ended", true);
   }
   await page.goto(`${base}/notifications`);
