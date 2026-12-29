@@ -14811,6 +14811,22 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
     expect(await stored(name)).not.toContain(SECRET);
   });
 
+  it("leaves what a blocked agent wrote in that agent's own record, and in nobody else's", async () => {
+    const name = await fresh("orgAgent");
+    await block("org", A.person);
+    fake.recorded = [];
+    await ok(name, "POST", "/messages", as("agent"), {
+      text: SECRET,
+      repoId: null,
+    });
+    await settle(name);
+    expect(
+      fake.recorded.flatMap(({ homeId, body }) =>
+        body.messages.map((m) => [homeId, m.accountId, m.direction, m.text]),
+      ),
+    ).toEqual([[A.person, A.agent, "sent", SECRET]]);
+  });
+
   it("puts away what already waits from them when its person blocks them, and tells nobody", async () => {
     const name = await fresh("person");
     const asks = (n: number, actor: Inbox.ActorRef): Inbox.Delivery =>

@@ -5602,6 +5602,7 @@ describe("lists", () => {
                 reach: l.delivery.reach ?? null,
                 repo: l.delivery.repo?.repoId ?? null,
                 reason: l.delivery.reason,
+                yours: l.delivery.yours === true,
               })),
             }));
           },
@@ -5625,6 +5626,8 @@ describe("lists", () => {
       expect(given[0]?.lines[0]?.repo).toBe(REPOS.orgRepo);
       // Its own role: the Inbox lets it through without asking whether it reads there (githost#686).
       expect(given[0]?.lines[0]?.reason).toBe("role");
+      // A role somewhere new isn't news of what it has: from somebody its person blocks, it doesn't arrive (githost#1176).
+      expect(given[0]?.lines[0]?.yours).toBe(false);
       expect(given[0]?.lines[0]?.title).toMatch(
         / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
       );
@@ -5637,6 +5640,8 @@ describe("lists", () => {
       expect(lowered[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
         [A.orgAgent, "send"],
       ]);
+      // Its own role changed: it hears, whoever did it.
+      expect(lowered[0]?.lines[0]?.yours).toBe(true);
       expect(lowered[0]?.lines[0]?.title).toMatch(
         / lowered you to Read in .+, so you can now only read and comment there\.$/,
       );
@@ -5933,6 +5938,7 @@ describe("lists", () => {
                 reason: d.reason,
                 reach: d.reach,
                 settled: d.settled === true,
+                yours: d.yours === true,
                 actor: d.actor?.accountId ?? null,
               });
           }
@@ -5988,6 +5994,8 @@ describe("lists", () => {
             repo,
             reason: "access",
             reach: "list",
+            // They had a role there, so they hear of it whoever changed it (githost#1176).
+            yours: true,
           },
         ]);
         expect(raised[0]?.title).toMatch(
@@ -6139,6 +6147,8 @@ describe("lists", () => {
         const told = await lines(o);
         expect(told.map((l) => l.to)).toEqual([A.stranger]);
         expect(told[0]?.title).toMatch(/ made you a member of \S+\.$/);
+        // Somewhere new to them: not from somebody they block.
+        expect(told[0]?.yours).toBe(false);
         await ok(o, "PUT", at, ADMIN, { role: "owner" });
         expect(await sent(o)).toEqual([]);
         const removal = "/reach/members/" + String(A.stranger);
@@ -10706,6 +10716,22 @@ describe("a site administrator's step into somebody's own, told to them (githost
           .toArray()
           .map((r) => r.title),
     );
+
+  it("tells an owner who blocks the administrator all the same (githost#1176)", async () => {
+    const block = env.directory.prepare(
+      "INSERT INTO blocks (owner_id, blocked_id) VALUES (?, ?)",
+    );
+    await block.bind(A.person, A.stranger).run();
+    try {
+      await put(access, outside, write);
+      expect(await tellAll("org")).toBe(1);
+      expect(await lines("person")).toEqual([
+        "chris, a site administrator, gave lisa Write in octo-org/vault. They gave no reason.",
+      ]);
+    } finally {
+      await env.directory.prepare("DELETE FROM blocks").run();
+    }
+  });
 
   it("tells the organization's owner who gave whom what, and why, and keeps the reason in the log", async () => {
     await put(access, outside, write, "  mona asked me to\n let lisa in ");
