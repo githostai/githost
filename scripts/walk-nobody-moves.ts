@@ -30,8 +30,11 @@ function hourPasses(state: string): number {
     if (!name.endsWith(".sqlite")) continue;
     const db = new DatabaseSync(join(state, name));
     try {
+      // A repository has a table by that name too, of what reviewers said.
       const has = db
-        .prepare("SELECT 1 FROM sqlite_master WHERE name = 'reviews'")
+        .prepare(
+          "SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'waiting_since'",
+        )
         .get();
       if (has === undefined) continue;
       moved += Number(
