@@ -366,7 +366,8 @@ async function fetchBegins(
       return {
         why: "code-refused",
         code: {
-          refused: "This repository has a tag already, and the code comes only where there's nothing.",
+          refused:
+            "This repository has a tag already, and the code comes only where there's nothing.",
         },
       };
     again(context, row, Date.now() + IN_LINE_MS, row.failed, true);
@@ -419,12 +420,7 @@ async function fetchBegins(
       { type: "packs/swap", jobId: fetch.jobId },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + deadline },
     );
-    GithubImportSql.setCode(
-      sql,
-      row.run,
-      { ...COMING, heardAt: now },
-      fetch,
-    );
+    GithubImportSql.setCode(sql, row.run, { ...COMING, heardAt: now }, fetch);
     return true;
   });
   if (!begun) {
@@ -486,8 +482,7 @@ function failed(
       return { why: "unreadable", code: how };
     case "too-large":
       return {
-        why:
-          fetch.maxBytes < LARGEST_REPOSITORY ? "no-room" : "code-too-large",
+        why: fetch.maxBytes < LARGEST_REPOSITORY ? "no-room" : "code-too-large",
         code: how,
       };
     case "too-many-refs":
@@ -548,7 +543,7 @@ async function landing(
     const judged: { readonly verdict: Verdict | null } | string =
       tip === undefined
         ? { verdict: null }
-        : await PushHooksWrite.judgeWrite(access, {
+        : await PushHooksWrite.judgeWrite(asDefault(access, branch), {
             ref: tip.ref,
             old: ZERO_OID,
             new: tip.oid,
@@ -583,6 +578,18 @@ const isWhole = (answer: CanAnswer): boolean =>
   answer.act.credential.limited !== true &&
   answer.refs.length === 0 &&
   !answer.paths.limited;
+
+/** `access` to the repository as it is once `branch` is its default, whose mods then count. */
+const asDefault = (
+  access: Repo.ContextAccess,
+  branch: string,
+): Repo.ContextAccess => ({
+  ...access,
+  context: {
+    ...access.context,
+    entity: { ...access.context.entity, defaultBranch: branch },
+  },
+});
 
 /** Whoever began it, as they stand: undefined unless they may still push all of it, each branch by its own name. */
 async function mayWrite(
@@ -670,9 +677,7 @@ function land(
   ).find((r) => !r.ok);
   if (wrong !== undefined)
     throw new Error(`github-import: ${wordsShown(wrong.name)} not written`);
-  const tip = refs.find(
-    (r) => r.ref === HEADS + context.entity.defaultBranch,
-  );
+  const tip = refs.find((r) => r.ref === HEADS + context.entity.defaultBranch);
   if (tip !== undefined) {
     PushHooksWrite.commitWrite(
       access,

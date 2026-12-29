@@ -43,7 +43,8 @@ async function routeGithubImport(
     GithubImportOps.permissionToCopy(context.entity, caller),
     { arrives: true },
   );
-  if (route.method === "DELETE") return json(await GithubImportOps.stop(context));
+  if (route.method === "DELETE")
+    return json(await GithubImportOps.stop(context));
   if (subject.accountId === null)
     throw new HttpError({
       status: 403,

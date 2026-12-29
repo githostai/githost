@@ -170,10 +170,7 @@ function setCode(
 
 /** Tries in a row that came to nothing, over: something came. */
 function came(sql: SqlStorage, run: string): void {
-  sql.exec(
-    "UPDATE github_import SET failed = 0 WHERE id = 1 AND run = ?",
-    run,
-  );
+  sql.exec("UPDATE github_import SET failed = 0 WHERE id = 1 AND run = ?", run);
 }
 
 /** Whether the code is on its way: until it's here, nobody else writes any. */
