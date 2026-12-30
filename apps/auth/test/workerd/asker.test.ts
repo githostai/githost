@@ -100,7 +100,7 @@ const limited = (until: number | null) =>
 
 /** What others wrote, as a delivery hands it to the helper. */
 const handed = async (
-  asked: readonly { by: number; at: number }[],
+  asked: readonly { by: number; at: number; waits?: true }[],
 ): Promise<void> =>
   await post(
     HELPER,
@@ -186,8 +186,7 @@ describe("an agent another asked", () => {
     await handed([
       { by: ASKER, at: 20 },
       { by: ASKER, at: 10 },
-      // On an issue it only follows, a person, and itself.
-      { by: OTHER, at: 20 },
+      // A person, and itself.
       { by: ACCOUNTS.person, at: 20 },
       { by: HELPER, at: 20 },
     ]);
@@ -204,6 +203,28 @@ describe("an agent another asked", () => {
     const all = await kept();
     expect(all).toHaveLength(AskerSql.MOST);
     expect(all.every(({ at }) => at >= 105)).toBe(true);
+  });
+
+  it("keeps whether each can wait for its next turn: only while all it wrote was its name (githost#1198)", async () => {
+    await start();
+    const waiting = () =>
+      within(HELPER, (c) =>
+        c.sql
+          .exec<{ by: number; at: number; waits: number }>(
+            "SELECT by, at, waits FROM GoalAsker ORDER BY by",
+          )
+          .toArray(),
+      );
+    await handed([
+      { by: ASKER, at: 10, waits: true },
+      { by: OTHER, at: 10, waits: true },
+    ]);
+    await handed([{ by: ASKER, at: 5 }]);
+    await handed([{ by: ASKER, at: 20, waits: true }]);
+    expect(await waiting()).toEqual([
+      { by: ASKER, at: 20, waits: 0 },
+      { by: OTHER, at: 10, waits: 1 },
+    ]);
   });
 
   it("tells them as its turn ends with nothing left, once, a moment after", async () => {
@@ -345,6 +366,10 @@ describe("the one that asked", () => {
   /** The asker made the helper: only those above an agent are shown its status. */
   const makeMaker = async (): Promise<void> => {
     await makeAsker();
+    await putAbove();
+  };
+  /** The asker leads the helper from now on. */
+  const putAbove = async (): Promise<void> => {
     await within(HELPER, (c) =>
       c.sql
         .exec(
@@ -476,6 +501,35 @@ describe("the one that asked", () => {
     expect(told?.payload).toContain("mona/scout " + NOTHING_LEFT);
     // It may have said something: neither sentence about its status is known to be true.
     expect(told?.payload).not.toContain("status");
+  });
+
+  it("isn't woken for one it only named, unless it leads it (githost#1198)", async () => {
+    const named = async (at: number): Promise<GoalActor.GoalMessage> => {
+      await within(HELPER, (c) =>
+        AskerToldOps.tell(c, {
+          type: "goal/over-tell",
+          to: ASKER,
+          asked: at - 60_000,
+          at,
+          how: NOTHING_LEFT,
+          waits: true,
+        }),
+      );
+      const queue = await queued("goal/message");
+      return JSON.parse(
+        queue.at(-1)?.payload ?? "null",
+      ) as GoalActor.GoalMessage;
+    };
+    await makeAsker();
+    const now = Date.now();
+    expect((await named(now)).waits).toBe(true);
+    await runDurableObjectAlarm(accountOf(HELPER));
+    const sent = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ASKER)),
+    );
+    expect(sent).toMatch(/reach\W+send/);
+    await putAbove();
+    expect((await named(now + 5)).waits).toBeUndefined();
   });
 
   it("is told without its status being asked for, where the asker isn't above it", async () => {

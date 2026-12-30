@@ -252,6 +252,8 @@ interface GoalAskedAt extends GoalAsk {
 interface GoalAskedOf {
   readonly by: number;
   readonly at: number;
+  /** It only named the agent, and never said that it needs an answer: hearing that the agent stopped can wait for its next turn. */
+  readonly waits?: true | undefined;
 }
 
 /** POST /goal/answered: what others wrote that a delivery just handed the agent. */

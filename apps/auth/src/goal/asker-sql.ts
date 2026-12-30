@@ -3,17 +3,33 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import askers0001 from "../../migrations/goal-asker/0001-askers.sql";
+import waits0002 from "../../migrations/goal-asker/0002-waits.sql";
 
 /** The askers' migrations, spread into the Domain's list. Append only. */
 const askerMigrations: readonly Migration[] = [
   { aspect: "goal-asker", version: 1, name: "askers", sql: askers0001 },
+  { aspect: "goal-asker", version: 2, name: "waits", sql: waits0002 },
 ];
 
 /** An agent that wrote to this one, and when it last did. */
 interface Asker {
   readonly by: number;
   readonly at: number;
+  /** Nothing it wrote since it was last told needs it woken: it only named this one. */
+  readonly waits: boolean;
 }
+
+type AskerRow = {
+  readonly by: number;
+  readonly at: number;
+  readonly waits: number;
+};
+
+const valOf = ({ by, at, waits }: AskerRow): Asker => ({
+  by,
+  at,
+  waits: waits === 1,
+});
 
 /** The most kept: the newest. Each is a message to send as this agent stops. */
 const MOST = 10;
@@ -30,17 +46,26 @@ function note(
   if (askers.length === 0) return;
   const kept = new Map(
     sql
-      .exec<{ by: number; at: number }>(
-        "SELECT by, at FROM GoalAsker WHERE accountId = ?",
+      .exec<AskerRow>(
+        "SELECT by, at, waits FROM GoalAsker WHERE accountId = ?",
         accountId,
       )
       .toArray()
-      .map(({ by, at }) => [by, at]),
+      .map((r) => [r.by, valOf(r)]),
   );
   const all = new Map(kept);
-  for (const { by, at } of askers) all.set(by, Math.max(at, all.get(by) ?? 0));
-  const newest = [...all].toSorted((a, b) => b[1] - a[1]).slice(0, MOST);
-  const stay = new Set(newest.map(([by]) => by));
+  for (const a of askers) {
+    const was = all.get(a.by);
+    all.set(a.by, {
+      by: a.by,
+      at: Math.max(a.at, was?.at ?? 0),
+      waits: a.waits && was?.waits !== false,
+    });
+  }
+  const newest = [...all.values()]
+    .toSorted((a, b) => b.at - a.at)
+    .slice(0, MOST);
+  const stay = new Set(newest.map(({ by }) => by));
   const gone = [...kept.keys()].filter((by) => !stay.has(by));
   if (gone.length > 0)
     sql
@@ -50,15 +75,18 @@ function note(
         JSON.stringify(gone),
       )
       .toArray();
-  const wrote = newest.filter(([by, at]) => kept.get(by) !== at);
+  const wrote = newest.filter(({ by, at, waits }) => {
+    const was = kept.get(by);
+    return was?.at !== at || was.waits !== waits;
+  });
   if (wrote.length === 0) return;
   sql
     .exec(
-      "INSERT INTO GoalAsker (accountId, by, at) " +
-        "SELECT ?1, value ->> '$.by', value ->> '$.at' FROM json_each(?2) WHERE true " +
-        "ON CONFLICT (accountId, by) DO UPDATE SET at = excluded.at RETURNING by",
+      "INSERT INTO GoalAsker (accountId, by, at, waits) " +
+        "SELECT ?1, value ->> '$.by', value ->> '$.at', value ->> '$.waits' FROM json_each(?2) WHERE true " +
+        "ON CONFLICT (accountId, by) DO UPDATE SET at = excluded.at, waits = excluded.waits RETURNING by",
       accountId,
-      JSON.stringify(wrote.map(([by, at]) => ({ by, at }))),
+      JSON.stringify(wrote),
     )
     .toArray();
 }
@@ -72,11 +100,12 @@ const some = (sql: SqlStorage, accountId: number): boolean =>
 /** All of them, taken out: whoever takes them tells them. */
 const take = (sql: SqlStorage, accountId: number): readonly Asker[] =>
   sql
-    .exec<{ by: number; at: number }>(
-      "DELETE FROM GoalAsker WHERE accountId = ? RETURNING by, at",
+    .exec<AskerRow>(
+      "DELETE FROM GoalAsker WHERE accountId = ? RETURNING by, at, waits",
       accountId,
     )
-    .toArray();
+    .toArray()
+    .map(valOf);
 
 export type { Asker as Val };
 export { askerMigrations as migrations, MOST, note, some, take };

@@ -5225,6 +5225,28 @@ describe("threads: settling, counts and reads", () => {
     expect(items(21)).toEqual([{ kind: "mentioned", by: A.agent }]);
     expect(items(22)).toEqual([{ kind: "assigned", on: true, by: A.agent }]);
     expect(items(23)).toEqual([{ kind: "mentioned" }]);
+    // One that said it needs an answer, and another that named it after.
+    const names = (event: string, who: number, v: number, asks: boolean) =>
+      deliver(
+        name,
+        delivery(24, {
+          event,
+          reason: "mention",
+          actor: { accountId: who, kind: "Bot", ownerId: A.person },
+          state: {
+            v,
+            now: { mention: event, ...(asks ? { answer: event } : {}) },
+            was: { mention: "", ...(asks ? { answer: "" } : {}) },
+          },
+        }),
+      );
+    await names("asks", A.agent, 6, true);
+    await names("thanks", A.orgAgent, 7, false);
+    await settle(name);
+    const after = await threadsOf(name, "stranger");
+    expect(
+      after.threads.find((t) => t.subject.number === 24)?.change?.items,
+    ).toEqual([{ kind: "mentioned", by: A.orgAgent, asker: A.agent }]);
   });
 
   it("ignores an event it has seen; a late older version moves what was seen, not what is", async () => {

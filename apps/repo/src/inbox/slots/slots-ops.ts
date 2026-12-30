@@ -1595,7 +1595,17 @@ function netChange(
       watch,
       now[k]?.[3],
     );
-    if (c !== undefined) items.push(c);
+    // One that said there that it needs an answer comes with its mention, and may not be who named the owner last.
+    const asker =
+      k === "mention" &&
+      keys.includes(Asks.ANSWER) &&
+      Asks.awaited(now) !== undefined
+        ? now[Asks.ANSWER]?.[3]
+        : undefined;
+    if (c !== undefined)
+      items.push(
+        c.kind === "mentioned" && asker !== undefined ? { ...c, asker } : c,
+      );
   }
   return { by, items, text: lineOf(items) };
 }
@@ -2279,9 +2289,9 @@ function hashOf(text: string): string {
   return h.toString(16).padStart(16, "0");
 }
 
-/** Whether a ready line starts a turn at once: it's ready for the agent, or asks it to look now. */
+/** Whether a ready line starts a turn at once: it's ready for the agent, or asks it to look now, and wasn't only sent. */
 const startsTurn = (r: SlotsSql.ReadyRow): boolean =>
-  r.waits === 0 && (r.reach === "now" || wakes(r.reason));
+  r.waits === 0 && r.reach !== "send" && (r.reach === "now" || wakes(r.reason));
 
 /**
  * How long a settled line goes as it is: settling asked about its repository, and a read may rest on

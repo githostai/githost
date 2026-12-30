@@ -261,7 +261,8 @@ const isAskedOf = (v: unknown): v is readonly Goal.AskedOf[] =>
     (a) =>
       isRecord(a) &&
       Number.isSafeInteger(a["by"]) &&
-      Number.isSafeInteger(a["at"]),
+      Number.isSafeInteger(a["at"]) &&
+      (a["waits"] === undefined || a["waits"] === true),
   );
 
 /** POST /goal/answered's body. */
@@ -1612,6 +1613,7 @@ async function tellMessage(
         look: false,
         admin: false,
         at: message.at,
+        ...(message.waits === true ? { reach: "send" as const } : {}),
       },
     );
   } catch (error) {

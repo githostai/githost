@@ -222,16 +222,24 @@ export function wroteIn(
 /**
  * Which other agents asked something of this one in a delivery, each at its newest: by a message, by naming it in a
  * comment or an issue's own text, or by assigning it. They hear when it stops (githost#1198). Assigned by one the line
- * doesn't say, whoever wrote there may have been the one.
+ * doesn't say, whoever wrote there may have been the one. One that only named it, and didn't say that it needs an
+ * answer (`asks`), can hear at its next turn (`waits`): that's a thank-you as often as a question.
  */
 export function askersIn(
   threads: Taken["threads"],
   self: { readonly id: number; readonly login: string },
 ): readonly Goal.AskedOf[] {
-  const last = new Map<number, number>();
-  const asks = (by: number, at: number): void => {
-    if (isAgentId(by) && by !== self.id && at > (last.get(by) ?? 0))
-      last.set(by, at);
+  const last = new Map<number, Goal.AskedOf>();
+  const asks = (by: number, at: number, waits = false): void => {
+    if (!isAgentId(by) || by === self.id) return;
+    const was = last.get(by);
+    last.set(by, {
+      by,
+      at: Math.max(at, was?.at ?? 0),
+      ...(waits && (was === undefined || was.waits === true)
+        ? { waits: true as const }
+        : {}),
+    });
   };
   for (const t of threads) {
     if (t.subject.type === "Message") {
@@ -245,15 +253,16 @@ export function askersIn(
     );
     for (const c of items)
       if (c.kind === "wrote") {
-        if (given || mayNameIt(c, self.login)) asks(c.by, c.at);
-      } else if (
-        (c.kind === "mentioned" || (c.kind === "assigned" && c.on)) &&
-        c.by !== undefined
-      )
-        asks(c.by, t.updatedAt);
+        if (given) asks(c.by, c.at);
+        else if (mayNameIt(c, self.login)) asks(c.by, c.at, true);
+      } else if (c.kind === "assigned") {
+        if (c.on && c.by !== undefined) asks(c.by, t.updatedAt);
+      } else if (c.kind === "mentioned") {
+        if (c.by !== undefined) asks(c.by, t.updatedAt, true);
+        if (c.asker !== undefined) asks(c.asker, t.updatedAt);
+      }
   }
-  return [...last]
-    .map(([by, at]) => ({ by, at }))
+  return [...last.values()]
     .toSorted((a, b) => b.at - a.at)
     .slice(0, Inbound.WAKE_WROTE);
 }

@@ -183,6 +183,44 @@ describe("askersIn", () => {
     ).toEqual([asks, thanks, comments]);
   });
 
+  it("lets one that only named it hear at its next turn, unless it said that it needs an answer (githost#1198)", () => {
+    const [lead, other] = [2 ** 40 + 2, 2 ** 40 + 3];
+    const thanks = wrote(lead, 10, "@mona/scout, thank you.");
+    const mentioned = { kind: "mentioned", by: lead } as const;
+    const asked = (
+      items: NonNullable<Thread["change"]>["items"],
+      ...more: Thread[]
+    ) =>
+      askersIn(
+        [on(12, { change: { by: [lead], items, text: "" } }), ...more],
+        ME,
+      );
+    expect(asked([thanks])).toEqual([{ by: lead, at: 10, waits: true }]);
+    expect(asked([mentioned, thanks])).toEqual([
+      { by: lead, at: 90, waits: true },
+    ]);
+    expect(asked([{ ...mentioned, asker: lead }, thanks])).toEqual([
+      { by: lead, at: 90 },
+    ]);
+    // The one that asked isn't the one that named it last.
+    expect(asked([{ ...mentioned, asker: other }, thanks])).toEqual([
+      { by: lead, at: 90, waits: true },
+      { by: other, at: 90 },
+    ]);
+    // Named here, and sent a message or assigned another: it's one asker, and it wakes.
+    const from = { accountId: lead, kind: "Bot", ownerId: 3 } as const;
+    const message = on(1, {
+      repo: null,
+      actor: from,
+      subject: { type: "Message", title: "", url: "/x", id: "m1" },
+      updatedAt: 5,
+    });
+    expect(asked([thanks], message)).toEqual([{ by: lead, at: 10 }]);
+    expect(asked([thanks, { kind: "assigned", on: true, by: lead }])).toEqual([
+      { by: lead, at: 90 },
+    ]);
+  });
+
   it("counts who opened the issue naming it, and who assigned it, with nothing written (githost#1198)", () => {
     const [lead, other] = [2 ** 40 + 2, 2 ** 40 + 3];
     const asked = (
@@ -190,7 +228,9 @@ describe("askersIn", () => {
     ): readonly object[] =>
       askersIn([on(12, { change: { by: [lead], items, text: "" } })], ME);
     const byLead = [{ by: lead, at: 90 }];
-    expect(asked({ kind: "mentioned", by: lead })).toEqual(byLead);
+    expect(asked({ kind: "mentioned", by: lead })).toEqual([
+      { by: lead, at: 90, waits: true },
+    ]);
     expect(asked({ kind: "assigned", on: true, by: lead })).toEqual(byLead);
     expect(asked({ kind: "assigned", on: false, by: lead })).toEqual([]);
     // Another who comments beside it isn't one, now that it's known whose the assignment was.

@@ -267,7 +267,11 @@ function changeOf(v: unknown): Inbox.Change | undefined {
           }
         : undefined;
     case "mentioned":
-      return { kind: "mentioned", ...whose };
+      return {
+        kind: "mentioned",
+        ...whose,
+        ...(isInt(v.asker) ? { asker: v.asker } : {}),
+      };
     case "approval_requested":
       return { kind: "approval_requested" };
     case "wrote":

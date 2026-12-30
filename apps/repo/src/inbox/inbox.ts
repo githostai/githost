@@ -243,8 +243,12 @@ type Change =
   /** Workflow runs here wait for approval. */
   | { readonly kind: "approval_requested" }
   | { readonly kind: "comments"; readonly count: number }
-  /** `by`: who named it last, by its own name. */
-  | { readonly kind: "mentioned"; readonly by?: number | undefined }
+  /** `by`: who named it last, by its own name. `asker`: who said there that they need its answer, the last to. */
+  | {
+      readonly kind: "mentioned";
+      readonly by?: number | undefined;
+      readonly asker?: number | undefined;
+    }
   /**
    * A comment or review posted on the subject: who wrote it, and what (githost#96).
    */

@@ -18,15 +18,12 @@ const SETTLES_MS = 15_000;
  */
 function note(context: Account.Context, asked: readonly Goal.AskedOf[]): void {
   const { accountId } = context.entity;
-  const newest = new Map<number, number>();
-  for (const { by, at } of asked)
-    if (isAgentId(by) && by !== accountId)
-      newest.set(by, Math.max(at, newest.get(by) ?? 0));
-  if (newest.size === 0) return;
+  const askers = asked.filter(({ by }) => isAgentId(by) && by !== accountId);
+  if (askers.length === 0) return;
   AskerSql.note(
     context.sql,
     accountId,
-    [...newest].map(([by, at]) => ({ by, at })),
+    askers.map(({ by, at, waits }) => ({ by, at, waits: waits === true })),
   );
   // Handed to it between turns, with a look due: its turn on this may not be heard of yet.
   if (QueueSql.pending(context.sql, "goal/over"))
