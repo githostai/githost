@@ -529,13 +529,16 @@ describe("how a person's agents stand", () => {
         "UPDATE actor_queue SET scheduled = 0 WHERE type = 'needs/tell'",
       );
       await domain.alarm();
-      expect(
-        sql
-          .exec("SELECT scheduled FROM actor_queue WHERE type = 'needs/tell'")
-          .toArray(),
-      ).toEqual([
-        { scheduled: expect.closeTo(now + Listing.TO_MERGE_AT_REST_MS, -4) },
-      ]);
+      const next = sql
+        .exec<{ scheduled: number }>(
+          "SELECT scheduled FROM actor_queue WHERE type = 'needs/tell'",
+        )
+        .toArray();
+      expect(next).toHaveLength(1);
+      expect(next[0]?.scheduled).toBeCloseTo(
+        now + Listing.TO_MERGE_AT_REST_MS,
+        -4,
+      );
     });
   });
 
@@ -574,13 +577,28 @@ describe("how a person's agents stand", () => {
     expect(await changesTold(ADA)).toBe("6, 1");
     // The repository goes, and every change in it.
     await within(ORG, (state) => {
-      NeedsOps.leaving(
-        { sql: state.storage.sql } as Parameters<typeof NeedsOps.leaving>[0],
-        REPO,
-      );
+      NeedsOps.leaving({ sql: state.storage.sql }, REPO);
       state.storage.sql.exec("DELETE FROM reviews");
     });
     expect(await told(ADA)).toEqual({ standings: [] });
+  });
+
+  it("tells whoever takes an agent over of its finished changes, and no longer whoever had it (githost#1207)", async () => {
+    const merger = { kind: "merger" as const, accounts: [LEAD] };
+    const approved = { reviewState: "approved" as const };
+    await made(ORG, WORKER, ADA);
+    await repoWith({ [ADA]: "write", [BO]: "write" });
+    await pulls(1, WORKER, merger, Date.now() - 11 * MINUTE, approved);
+    expect(await changesTold(ADA)).toBe("1");
+    expect(await changesTold(BO)).toBe("");
+    // The agent above it is Bo's now, and it hears of its own chain.
+    await say(ORG, WORKER, chain(LEAD, BO));
+    expect(await changesTold(BO)).toBe("1");
+    expect(await changesTold(ADA)).toBe("");
+    // A chain that can't be read, or that names nobody, takes it from no one.
+    await say(ORG, WORKER, { type: "account/chain", chain: "unreadable" });
+    await say(ORG, WORKER, chain());
+    expect(await changesTold(BO)).toBe("1");
   });
 
   it("fills in whom each open change answers to, and tells them, where it was opened before that was kept (githost#1207)", async () => {
@@ -597,6 +615,16 @@ describe("how a person's agents stand", () => {
       const fill = NeedsOps.migrations[0];
       if (fill === undefined || !("run" in fill)) throw new Error("no fill");
       fill.run(state.storage);
+    });
+    expect(await changesTold(ADA)).toBe("1");
+    // Run again, as after going back a release: it tells somebody whose own Tenant kept nothing of it meanwhile.
+    await within(ADA, ({ storage: { sql } }) => {
+      sql.exec("DELETE FROM needs_told");
+    });
+    expect(await changesTold(ADA)).toBe("");
+    await within(ORG, (state) => {
+      const fill = NeedsOps.migrations[0];
+      if (fill !== undefined && "run" in fill) fill.run(state.storage);
     });
     expect(await changesTold(ADA)).toBe("1");
   });

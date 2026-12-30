@@ -235,13 +235,20 @@ function changesFor(
   };
   const few = (ids: readonly number[]): readonly number[] =>
     ids.slice(0, Needs.MAX_CHANGE_ACCOUNTS);
+  // Its title stays here: the repository says what it's called to whoever may read it.
+  const idsOf = (c: Listing.ToMerge | Listing.Still): Needs.Change => ({
+    agentId: c.accountId,
+    repoId: c.repoId,
+    number: c.number,
+    since: c.since,
+  });
   const toMerge = ChangesOps.toMerge(sql, person, now, "head")
     .filter(hasRole)
     .slice(0, Needs.MAX_TO_MERGE)
-    .map(({ accountId, title: _, approvers, ...c }) => ({
-      agentId: accountId,
-      ...c,
-      approvers: few(approvers),
+    .map((c) => ({
+      ...idsOf(c),
+      approvers: few(c.approvers),
+      ...(c.conflicts === undefined ? {} : { conflicts: c.conflicts }),
     }));
   const still = ChangesOps.named(
     ChangesOps.still(sql, person, now, "head").filter(hasRole),
@@ -252,10 +259,12 @@ function changesFor(
         ? undefined
         : {
             toMerge,
-            still: still.pulls.map(({ accountId, title: _, on, ...c }) => ({
-              agentId: accountId,
-              ...c,
-              on: few(on),
+            still: still.pulls.map((c) => ({
+              ...idsOf(c),
+              waits: c.waits,
+              on: few(c.on),
+              ...(c.inConflict === true ? { inConflict: true as const } : {}),
+              ...(c.sentBack === true ? { sentBack: true as const } : {}),
             })),
             stillMore: still.more,
           },
@@ -301,10 +310,29 @@ function changing(
 }
 
 /** A repository and all in it is leaving, before its rows go: whoever has a change open there is told how the rest stand. */
-function leaving({ sql }: Tenant.Context, repoId: number): void {
+function leaving({ sql }: Pick<Tenant.Context, "sql">, repoId: number): void {
   const now = Date.now();
   for (const person of ReviewsSql.headsIn(sql, repoId))
     ListingSql.tellPerson(sql, person, now);
+}
+
+/**
+ * An agent's chain is `chain` now, its maker first: as another person takes it over, or one above it, its open pull requests are
+ * theirs to hear of, and no longer the other's. A chain that names no person changes nothing.
+ */
+function chained(
+  { sql, entity }: Tenant.Context,
+  agentId: number,
+  chain: readonly number[],
+): void {
+  if (entity.kind !== "Organization") return;
+  const head = chain.find((id) => !isAgentId(id));
+  if (head === undefined || head === entity.tenantId) return;
+  const before = ReviewsSql.moveHead(sql, agentId, head);
+  if (before.size === 0) return;
+  const now = Date.now();
+  for (const person of new Set([...before, head]))
+    if (person !== null) ListingSql.tellPerson(sql, person, now);
 }
 
 /** Whom each open pull request of an agent's answers to, for those here before that was kept, and those people told: a migration's, once. */
@@ -318,7 +346,13 @@ function fillHeads(sql: SqlStorage, now: number): void {
     ReviewsSql.setHead(sql, repoId, number, head);
     people.add(head);
   }
-  for (const person of people) ListingSql.tellPerson(sql, person, now);
+  for (const person of people) {
+    // Told whole, whatever was last sent: a Tenant on older code may have kept none of this. No word is ever this
+    // one, and it isn't none either, so somebody with nothing left to hear of is told that too.
+    if (NeedsSql.selectSent(sql, person) !== null)
+      NeedsSql.putSent(sql, person, "{}");
+    ListingSql.tellPerson(sql, person, now);
+  }
 }
 
 /**
@@ -493,6 +527,7 @@ const changesMigrations: readonly Migration[] = [
 
 export {
   changesMigrations as migrations,
+  chained,
   changing,
   leaving,
   standing,

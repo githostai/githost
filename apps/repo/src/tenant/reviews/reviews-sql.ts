@@ -1977,6 +1977,39 @@ function setHead(
     .toArray();
 }
 
+/**
+ * `authorId`'s open pull requests answer to `head` from now on: whom those that answered to somebody else did. An author has few
+ * open at once.
+ */
+function moveHead(
+  sql: SqlStorage,
+  authorId: number,
+  head: number,
+): ReadonlySet<number | null> {
+  const open =
+    "WHERE author_id = ? AND kind = 'pull' AND state = 'open' AND author_head IS NOT ?";
+  const before = sql
+    .exec<{ readonly head: number | null }>(
+      "SELECT author_head AS head FROM reviews INDEXED BY reviews_author_open " +
+        open,
+      authorId,
+      head,
+    )
+    .toArray();
+  if (before.length > 0)
+    sql
+      .exec(
+        "UPDATE reviews INDEXED BY reviews_author_open SET author_head = ? " +
+          open +
+          " RETURNING number",
+        head,
+        authorId,
+        head,
+      )
+      .toArray();
+  return new Set(before.map((r) => r.head));
+}
+
 /** The agents' open pull requests, for filling in whom each answers to. */
 function openByAgents(sql: SqlStorage): readonly {
   readonly repoId: number;
@@ -2081,6 +2114,7 @@ export type {
   ReviewWalked,
 };
 export {
+  moveHead,
   addedPeople,
   keptPeople,
   putBlocks,

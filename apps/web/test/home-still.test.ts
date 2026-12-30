@@ -88,7 +88,7 @@ void test("it goes once it's merged, out of sight, or waits for the reader by na
 void test("of an organization's, only what the reader may merge stands, three by name with their own and the rest counted (githost#1207)", () => {
   const at = (mayMerge: true | undefined) => {
     const now = link("open").get("sam/fair#4");
-    assert.ok(now);
+    assert.ok(now !== undefined);
     return new Map([["sam/fair#4", { ...now, mayMerge }]]);
   };
   const told = { ...change, elsewhere: true as const };

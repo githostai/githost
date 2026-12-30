@@ -1461,8 +1461,10 @@ function applyEvent(
         e.at,
         !TimelineSql.spokeBefore(sql, e.accountId, e.at),
       );
-      if (e.chain !== "unreadable")
+      if (e.chain !== "unreadable") {
         ListingSql.setChain(sql, owner, e.accountId, e.chain);
+        NeedsOps.chained(context, e.accountId, e.chain);
+      }
       AskedForOps.chained(context, e.accountId);
       MadeOps.chained(
         context,
