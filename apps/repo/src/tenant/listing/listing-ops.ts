@@ -619,6 +619,7 @@ async function listedOf(
       statusWithheld: status !== "shown",
       statusElsewhere: status === "elsewhere",
       spendWithheld: !reads,
+      ...(words.has(row.accountId) ? {} : { heldWithheld: true as const }),
       goal: knows ? row.goal : null,
       goalWithheld: !knows,
       creatorLeft: told && creatorLeft,
