@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
-import { tool, turn } from "./play-agent.ts";
+import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer } from "./play-computer.ts";
 
 export const minutes = 20;
@@ -254,8 +254,8 @@ export default async function walk(w: Walk): Promise<void> {
       /fair-lead/.test(meanwhile),
     meanwhile,
   );
-  // It reads that it was asked, says nothing of it, and sleeps: so only being asked again can wake it.
-  await as("fair-lead", "notifications", {});
+  // It hears that it was asked, says nothing of it, and sleeps: so only being asked again can wake it.
+  await hear(computer.team, token["fair-lead"] ?? "");
   await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "over");
   await computer.sleep("fair-lead");
   const wakes = (): number =>
