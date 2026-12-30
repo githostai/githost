@@ -7388,7 +7388,12 @@ impl Runner {
         let done = crate::update::ours(&self.exe, &person_home())
             .ok_or("This githost-runner wasn't installed by githost's own install command".into())
             .and_then(|at| {
-                crate::update::update(&crate::update::GitHub::new(), &at, &from, program_version)
+                crate::update::update(
+                    &crate::update::GitHub::new(&self.home),
+                    &at,
+                    &from,
+                    program_version,
+                )
             })
             .map_err(|e: String| homeless(&e));
         lock().end(done.is_err(), Instant::now());
@@ -7421,7 +7426,7 @@ impl Runner {
         if !lock().begin(Instant::now()) {
             return;
         }
-        let github = crate::update::GitHub::new();
+        let github = crate::update::GitHub::new(&self.home);
         let done = crate::update::take(&github, &at, &from, &offer, ask, program_version)
             .map_err(|e| homeless(&e));
         lock().end(done.is_err(), Instant::now());

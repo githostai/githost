@@ -57,38 +57,59 @@ pub trait Source {
     fn get(&self, url: &str, most: u64) -> Result<Vec<u8>, String>;
 }
 
-/// GitHub over HTTPS alone, redirects included.
-pub struct GitHub(ureq::Agent);
+/// GitHub over HTTPS alone, redirects included. What went wrong is kept in full in `home`'s records.
+pub struct GitHub {
+    agent: ureq::Agent,
+    home: PathBuf,
+}
 
 impl GitHub {
-    pub fn new() -> GitHub {
-        GitHub(
-            ureq::Agent::config_builder()
+    pub fn new(home: &Path) -> GitHub {
+        GitHub {
+            agent: ureq::Agent::config_builder()
                 .user_agent(crate::util::USER_AGENT)
                 .https_only(true)
                 .timeout_global(Some(Duration::from_secs(600)))
                 .build()
                 .into(),
-        )
-    }
-}
-
-impl Default for GitHub {
-    fn default() -> GitHub {
-        GitHub::new()
+            home: home.into(),
+        }
     }
 }
 
 impl Source for GitHub {
     fn get(&self, url: &str, most: u64) -> Result<Vec<u8>, String> {
-        let failed = |e: ureq::Error| format!("Couldn't download {url}: {e}");
-        let mut r = self.0.get(url).call().map_err(failed)?;
+        let full = |e: &ureq::Error| {
+            let full = format!("Couldn't download {url}: {e}");
+            crate::util::record(&self.home, serde_json::json!({ "warning": full }));
+            full
+        };
+        let mut r = self.agent.get(url).call().map_err(|e| {
+            let full = full(&e);
+            if unanswered(&e) { unreached(url) } else { full }
+        })?;
         r.body_mut()
             .with_config()
             .limit(most)
             .read_to_vec()
-            .map_err(failed)
+            .map_err(|e| full(&e))
     }
+}
+
+/// Whether nothing answered at all, which its person can do something about on the computer. A status such as 404 is
+/// an answer, and so are a proxy's refusal and a certificate that isn't trusted, which ureq gives as `InvalidData`.
+fn unanswered(e: &ureq::Error) -> bool {
+    match e {
+        ureq::Error::Io(e) => e.kind() != std::io::ErrorKind::InvalidData,
+        ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => true,
+        _ => false,
+    }
+}
+
+/// What the computer's page says then: which site, and what to do.
+fn unreached(url: &str) -> String {
+    let site = url.split('/').nth(2).unwrap_or(url);
+    format!("This computer couldn't reach {site}. Once it can, try again.")
 }
 
 /// `1.2.3` as numbers. None for anything else: a version that can't be compared is never newer.
@@ -448,6 +469,42 @@ mod tests {
             self.1.borrow_mut().push(url.into());
             self.0.get(url).cloned().ok_or_else(|| format!("no {url}"))
         }
+    }
+
+    #[test]
+    fn a_site_that_doesnt_answer_is_named_with_what_to_do_and_the_rest_is_in_the_records() {
+        let home = crate::util::TestDir::new("unreached");
+        // A port nothing listens on: it was free a moment ago.
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = free.local_addr().unwrap();
+        drop(free);
+        let url = format!("https://{at}/a/file");
+        assert_eq!(
+            GitHub::new(&home).get(&url, TEXT_MOST).unwrap_err(),
+            format!("This computer couldn't reach {at}. Once it can, try again.")
+        );
+        let kept = std::fs::read_to_string(home.join("records.jsonl")).unwrap();
+        assert!(
+            kept.contains(&format!("Couldn't download {url}: ")),
+            "{kept}"
+        );
+        assert_eq!(
+            unreached(FORMULA),
+            "This computer couldn't reach raw.githubusercontent.com. Once it can, try again."
+        );
+    }
+
+    #[test]
+    fn an_answer_that_isnt_the_file_isnt_called_out_of_reach() {
+        let io = |kind| ureq::Error::Io(std::io::Error::from(kind));
+        assert!(unanswered(&ureq::Error::HostNotFound));
+        assert!(unanswered(&io(std::io::ErrorKind::TimedOut)));
+        assert!(!unanswered(&ureq::Error::StatusCode(404)));
+        assert!(!unanswered(&ureq::Error::StatusCode(500)));
+        assert!(!unanswered(&ureq::Error::ConnectProxyFailed(
+            "proxy server responded 407".into()
+        )));
+        assert!(!unanswered(&io(std::io::ErrorKind::InvalidData)));
     }
 
     const PACKED: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
