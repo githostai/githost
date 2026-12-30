@@ -95,6 +95,25 @@ export default async function walk(w: LiveWalk | Walk): Promise<void> {
     };
     const wakes = (name: string): number =>
       computer.told(name).filter((k) => k === "wake").length;
+    /** Takes what waits for an agent until `words` are among it. Everything it was handed. */
+    const hears = async (
+      token: string,
+      words: string,
+    ): Promise<readonly string[]> => {
+      const heard: string[] = [];
+      await until(async () => {
+        const { delivery } = await tool(computer.team, token, "take_delivery", {
+          wait: 5,
+        });
+        if (typeof delivery !== "object" || delivery === null) return false;
+        heard.push(JSON.stringify(delivery));
+        await tool(computer.team, token, "ack_delivery", {
+          id: Reflect.get(delivery, "id") as unknown,
+        });
+        return heard.some((h) => h.includes(words));
+      });
+      return heard;
+    };
     /** An agent's own git, in a clone of its own. */
     const gitOf =
       (name: string, token: string) =>
@@ -157,6 +176,15 @@ export default async function walk(w: LiveWalk | Walk): Promise<void> {
       );
     const done = await make(`${tag}-done`);
     const still = await make(`${tag}-still`);
+    // Being given a role wakes an agent half a minute later: it's heard before either sleeps.
+    const roles = await Promise.all(
+      [done, still].map(({ token }) => hears(token, "gave you Write")),
+    );
+    check(
+      "both have heard that they may push here",
+      roles.every((r) => r.some((h) => h.includes("gave you Write"))),
+      roles,
+    );
     const handed = await opens(done, "Open from 8 to 4.", [login]);
     const unasked = await opens(still, "Open from 10 to 6.", []);
     check(
@@ -177,21 +205,7 @@ export default async function walk(w: LiveWalk | Walk): Promise<void> {
     );
     await computer.wake(done.name);
     await turn(computer.team, done.token, done.name, "working");
-    const heard: string[] = [];
-    await until(async () => {
-      const { delivery } = await tool(
-        computer.team,
-        done.token,
-        "take_delivery",
-        { wait: 5 },
-      );
-      if (typeof delivery !== "object" || delivery === null) return false;
-      heard.push(JSON.stringify(delivery));
-      await tool(computer.team, done.token, "ack_delivery", {
-        id: Reflect.get(delivery, "id") as unknown,
-      });
-      return heard.some((h) => h.includes(TOLD));
-    });
+    const heard = await hears(done.token, TOLD);
     check(
       "it's told that the change conflicts, and that mending it is its own",
       heard.some((h) => h.includes(TOLD) && h.includes("Nobody else mends")),
