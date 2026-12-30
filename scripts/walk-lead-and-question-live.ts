@@ -225,9 +225,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const other = page.locator(`[data-agent="${me}/${ALONE}"]`).first();
     let list = "";
     let alone = "";
-    const rests = (said: string): boolean => said.includes("Goal not done");
     // The list hears of a rest once it has lasted 45 seconds, and the two didn't begin theirs together.
-    for (let i = 0; i < 20 && !(rests(list) && rests(alone)); i++) {
+    for (
+      let i = 0;
+      i < 20 &&
+      !(
+        list.includes("It stopped for now") && alone.includes("Waiting for you")
+      );
+      i++
+    ) {
       if (i > 0) await page.waitForTimeout(5_000);
       await page.goto(`${base}/agents`);
       list = flat(await row.innerText({ timeout: 10_000 }).catch(() => ""));
@@ -241,8 +247,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
       list,
     );
     check(
-      "the row of one with nobody under it says it left off",
-      alone.includes("It left off"),
+      "the row of one with nobody under it waits for the reader's Done or Not yet",
+      alone.includes("Waiting for you") &&
+        /Done….*Not yet…/.test(alone) &&
+        alone.includes("with its goal still open"),
       alone,
     );
     await four("agents", row);

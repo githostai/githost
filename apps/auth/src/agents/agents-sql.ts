@@ -174,7 +174,7 @@ function insertOwned(
   );
 }
 
-/** The agent is constructed: it counts among the owner's live agents. */
+/** An agent whose construction was refused: its name and id are let go. */
 function deleteUnmade(sql: SqlStorage, accountId: number): void {
   sql
     .exec(
@@ -206,27 +206,23 @@ function markPlaceholderMade(
   return row === undefined ? undefined : fromOwnedRow(row);
 }
 
+/**
+ * The agent is constructed: it counts among the owner's live agents, and is listed under its creator's path when
+ * the creator is one of them. One statement sets both, so each index of live agents by path is written once.
+ */
 function markMade(sql: SqlStorage, accountId: number): Owned | undefined {
   const row = sql
     .exec<OwnedRow>(
-      "UPDATE OwnedAgent SET made = 1 WHERE accountId = ? AND made = 0 RETURNING " +
+      "UPDATE OwnedAgent SET made = 1, path = coalesce((SELECT c.path FROM OwnedAgent c " +
+        "WHERE c.accountId = OwnedAgent.creatorId AND c.made = 1 AND c.retiredAt IS NULL), '') || ? " +
+        "WHERE accountId = ? AND made = 0 RETURNING " +
         OWNED_COLUMNS,
+      pathSegment(accountId),
       accountId,
     )
     .toArray()[0];
   if (row === undefined) return undefined;
   bumpCounts(sql, 1, 0);
-  // Its listing: under its creator's path when the creator is one of this owner's live agents.
-  sql
-    .exec(
-      "UPDATE OwnedAgent SET path = coalesce((SELECT c.path FROM OwnedAgent c WHERE c.accountId = ? " +
-        "AND c.made = 1 AND c.retiredAt IS NULL), '') || ? " +
-        "WHERE accountId = ? RETURNING accountId",
-      row.creatorId,
-      pathSegment(accountId),
-      accountId,
-    )
-    .one();
   bumpCreated(sql, row.creatorId, 1);
   return fromOwnedRow(row);
 }

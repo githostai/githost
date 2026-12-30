@@ -81,7 +81,9 @@ const outdated = versionNotices(r, on);
 /** A newer githost-runner than this computer has. A codespace's and a container's come with githost. */
 const update = r.kind === "local" ? updateNotice(r, r.newestRunner, r.workflows.os, r.byScript) : null;
 /** The last update asked for here, where it failed and this computer is still behind. */
-const failed = update !== null && !r.updating ? failedUpdate(r.updates) : null;
+const failed = update !== null && !r.updating ? failedUpdate(r.updates, Date.now()) : null;
+/** Whether the page's button is there now: not in the minutes after one that failed, when the computer wouldn't try. */
+const mayPress = r.canUpdate && failed?.tooSoon !== true;
 const made = madeUpdates(r.updates, r.runnerVersion);
 /** Workflow jobs (githost#463): why it takes none, or which repositories it takes them for. */
 const wf = r.workflows;
@@ -137,7 +139,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
       {(stops === "claude-missing" || stops === "not-trusted") && <p>Until then, a new agent set to run here, or on githost when this computer can't start agents, starts on githost if {r.owner === viewer ? "you keep" : `${r.owner} keeps`} a Claude credential there. Any other set to run here waits, and so does one whose last conversation is here.</p>}
     </div>
   )}
-  <Follow on={r.updating && update !== null} now={update === null ? undefined : r.updating ? "Updating githost-runner" : failed !== null ? "The update didn't work" : "An update is out"}>
+  <Follow on={update !== null && (r.updating || (r.canUpdate && !mayPress))} now={update === null ? undefined : r.updating ? "Updating githost-runner" : failed !== null ? "The update didn't work" : "An update is out"}>
     <div id="update" data-live-part="update">
       {update !== null && (
         <div class:list={["flash", "small", "rv-update", update.needed && "flash-attention"]}>
@@ -146,8 +148,8 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <p>Updating it now. Agents at work there carry on. The download can take a few minutes.</p>
           ) : (
             <>
-              {failed !== null && <p><strong>The last update didn't work, and the computer has what it had before.</strong> {failed.why}{" "}Tried{failed.byItself && " by itself"} <Time at={failed.at} />.{failed.byItself && " It tries again a day after that."}</p>}
-              {r.canUpdate && (
+              {failed !== null && <p><strong>The last update didn't work, and the computer has what it had before.</strong> {failed.why}{" "}Tried{failed.byItself && " by itself"} <Time at={failed.at} />.{failed.byItself && " It tries again a day after that."}{r.canUpdate && !mayPress && " You can try again from here five minutes after that."}</p>}
+              {mayPress && (
                 <form method="post" action={here}>
                   <input type="hidden" name="id" value={r.id} />
                   <Button type="submit" name="action" value="update">{failed !== null ? "Try again" : "Update now"}</Button>
@@ -438,6 +440,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   .rv-says { overflow-wrap: anywhere; }
   .rv-update { display: flex; flex-direction: column; gap: var(--space-inline); }
   .rv-update p, .rv-update dl { margin: 0; }
+  .rv-update p { overflow-wrap: anywhere; }
   .rv-update form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-parts); }
   .rv-update dl { display: grid; gap: var(--space-inline); }
   .rv-update dt { color: var(--fg-muted); }

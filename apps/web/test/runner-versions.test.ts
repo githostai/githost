@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { UPDATE_AGAIN_MS } from "@githost/lib/runner-versions";
 import {
   failedUpdate,
   madeUpdates,
@@ -163,14 +164,21 @@ void test("a computer with an older githost-runner than the newest is told, with
 void test("the last update asked for says why it failed, until another goes through", () => {
   const failed = { at: 2, from: "0.9.12", failed: "It couldn't be downloaded" };
   const made = { at: 1, from: "0.9.11", to: "0.9.12" };
-  assert.deepEqual(failedUpdate([failed, made]), {
+  const later = 2 + UPDATE_AGAIN_MS;
+  assert.deepEqual(failedUpdate([failed, made], later), {
     at: 2,
     why: "It couldn't be downloaded.",
     byItself: false,
+    tooSoon: false,
   });
-  assert.equal(failedUpdate([{ ...failed, by_itself: true }])?.byItself, true);
-  assert.equal(failedUpdate([made, failed]), null);
-  assert.equal(failedUpdate([]), null);
+  // Until then the computer wouldn't try, so its page doesn't offer to.
+  assert.equal(failedUpdate([failed, made], later - 1)?.tooSoon, true);
+  assert.equal(
+    failedUpdate([{ ...failed, by_itself: true }], later)?.byItself,
+    true,
+  );
+  assert.equal(failedUpdate([made, failed], later), null);
+  assert.equal(failedUpdate([], later), null);
   // One that found the newest there already changed nothing.
   assert.deepEqual(
     madeUpdates(

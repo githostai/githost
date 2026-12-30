@@ -259,7 +259,8 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
               b.read === a.read ? b.written - a.written : b.read - a.read
           : costliestFirst,
       )
-      .slice(0, 3);
+      .filter((t) => t.read > 0 || t.written > 0)
+      .slice(0, ceiling === undefined ? 3 : NAMED);
   for (const u of uses) {
     const key = useKey(u);
     if (u.migrated) continue;
@@ -492,6 +493,23 @@ export function formatSkipped(s: Skipped): string {
   return `${s.key}: ${numbers} (${s.why})`;
 }
 
+/**
+ * How many statements a use over its ceiling names. One over by a single row is explained by its smallest: three
+ * named 11 of 18 rows written, and the row too many was in the other 7 (githost#1178, 2026-12-29).
+ */
+const NAMED = 12;
+
+/** The rows of a use over its ceiling that none of the statements it names read or wrote. */
+function unnamed(f: Finding): string[] {
+  if (f.kind !== "over") return [];
+  const left = (of: "read" | "written"): number =>
+    Math.max(0, f[of] - f.top.reduce((n, t) => n + t[of], 0));
+  const [read, written] = [left("read"), left("written")];
+  return read === 0 && written === 0
+    ? []
+    : [`    ${String(read)} R ${String(written)} W in no statement named here`];
+}
+
 /** A finding as a line of the gate's output, its statements beneath it. */
 export function formatFinding(f: Finding): string {
   const runs = f.runs === undefined ? "" : `, ${String(f.runs)} run(s)`;
@@ -510,6 +528,7 @@ export function formatFinding(f: Finding): string {
       (t) =>
         `    ${sign}${String(t.read)} R ${sign}${String(t.written)} W${(t.fts ?? 0) > 0 ? ` (${sign}${String(t.fts)} FTS5)` : ""} ${statementName(t)}`,
     ),
+    ...unnamed(f),
   ].join("\n");
 }
 
