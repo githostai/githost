@@ -295,6 +295,12 @@ So auth's calls to repo are listed once, in `apps/repo/test/fixtures/auth-calls.
 
 An answer on the list that isn't a success has to be one that a wrong seal doesn't get. A handler may turn a seal away with the same 404 it gives for something that isn't there, and then the 404 shows nothing. Where that happens, give the test's world what the call needs to succeed.
 
+api's calls to auth and repo have no list. Its stand-ins (`apps/api/test/judged.ts`) hold each call to its callee's own guard and route table, and the test that made it fails where that would refuse a call the stand-in answers. That covers who a route takes and for what, and not whose name the seal carries: nearly all of api's calls go on their caller's own seal, and a call made `for` somebody is its handler's to judge. A test hands api real seals (`runnerSeal`, `engineClaim` and `carriedClaim` in `fakes.ts`), since a made-up one is refused.
+
+repo's own objects ask each other through ports (`apps/repo/src/repo/ports.ts` and its like), and most tests give a port an answer of their own. So `apps/repo/test/port-calls.test.ts` calls every method of every port as the Worker wires it, and holds each call to the route it goes to. It finds the methods itself, so a new one is held too. One that asks something other than repo's objects, such as the engine, has to be named there.
+
+The website's stand-ins (`apps/web/test/mock`) are held the same way: `judged.ts` in front of them checks each call against the callee's route table, and `ui.test.ts` fails at its end, naming each call that would be refused. Their seals are made up, so it goes by what a seal says of itself.
+
 ### Work that goes on after its person has left
 
 A program's start goes on from its person's own queue after they press (`apps/auth/src/proposal/proposal-steps.ts`), when their seal has expired. auth asks each step on a claim of its own, `S(auth, "program")` for that person, and a route takes it only where its table lists it:

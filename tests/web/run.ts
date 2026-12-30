@@ -14266,11 +14266,19 @@ export function register(on) {
       const v = await audit(chosen, form.html);
       expect(v.length === 0, `${chosen}: ${v.join("\n    ")}`);
       // A name nobody has: the form says so, and offers the viewer's own templates.
-      const none = await b.get("/new?template_owner=ada&template_name=no-kit");
-      expect(
-        none.html.includes("no template ada/no-kit") &&
-          none.html.includes('<option value="ada/kit"'),
-        "an unknown template isn't said, or ada/kit isn't offered",
+      // The owner's directory, which lists them, hears of a new one through the repository's own queue.
+      await until(
+        async () => {
+          const { html } = await b.get(
+            "/new?template_owner=ada&template_name=no-kit",
+          );
+          return {
+            unknown: html.includes("no template ada/no-kit"),
+            offered: html.includes('<option value="ada/kit"'),
+          };
+        },
+        (says) => says.unknown && says.offered,
+        "an unknown template is said, and ada/kit is offered",
       );
       const typed = { owner: "ada", name: "from-kit", template: "ada/kit" };
       // A private template's files in a public repository: asked about before it's made.

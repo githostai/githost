@@ -1893,6 +1893,9 @@ type StillRow = UnaskedRow & {
   /** Whose move it is, as Pulls.waitingOn has it: its kind, and the accounts as JSON. */
   readonly kind: string;
   readonly accounts: string;
+  /** It conflicts with its base, and it was asked for changes: 1 or 0. */
+  readonly inConflict: number;
+  readonly sentBack: number;
 };
 
 /**
@@ -1911,9 +1914,11 @@ function selectStill(
   return sql
     .exec<StillRow>(
       "SELECT accountId, repoId, number, title, since, json_extract(waits, '$.kind') AS kind, " +
-        "json_extract(waits, '$.accounts') AS accounts FROM (" +
+        "json_extract(waits, '$.accounts') AS accounts, coalesce(mergeable = 'conflicting', 0) AS inConflict, " +
+        "coalesce(review = 'changes_requested', 0) AS sentBack FROM (" +
         "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, updated_at, " +
         "json_extract(pull, '$.waitingOn') AS waits, json_extract(pull, '$.draft') AS draft, " +
+        "json_extract(pull, '$.mergeable') AS mergeable, json_extract(pull, '$.reviewState') AS review, " +
         HANDED_OVER_IN_CONFLICT +
         "AS conflicts " +
         OPEN_OF[of] +

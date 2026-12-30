@@ -128,6 +128,9 @@ interface NeedsStill extends NeedsChange {
   readonly waits: "review" | "author" | "merge";
   /** Whose review: none where nobody was asked. At most MAX_CHANGE_ACCOUNTS. */
   readonly on: readonly number[];
+  /** With `author`: it conflicts with its base, and it was asked for changes. Absent where not. */
+  readonly inConflict?: true | undefined;
+  readonly sentBack?: true | undefined;
 }
 
 /**
@@ -375,9 +378,19 @@ function stillOf(v: unknown): NeedsStill | null {
   if (change === null || typeof v !== "object" || v === null) return null;
   const waits: unknown = Reflect.get(v, "waits");
   const on = idsOf(Reflect.get(v, "on"));
+  const inConflict: unknown = Reflect.get(v, "inConflict");
+  const sentBack: unknown = Reflect.get(v, "sentBack");
   return on !== null &&
-    (waits === "review" || waits === "author" || waits === "merge")
-    ? { ...change, waits, on }
+    (waits === "review" || waits === "author" || waits === "merge") &&
+    (inConflict === undefined || inConflict === true) &&
+    (sentBack === undefined || sentBack === true)
+    ? {
+        ...change,
+        waits,
+        on,
+        ...(inConflict === true ? { inConflict } : {}),
+        ...(sentBack === true ? { sentBack } : {}),
+      }
     : null;
 }
 

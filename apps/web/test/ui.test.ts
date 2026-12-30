@@ -33,6 +33,7 @@ import {
   TOKEN_SESSION,
   mockAuth,
 } from "./mock/auth-worker.ts";
+import { noneRefused } from "./mock/judged-worker.ts";
 import { mockRepo, seedDirectory } from "./mock/repo-worker.ts";
 import { CONNECTED, gotOut, OPEN_IN_WEBKIT, unheld } from "./page-wall.ts";
 
@@ -434,9 +435,13 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-  await server?.dispose();
-  // The Workers' persisted state (DO and R2 storage): runs left behind fill the disk.
-  rmSync(state, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    if (server !== undefined) await noneRefused(server);
+  } finally {
+    await server?.dispose();
+    // The Workers' persisted state (DO and R2 storage): runs left behind fill the disk.
+    rmSync(state, { recursive: true, force: true, maxRetries: 3 });
+  }
 });
 
 /** The status `path` answers a signed-in reader, unredirected. */
@@ -1742,7 +1747,7 @@ void describe("server rendering", () => {
     assert.equal(paid.status, 422);
     assert.match(
       paid.text,
-      /ada\/builder-1 didn(?:'|&#39;)t start: .*Its budget has the \$15 you gave it\./,
+      /\$15 was added to its budget\. ada\/builder-1 didn(?:'|&#39;)t start: /,
     );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
@@ -2666,7 +2671,7 @@ void describe("server rendering", () => {
     assert.equal(half.status, 422);
     assert.match(
       half.text,
-      /tern now has Write in acceptance\/atlas\. ada\/tern didn't start: [^<]*Its budget has the \$20 you gave it\./,
+      /tern now has Write in acceptance\/atlas\. \$20 was added to its budget\. ada\/tern didn't start: /,
     );
     assert.ok(half.calls <= 19, `${String(half.calls)} subrequests`);
     const added = await send({ "add-to": "acceptance/atlas", gives: "triage" });

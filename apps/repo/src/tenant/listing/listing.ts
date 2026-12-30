@@ -312,6 +312,9 @@ interface ListingStill extends ListingUnasked {
   readonly waits: "review" | "author" | "merge";
   /** Whose review, by account id: none where nobody was asked. */
   readonly on: readonly number[];
+  /** With `author`: it conflicts with its base, and it was asked for changes. Absent where not. */
+  readonly inConflict?: true | undefined;
+  readonly sentBack?: true | undefined;
 }
 
 /** An agent's pull request that's approved and waits to be merged; `accountId` opened it. */
@@ -859,9 +862,15 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
   /**
    * The reader doesn't answer for it, so `held` and `spend` null say nothing: what it spends, its budget
    * and the goal it was set are for the agent, those above it and the owner's owners. `held` is null too for one
-   * of them whose token doesn't read what an agent's words may be about, and `goalWithheld` says so of a goal in words.
+   * of them whose token doesn't read what an agent's words may be about: `heldWithheld` says so, and `goalWithheld` of a
+   * goal in words.
    */
   readonly spendWithheld: boolean;
+  /**
+   * The reader isn't told the goal it was set, so `held` null says nothing: as `spendWithheld`, or their token doesn't
+   * read such words. Whether or not it has one, and absent for whoever is told.
+   */
+  readonly heldWithheld?: true | undefined;
   /**
    * It can't run now, and that's all this reader is told: not whether someone stopped it, its budget
    * is spent or something went wrong, nor since when (`stop`, `incident` and `run` say nothing then).

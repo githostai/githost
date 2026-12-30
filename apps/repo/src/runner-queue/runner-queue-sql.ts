@@ -126,12 +126,12 @@ function updatesOf(text: string | null): readonly RunnerQueue.KeptUpdate[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((v: unknown) => {
       const update = updateOf(v);
-      const kept = (key: string): unknown =>
-        typeof v === "object" && v !== null ? Reflect.get(v, key) : undefined;
-      const saidAt = kept("saidAt");
-      if (update === undefined || typeof saidAt !== "number") return [];
-      return kept("byItself") === true
-        ? [{ ...update, saidAt, byItself: true as const }]
+      const saidAt: unknown =
+        typeof v === "object" && v !== null
+          ? Reflect.get(v, "saidAt")
+          : undefined;
+      return update === undefined || typeof saidAt !== "number"
+        ? []
         : [{ ...update, saidAt }];
     });
   } catch {

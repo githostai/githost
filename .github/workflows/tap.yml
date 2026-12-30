@@ -113,3 +113,48 @@ jobs:
           if (Test-Path (Join-Path $env:USERPROFILE '.githost-runner\runner-token')) { throw 'it kept a credential' }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\githost-runner'
           if ($entry.DisplayVersion -ne $env:VERSION) { throw "Installed apps lists $($entry.DisplayVersion)" }
+
+  # Everybody who has the version before this one meets this: that one, as published, is told to update and has to go on
+  # as this one, then the other way round (githost/githost#1202). update.yml tries the same before a release, with a
+  # githost-runner built from the commit.
+  update:
+    name: update (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest, windows-11-arm]
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        # Git Bash on Windows.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: The version published before it
+        run: |
+          before="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft or .prerelease | not) | .tag_name' |
+            sed -n 's/^runner-v//p' | sort -V | awk -v v="$VERSION" '$0 == v { print last; exit } { last = $0 }')"
+          [ -n "$before" ]
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) for=aarch64-apple-darwin.tar.gz ;;
+            Linux-X64) for=x86_64-unknown-linux-musl.tar.gz ;;
+            Windows-X64) for=x86_64-pc-windows-msvc.zip ;;
+            Windows-ARM64) for=aarch64-pc-windows-msvc.zip ;;
+          esac
+          mkdir before && cd before
+          gh release download "runner-v$before" -R "$GITHUB_REPOSITORY" -p "githost-runner-$before-$for" -p SHA256SUMS
+          grep "githost-runner-$before-$for" SHA256SUMS | sha256sum -c -
+          # Windows' own tar reads a zip, and Git Bash's doesn't.
+          case "$for" in *.zip) "$SYSTEMROOT/System32/tar.exe" -xf ./*.zip ;; *) tar -xzf ./*.tar.gz ;; esac
+      - name: Update it
+        run: |
+          exe="$(find before -type f \( -name githost-runner -o -name githost-runner.exe \))"
+          "$exe" --version
+          node scripts/release/try-update.ts "$exe" "$VERSION"

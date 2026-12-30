@@ -47,6 +47,8 @@ export function withTheirs(
           ...changeOf(c),
           waits: c.waits_for,
           on: c.reviewer_ids,
+          ...(c.in_conflict ? { inConflict: true as const } : {}),
+          ...(c.sent_back ? { sentBack: true as const } : {}),
         })),
       ]),
       more: own.still.more + changes.still_more_count,

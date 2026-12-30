@@ -2,12 +2,26 @@
 // auth's container routes at that owner, and nothing it isn't for; and its call to Claude is signed with the owner's
 // Codespaces secret, or refused saying why.
 import * as Credential from "@githost/auth/credential";
-import { describe, expect, it } from "vitest";
-import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  engineClaim,
+  fakeWorld,
+  runnerSeal,
+  type Answer,
+  type Sent,
+} from "./fakes.ts";
 import { call } from "./http.ts";
 
-const CLAIM = "Bearer v2.engine-claim.signature";
 const OWNER = 9;
+/** The engine's claims, for the container and for a person's codespace, and the seal auth answers it with: made for each test, as they last a minute. */
+let CLAIM = "";
+let MACHINE = "";
+let SEAL = "";
+beforeEach(async () => {
+  CLAIM = "Bearer " + (await engineClaim("container", 77));
+  MACHINE = "Bearer " + (await engineClaim("codespace-machine", OWNER));
+  SEAL = await runnerSeal("rn-1", OWNER);
+});
 
 /** What auth says of the agent a container runs, when a test gives it one: its goal's repository among it. */
 let startOf: object | undefined;
@@ -42,7 +56,7 @@ function account(s: Sent): Answer | undefined {
           noKey: "None for mona",
         },
       }
-    : { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: OWNER } };
+    : { status: 200, body: { seal: SEAL, runner: "rn-1", ownerId: OWNER } };
 }
 
 /** The owner's keys object: its codespace secret, when a test gives it one. */
@@ -78,7 +92,7 @@ describe("the engine's call for a container", () => {
     expect(r.status).toBe(200);
     expect(w.sent.map((s) => [s.to, s.name, s.path, s.authorization])).toEqual([
       ["account", "a9", "/runner/container", CLAIM],
-      ["runner-queue", "rrn-1", "/report", "Bearer seal"],
+      ["runner-queue", "rrn-1", "/report", "Bearer " + SEAL],
     ]);
   });
 
@@ -402,7 +416,7 @@ describe("the engine's call for a container", () => {
     expect(w.sent.at(-1)).toMatchObject({
       name: "a77",
       path: "/session/limited",
-      authorization: "Bearer seal",
+      authorization: "Bearer " + SEAL,
       body: { endsAt: 600_000 },
     });
     const n = w.sent.length;
@@ -434,10 +448,10 @@ describe("the engine's call for a container", () => {
       account: (s) =>
         s.path !== "/codespaces/machine"
           ? undefined
-          : s.authorization === CLAIM
+          : s.authorization === MACHINE
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-c", ownerId: OWNER },
+                body: { seal: SEAL, runner: "rn-c", ownerId: OWNER },
               }
             : {
                 status: 401,
@@ -474,7 +488,7 @@ describe("the engine's call for a container", () => {
       "x-githost-owner": String(OWNER),
       "x-githost-codespace": "rn-c",
     };
-    const r = await call(w, "GET", "/api/runner", { auth: CLAIM, headers });
+    const r = await call(w, "GET", "/api/runner", { auth: MACHINE, headers });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({
       kind: "codespace",
@@ -488,7 +502,7 @@ describe("the engine's call for a container", () => {
     // Its page says when its time runs out: no agent is told as if it were theirs.
     const n = w.sent.length;
     const limited = await call(w, "POST", "/api/runner/limited", {
-      auth: CLAIM,
+      auth: MACHINE,
       headers,
       body: { ends_at: limitedAt },
     });
@@ -515,16 +529,16 @@ describe("the engine's call for a container", () => {
           s.path === "/codespaces/machine"
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-c", ownerId: OWNER },
+                body: { seal: SEAL, runner: "rn-c", ownerId: OWNER },
               }
             : s.path === "/codespaces/credential" &&
-                s.authorization === "Bearer seal" &&
+                s.authorization === "Bearer " + SEAL &&
                 s.name === "a" + String(OWNER)
               ? answer
               : undefined,
       });
       const r = await call(w, "POST", "/api/runner/credential", {
-        auth: CLAIM,
+        auth: MACHINE,
         headers,
         body: {},
       });

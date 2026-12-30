@@ -1,10 +1,14 @@
 // An organization's Actions variables over REST (src/rest/org-variables-ops.ts), as `gh variable --org`
 // asks: auth decides, and the organization's keys object for Actions answers on auth's claim.
-import { describe, expect, it } from "vitest";
-import { fakeWorld } from "./fakes.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { carriedClaim, fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
 
-const CLAIM = "auth-codespaces-claim";
+/** The claim auth hands back for the keys object: made for each test, as one lasts a minute. */
+let CLAIM = "";
+beforeEach(async () => {
+  CLAIM = await carriedClaim("auth", "codespaces", 1);
+});
 const BASE = "/api/v3/orgs/octo-org/actions/variables";
 const variable = (name: string, visibility: string) => ({
   name,

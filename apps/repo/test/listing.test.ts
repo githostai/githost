@@ -3008,7 +3008,9 @@ describe("the owner's listing row", () => {
       const it = (await ask()).still?.pulls.find((p) => p.number === 4);
       return it === undefined
         ? undefined
-        : `${it.waits} ${it.on.map((id) => id - AGENT).join()}`;
+        : `${it.waits} ${it.on.map((id) => id - AGENT).join()}` +
+            (it.inConflict === true ? "in conflict" : "") +
+            (it.sentBack === true ? ", sent back" : "");
     };
     const by = (...accounts: number[]) => ({ kind: "reviewers", accounts });
     expect(await stands4(by(theirs[1]))).toBe("review 902");
@@ -3029,20 +3031,25 @@ describe("the owner's listing row", () => {
       expect(await stands4(waitingOn, over, updated)).toBeUndefined();
     // In conflict it's among those to merge, as the owner was asked to review it; sent back, or with nobody asked, it
     // stands still like any other: its agent sleeps on.
-    const inConflict4 = (reviewState: string) =>
+    const inConflict4 = (reviewState: string, mergeable = "conflicting") =>
       stands4(
         { kind: "author", accounts: [theirs[0]] },
-        { mergeable: "conflicting", reviewState },
+        { mergeable, reviewState },
       );
     expect(await inConflict4("approved")).toBeUndefined();
-    expect(await inConflict4("changes_requested")).toBe("author ");
+    expect(await inConflict4("changes_requested")).toBe(
+      "author in conflict, sent back",
+    );
+    expect(await inConflict4("changes_requested", "clean")).toBe(
+      "author , sent back",
+    );
     await within((sql) => {
       sql.exec(
         "DELETE FROM review_people WHERE repo_id = ? AND number = 4",
         REPO,
       );
     });
-    expect(await inConflict4("none")).toBe("author ");
+    expect(await inConflict4("none")).toBe("author in conflict");
     expect(await waiting()).not.toContain(4);
     await stands(own[1], "ended");
     expect(await stands4(by(own[1]))).toBe("review 2");
@@ -5377,20 +5384,44 @@ describe("the owner's listing row", () => {
     expect(works).toEqual([...alone.map(() => false), true]);
     expect(agents.at(-1)?.stands?.need).toBeNull();
     // A token that reads no words isn't told how it stands, which could say that it has a goal, or asked somebody.
+    const code = await personSeal({
+      id: "t-code",
+      scopes: { metadata: "read", contents: "read" },
+      repos: "all",
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    });
     const limited = (await ok(
       "GET",
       "/feed/agents/now?ids=" + String(lead),
-      await personSeal({
-        id: "t-code",
-        scopes: { metadata: "read", contents: "read" },
-        repos: "all",
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        agentsOrg: null,
-      }),
+      code,
     )) as Feed.AgentsNowAnswer;
     expect(limited.agents[0]).toMatchObject({ goal: null, stands: null });
+    // In a list its goal is null too, and said to be withheld: of one with a goal, and the same of one with none.
+    const rowsTo = async (to: string): Promise<readonly Listing.Listed[]> =>
+      (
+        (await ok(
+          "GET",
+          `/agents/listing/rows?ids=${String(lead)},${String(made)}`,
+          to,
+        )) as Listing.Rows
+      ).agents;
+    expect((await rowsTo(code)).map((a) => [a.held, a.heldWithheld])).toEqual([
+      [null, true],
+      [null, true],
+    ]);
+    const whole = await rowsTo(seal);
+    expect(
+      new Map(whole.map((a) => [a.accountId, a.held?.sentence ?? null])),
+    ).toEqual(
+      new Map([
+        [lead, "Name it"],
+        [made, null],
+      ]),
+    );
+    expect(whole.some((a) => "heldWithheld" in a)).toBe(false);
     // Home's and the Agents page's list, the same.
     const page = (await ok(
       "GET",

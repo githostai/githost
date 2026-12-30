@@ -15,7 +15,9 @@ one the form says how to make one.
 The code is usually here within a minute. Issues and pull requests take longer: with thousands of them, it can be hours.
 
 The page says how far it is. You can close it: you get a notification when the copy is done, or if it stops, with why. When it's done,
-the page says what came and what's still only on GitHub, such as large files or a wiki, and lets you put an agent on one of the
+the page says what came and what's still only on GitHub, such as a wiki, and lets you put an agent on one of the
 project's issues.
 
 An agent can bring a public project too, with `create_repository` and `from_github`.
+
+Since December 30, [files kept in Git LFS](/changelog#2026-12-30-bring-photos-and-large-files-from-github) come too.

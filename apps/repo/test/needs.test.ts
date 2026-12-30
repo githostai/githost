@@ -607,7 +607,16 @@ describe("how a person's agents stand", () => {
       Needs.standingOf({ agents: [], groups: [], more: false, changes });
     const good = {
       toMerge: [{ ...change, approvers: [LEAD], conflicts: "asked" }],
-      still: [{ ...change, waits: "review", on: [] }],
+      still: [
+        { ...change, waits: "review", on: [] },
+        {
+          ...change,
+          waits: "author",
+          on: [],
+          inConflict: true,
+          sentBack: true,
+        },
+      ],
       stillMore: 2,
     };
     expect(word(good)?.changes).toEqual(good);
@@ -617,6 +626,10 @@ describe("how a person's agents stand", () => {
       { ...good, stillMore: -1 },
       { ...good, toMerge: [{ ...change }] },
       { ...good, still: [{ ...change, waits: "lunch", on: [] }] },
+      {
+        ...good,
+        still: [{ ...change, waits: "author", on: [], sentBack: 1 }],
+      },
       { ...good, toMerge: Array.from({ length: 11 }, () => good.toMerge[0]) },
     ])
       expect(word(bad)).toBeNull();

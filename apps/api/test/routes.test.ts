@@ -2,7 +2,7 @@
 // fakes, makes no more calls than the table says (resources.ts declares the table's most).
 import { issueId } from "@githost/github-shapes/ids";
 import { REQUEST_RETRIES } from "@githost/directory/read";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { agentAccount, messageInbox } from "./agent-fakes.ts";
 import * as Orgs from "@githost/rest/orgs";
 import * as CodespacesRest from "@githost/rest/codespaces";
@@ -81,6 +81,9 @@ import {
   githubFetchSeal,
   keyUseSeal,
   update,
+  carriedClaim,
+  engineClaim,
+  runnerSeal,
   type Answer,
   type FakeWorld,
   type Sent,
@@ -118,12 +121,22 @@ const SAID = {
 /** A runner's credential, which runnerWorld's Account verifies as runner rn-1 of account 9. */
 const RUNNER_CREDENTIAL = Credential.mint("n", 9);
 
+/** The seals auth answers a runner's calls with: made for each test, as one lasts a minute. */
+const runnerSeals = { computer: "", codespace: "" };
+beforeEach(async () => {
+  runnerSeals.computer = await runnerSeal("rn-1", 9);
+  runnerSeals.codespace = await runnerSeal("runner-c", 101);
+});
+
 /** A world whose Account verifies RUNNER_CREDENTIAL and whose RunnerQueue answers each call. */
 function runnerWorld(): FakeWorld {
   return fakeWorld({
     account: (s) =>
       s.path === "/runner/verify"
-        ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
+        ? {
+            status: 200,
+            body: { seal: runnerSeals.computer, runner: "rn-1", ownerId: 9 },
+          }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
           : /^\/transcripts\/s-1\/(?:pictures|subagents)\//.test(s.path)
@@ -4543,10 +4556,11 @@ const CASES: readonly Case[] = [
           visibility: "all",
           place: null,
         };
+        const token = await carriedClaim("auth", "codespaces", 1);
         const w = fakeWorld({
           account: (s) =>
             s.path === "/codespaces/claim"
-              ? { status: 200, body: { token: "claim", by: 101 } }
+              ? { status: 200, body: { token, by: 101 } }
               : undefined,
           keys: (s) =>
             s.method === "DELETE" ||
@@ -4618,10 +4632,11 @@ const CASES: readonly Case[] = [
         createdAt: 0,
         updatedAt: 0,
       };
+      const token = await carriedClaim("auth", "codespaces", 1);
       const w = fakeWorld({
         account: (s) =>
           s.path === "/codespaces/claim"
-            ? { status: 200, body: { token: "claim", by: 101 } }
+            ? { status: 200, body: { token, by: 101 } }
             : undefined,
         keys: (s) =>
           s.method !== "GET"
@@ -4662,10 +4677,11 @@ const CASES: readonly Case[] = [
     name: "a person's codespace secret's agents",
     exact: false,
     async run() {
+      const token = await carriedClaim("auth", "codespaces-user", 101);
       const w = fakeWorld({
         account: (s) =>
           s.path === "/codespaces/claim"
-            ? { status: 200, body: { token: "claim", by: 101 } }
+            ? { status: 200, body: { token, by: 101 } }
             : undefined,
         keys: (s) =>
           s.method === "GET"
@@ -4738,13 +4754,17 @@ const CASES: readonly Case[] = [
     name: "the engine's word that a container stops: auth, its runner, and its agent's Account",
     exact: true,
     async run() {
-      const claim = "Bearer v2.engine-claim.signature";
+      const claim = "Bearer " + (await engineClaim("container", 77));
       const w = fakeWorld({
         account: (s) =>
           s.path === "/runner/container" && s.authorization === claim
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+                body: {
+                  seal: runnerSeals.computer,
+                  runner: "rn-1",
+                  ownerId: 9,
+                },
               }
             : s.path === "/session/limited"
               ? { status: 204, body: null }
@@ -4768,7 +4788,7 @@ const CASES: readonly Case[] = [
     name: "an agent's in a person's codespace, the most a start asks: whose session it is, its goal's repository, which refuses, then its person's secrets, its home, thirteen repositories, the names in five and their owners', and its saved keys: its home, eight repositories, eight accounts, and whose the repositories are",
     exact: true,
     async run() {
-      const claim = "Bearer v2.engine-claim.signature";
+      const claim = "Bearer " + (await engineClaim("codespace-machine", 101));
       const w = fakeWorld({
         account: (s) =>
           s.authorization !== claim
@@ -4776,7 +4796,11 @@ const CASES: readonly Case[] = [
             : s.path === "/codespaces/machine"
               ? {
                   status: 200,
-                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+                  body: {
+                    seal: runnerSeals.codespace,
+                    runner: "runner-c",
+                    ownerId: 101,
+                  },
                 }
               : s.path === "/codespaces/agent-secrets"
                 ? {
@@ -4838,7 +4862,7 @@ const CASES: readonly Case[] = [
     name: "a held-back secret's use at the key door by an agent's session in a person's codespace: verify, its queue, auth, its goal's repository, which refuses, then as many as a start asks, and the one level's keys object",
     exact: true,
     async run() {
-      const claim = "Bearer v2.engine-claim.signature";
+      const claim = "Bearer " + (await engineClaim("codespace-machine", 101));
       const w = fakeWorld({
         account: (s) =>
           s.authorization !== claim
@@ -4846,7 +4870,11 @@ const CASES: readonly Case[] = [
             : s.path === "/codespaces/machine"
               ? {
                   status: 200,
-                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+                  body: {
+                    seal: runnerSeals.codespace,
+                    runner: "runner-c",
+                    ownerId: 101,
+                  },
                 }
               : s.path === "/codespaces/agent-secrets"
                 ? {
@@ -4897,7 +4925,11 @@ const CASES: readonly Case[] = [
           s.path === "/codespaces/machine"
             ? {
                 status: 200,
-                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+                body: {
+                  seal: runnerSeals.codespace,
+                  runner: "runner-c",
+                  ownerId: 101,
+                },
               }
             : s.path === "/codespaces/agent-secrets"
               ? {
@@ -4934,7 +4966,7 @@ const CASES: readonly Case[] = [
         }),
       });
       const r = await call(w, "POST", "/api/runner/secrets/key", {
-        auth: "Bearer v2.engine-claim.signature",
+        auth: "Bearer " + (await engineClaim("codespace-machine", 101)),
         headers: {
           "x-githost-owner": "101",
           "x-githost-codespace": "runner-c",
@@ -4956,13 +4988,17 @@ const CASES: readonly Case[] = [
     name: "a saved key's use by an agent's session in a person's codespace: verify, its queue, auth, whose the key's repository is, and its keys object",
     exact: true,
     async run() {
-      const claim = "Bearer v2.engine-claim.signature";
+      const claim = "Bearer " + (await engineClaim("codespace-machine", 101));
       const w = fakeWorld({
         account: (s) =>
           s.path === "/codespaces/machine"
             ? {
                 status: 200,
-                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+                body: {
+                  seal: runnerSeals.codespace,
+                  runner: "runner-c",
+                  ownerId: 101,
+                },
               }
             : s.path === "/codespaces/agent-secrets"
               ? {
@@ -5010,7 +5046,11 @@ const CASES: readonly Case[] = [
           s.path === "/runner/verify"
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+                body: {
+                  seal: runnerSeals.computer,
+                  runner: "rn-1",
+                  ownerId: 9,
+                },
               }
             : undefined,
         repo: (s) =>
@@ -5070,7 +5110,11 @@ const CASES: readonly Case[] = [
           s.path === "/runner/verify"
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+                body: {
+                  seal: runnerSeals.computer,
+                  runner: "rn-1",
+                  ownerId: 9,
+                },
               }
             : s.path === "/codespaces/opened"
               ? {
@@ -5104,7 +5148,11 @@ const CASES: readonly Case[] = [
           s.path === "/runner/verify"
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+                body: {
+                  seal: runnerSeals.computer,
+                  runner: "rn-1",
+                  ownerId: 9,
+                },
               }
             : undefined,
       });
@@ -5127,7 +5175,11 @@ const CASES: readonly Case[] = [
           s.path === "/runner/verify"
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+                body: {
+                  seal: runnerSeals.computer,
+                  runner: "rn-1",
+                  ownerId: 9,
+                },
               }
             : s.path === "/runner/leave"
               ? { status: 204, body: null }
@@ -5153,7 +5205,11 @@ const CASES: readonly Case[] = [
           s.path === "/runner/verify"
             ? {
                 status: 200,
-                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+                body: {
+                  seal: runnerSeals.computer,
+                  runner: "rn-1",
+                  ownerId: 9,
+                },
               }
             : s.path === "/runner/leave"
               ? {

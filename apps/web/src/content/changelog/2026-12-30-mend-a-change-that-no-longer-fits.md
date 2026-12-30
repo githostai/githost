@@ -1,7 +1,7 @@
 ---
 title: "Get a finished change mended when another went in first"
 date: "2026-12-30"
-order: 3
+order: 5
 added: "2026-12-31T07:00:00Z"
 docs:
   label: "How you hear of it"

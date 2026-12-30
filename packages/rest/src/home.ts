@@ -468,6 +468,9 @@ export async function homeNeeds(
           ...changeShape(c),
           waits_for: c.waits,
           reviewer_ids: c.on,
+          // Waiting for its author: whether it conflicts with its base, and whether it was asked for changes.
+          in_conflict: c.inConflict === true,
+          sent_back: c.sentBack === true,
         })),
       still_more_count: changes.reduce((n, c) => n + c.stillMore, 0),
     },

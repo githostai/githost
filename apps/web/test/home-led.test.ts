@@ -1978,6 +1978,8 @@ void test("one in an organization's repository waits only for somebody who may m
         since: "2026-12-29T09:00:00Z",
         waits_for: "review",
         reviewer_ids: [9],
+        in_conflict: false,
+        sent_back: true,
       },
     ],
     still_more_count: 2,
@@ -1987,6 +1989,8 @@ void test("one in an organization's repository waits only for somebody who may m
     [3, 1],
   );
   assert.equal(still.pulls[0]?.on[0], 9);
+  assert.equal(still.pulls[0].sentBack, true);
+  assert.equal(still.pulls[0].inConflict, undefined);
   assert.equal(still.more, 3);
   assert.deepEqual(withTheirs(own, undefined), own);
   const names = new Map([

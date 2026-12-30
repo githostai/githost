@@ -104,6 +104,7 @@ import {
   testServiceKeys,
 } from "../../../packages/lib/test/fixtures/keys.ts";
 import type { Bindings } from "../src/cloudflare.ts";
+import { held, refusalOf } from "./judged.ts";
 
 /** One call a fake received. */
 interface Sent {
@@ -186,7 +187,10 @@ function fakeStub(
         body: text === null ? null : JSON.parse(text),
       };
       sent.push(s);
-      return respond(await responder(s));
+      const refusal = await refusalOf(s);
+      const answer = await responder(s);
+      held(s, refusal, answer.status);
+      return respond(answer);
     },
   };
 }
@@ -531,6 +535,55 @@ async function keyUseSeal(
         ? { kind: "service", purpose, anonymous: true }
         : { kind: "service", purpose, for: agentId },
     aud: ["api", "auth", "repo"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
+/** The engine's claim, for auth alone: for one agent's container, or for one person's codespace. */
+async function engineClaim(
+  purpose: "container" | "codespace-machine",
+  accountId: number,
+): Promise<string> {
+  const key = await importSigningKey(testServiceKeys("engine"), {
+    iss: "engine",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "service", purpose, for: accountId },
+    aud: ["auth"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
+/** A claim auth or repo hands api to carry to the other, `for` who asked. */
+async function carriedClaim(
+  iss: "auth" | "repo",
+  purpose: string,
+  accountId: number,
+): Promise<string> {
+  const key = await importSigningKey(testServiceKeys(iss), {
+    iss,
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "service", purpose, for: accountId },
+    aud: [iss === "auth" ? "repo" : "auth"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
+/** A runner's seal, as auth signs it once it has verified the runner. */
+async function runnerSeal(runner: string, owner: number): Promise<string> {
+  const key = await importSigningKey(TEST_PRINCIPAL_KEYS, {
+    iss: "auth",
+    ring: "principal",
+  });
+  return await signClaims(key, {
+    sub: { kind: "runner", runner, owner, queues: [runner] },
+    aud: ["repo", "auth"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
   });
@@ -6287,7 +6340,9 @@ export {
   SCOUT_ID,
   TAKEN_AGENT,
   WRITER_ID,
+  carriedClaim,
   claimAt,
+  engineClaim,
   jobSeal,
   openAt,
   reportSeal,
@@ -6299,5 +6354,6 @@ export {
   mirrorKeySeal,
   modSeal,
   newToken,
+  runnerSeal,
   update,
 };
