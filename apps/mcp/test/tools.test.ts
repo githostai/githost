@@ -7881,6 +7881,7 @@ describe("the supervisor tools", () => {
       found: Reads.ReadableAnswer["found"] = [
         { asked: "mona/kiosk", repo: KIOSK },
       ],
+      scopes: Readonly<Record<string, "read">> | null = null,
     ): Promise<{ waiting: unknown; words: string }> => {
       const w = fakeWorld({
         tenant: tenantAnswer,
@@ -7954,6 +7955,22 @@ describe("the supervisor tools", () => {
               }
             : answerFor(s),
       });
+      if (scopes !== null)
+        Object.assign(w.accounts.person, {
+          principal: {
+            ...w.accounts.person.principal,
+            credential: { kind: "token", id: "t-few", expiresAt: null },
+            token: {
+              id: "t-few",
+              scopes: { metadata: "read", ...scopes },
+              repos: "all",
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        });
       const r = await callTool(w, w.accounts.person.token, "agent", {
         agent: "scout",
       });
@@ -7991,6 +8008,24 @@ describe("the supervisor tools", () => {
       who: "hubot",
       url: null,
     });
+    // A token that reads the repository, and not the kind of thing it asked on, can't open that page.
+    const reads = { contents: "read" } as const;
+    const pull = { ...theirs, thing: "pull/7" } as const;
+    const issues = { ...reads, issues: "read" } as const;
+    const pulls = { ...reads, pull_requests: "read" } as const;
+    for (const [ask, scopes, url] of [
+      [theirs, reads, null],
+      [theirs, pulls, null],
+      [theirs, issues, /\/mona\/kiosk\/issues\/12$/],
+      [pull, issues, null],
+      [pull, pulls, /\/mona\/kiosk\/pull\/7$/],
+    ] as const)
+      expect(
+        (await waits(ask, "idle", undefined, scopes)).waiting,
+      ).toMatchObject({
+        who: "hubot",
+        url: url === null ? null : (expect.stringMatching(url) as unknown),
+      });
     // It wrote and didn't say it was asking.
     expect((await waits({})).waiting).toBeNull();
     // It asked and works on: both are said.
