@@ -35,7 +35,12 @@ export interface Still {
 
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 
-function waitsFor(p: Listing.Still, login: (id: number) => string): string {
+function waitsFor(
+  p: Listing.Still,
+  login: (id: number) => string,
+  /** It conflicts with its base, as its repository says now. */
+  conflicts: boolean,
+): string {
   // One of the same owner's goes by its own name, as its author does beside it.
   const owner = login(p.accountId).split("/")[0];
   switch (p.waits) {
@@ -44,7 +49,9 @@ function waitsFor(p: Listing.Still, login: (id: number) => string): string {
         ? "asked nobody to look at it"
         : `waits for a review by ${listed.format(p.on.map((id) => agentShown(login(id), owner)))}`;
     case "author":
-      return "still has something to do on it, and isn't at work";
+      return conflicts
+        ? "isn't at work, and another change has put this one in conflict"
+        : "still has something to do on it, and isn't at work";
     case "merge":
       return "waits for somebody to merge it";
   }
@@ -82,7 +89,7 @@ export function stillOf(
             href,
             repo,
             who: from.login(p.accountId),
-            waits: waitsFor(p, from.login),
+            waits: waitsFor(p, from.login, now?.mergeState === "dirty"),
             since: p.since,
           },
         ];

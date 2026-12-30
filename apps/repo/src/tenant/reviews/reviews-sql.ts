@@ -1838,6 +1838,18 @@ type ToMergeRow = UnaskedRow & {
 const TO_MERGE_LOOK = 40;
 
 /**
+ * Whether one was handed over and conflicts with its base since: 1 for one that was approved, 2 for one a person was asked
+ * to review, 0 for any other. It binds the person and REQUESTED.
+ */
+const HANDED_OVER_IN_CONFLICT =
+  "CASE WHEN json_extract(pull, '$.waitingOn.kind') = 'author' AND json_extract(pull, '$.draft') = 0 " +
+  "AND json_extract(pull, '$.mergeable') = 'conflicting' THEN " +
+  "CASE WHEN json_extract(pull, '$.reviewState') = 'approved' THEN 1 " +
+  "WHEN json_extract(pull, '$.reviewState') <> 'changes_requested' AND EXISTS (SELECT 1 FROM review_people AS p " +
+  "WHERE p.repo_id = reviews.repo_id AND p.number = reviews.number AND p.account_id = ? AND p.roles & ? <> 0) " +
+  "THEN 2 ELSE 0 END ELSE 0 END ";
+
+/**
  * The agents' pull requests that are approved and wait for whoever merges them since `before` or earlier, the latest first
  * (githost#1197): Pulls.waitingOn, which waits on the author instead for a draft, a conflict or a failing required
  * check. Never one that only somebody without a role there approved, who isn't among its approvers, so a stranger's
@@ -1857,12 +1869,8 @@ function selectToMerge(
         "CASE conflicts WHEN 0 THEN json_extract(waits, '$.accounts') ELSE '[]' END AS approvers FROM (" +
         "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, " +
         "json_extract(pull, '$.waitingOn') AS waits, " +
-        "CASE WHEN json_extract(pull, '$.waitingOn.kind') = 'author' AND json_extract(pull, '$.draft') = 0 " +
-        "AND json_extract(pull, '$.mergeable') = 'conflicting' THEN " +
-        "CASE WHEN json_extract(pull, '$.reviewState') = 'approved' THEN 1 " +
-        "WHEN json_extract(pull, '$.reviewState') <> 'changes_requested' AND EXISTS (SELECT 1 FROM review_people AS p " +
-        "WHERE p.repo_id = reviews.repo_id AND p.number = reviews.number AND p.account_id = ? AND p.roles & ? <> 0) " +
-        "THEN 2 ELSE 0 END ELSE 0 END AS conflicts " +
+        HANDED_OVER_IN_CONFLICT +
+        "AS conflicts " +
         OPEN_OF[of] +
         "AND waiting_since <= ? " +
         "ORDER BY waiting_since DESC LIMIT ?) AS v " +
@@ -1890,7 +1898,8 @@ type StillRow = UnaskedRow & {
 /**
  * The agents' open pull requests whose wait began between `after` and `before`, and that nothing has happened on since `before`,
  * the latest first (githost#1197), of the TO_MERGE_LOOK whose wait began last by then. Never a draft, one in a merge queue, one that
- * waits for `owner`, whom that is said to elsewhere, or one selectToMerge has: approved, or handed over and in conflict.
+ * waits for `owner`, whom that is said to elsewhere, or one selectToMerge has: approved, or handed over and in conflict. One in
+ * conflict that nobody was asked about, or that was sent back, is here: its agent isn't woken for it, so nobody else would say so.
  */
 function selectStill(
   sql: SqlStorage,
@@ -1905,7 +1914,8 @@ function selectStill(
         "json_extract(waits, '$.accounts') AS accounts FROM (" +
         "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, updated_at, " +
         "json_extract(pull, '$.waitingOn') AS waits, json_extract(pull, '$.draft') AS draft, " +
-        "json_extract(pull, '$.mergeable') AS mergeable " +
+        HANDED_OVER_IN_CONFLICT +
+        "AS conflicts " +
         OPEN_OF[of] +
         "AND waiting_since <= ? AND waiting_since > ? " +
         "ORDER BY waiting_since DESC LIMIT ?) AS v " +
@@ -1913,10 +1923,12 @@ function selectStill(
         "AND coalesce(json_extract(waits, '$.teams'), 0) = 0 " +
         "AND NOT EXISTS (SELECT 1 FROM json_each(waits, '$.accounts') WHERE value = ?) " +
         "AND NOT (json_extract(waits, '$.kind') = 'merger' AND json_array_length(waits, '$.accounts') > 0) " +
-        "AND NOT (json_extract(waits, '$.kind') = 'author' AND mergeable = 'conflicting') " +
+        "AND conflicts = 0 " +
         "AND json_extract(waits, '$.kind') <> 'nobody' " +
         "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
         "ORDER BY since DESC",
+      owner,
+      REQUESTED,
       ...(of === "head" ? [owner] : []),
       before,
       after,

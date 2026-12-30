@@ -89,9 +89,9 @@ const conflict = open && !draft && pull.mergeable === false;
 const failing = open && !draft && !conflict && checksFailing(pull);
 const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
 // Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself, and on whoever's
-// repository it is, and whoever's agent opened it: Home tells them it's ready for them to merge (githost#1197, githost#1207).
-const owners = ownersOf(pull.provenance, [pull.user]);
-const w = waits?.kind === "merger" && canMerge && me !== undefined && (me === pull.user.login || me.toLowerCase() === repo.split("/")[0]?.toLowerCase() || owners.get(pull.user.login) === me) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
+// repository it is: Home tells them it's ready for them to merge (githost#1197). Where only agents are named, it's as much any
+// person's who may merge here: an organization's agents answer to one of them, and Home tells that one (githost#1207).
+const w = waits?.kind === "merger" && canMerge && me !== undefined && (me === pull.user.login || me.toLowerCase() === repo.split("/")[0]?.toLowerCase() || (!me.includes("/") && waits.logins.every((l) => l.includes("/")))) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 // Its author can't act (retired, revoked or stopped): what's theirs to do is somebody else's.
@@ -119,6 +119,7 @@ const handOn = gone && takers.every((t) => t === "you") && canAssign ? { href: `
   : w?.kind === "reviewers" && w.logins.length > 0 && able.logins.length === 0 && teams.length === 0 && canRequest ? { href: `${pullPath(repo, pull.number)}?ask=1#side-reviewers`, words: "Ask somebody else…" }
   : null;
 // Provenance: whom the author acts for, and the latest session that says why (from GET pull).
+const owners = ownersOf(pull.provenance, [pull.user]);
 const session = pull.provenance?.sessions.at(-1) ?? null;
 // Whose move, said as the viewer's when it is: they're among those it waits on.
 const named = !!me && !!w && w.kind !== "nobody" && w.logins.includes(me);

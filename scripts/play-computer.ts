@@ -35,6 +35,8 @@ export async function playComputer(
   name: string,
   /** How many of them it runs at once. */
   capacity = 4,
+  /** Whose computer it is: the signed-in person's own, or the organization's that `me` names. */
+  of: "person" | "organization" = "person",
 ): Promise<PlayedComputer> {
   const must = async (path: string, body: unknown): Promise<unknown> => {
     const r = await api("POST", path, body);
@@ -59,7 +61,9 @@ export async function playComputer(
     if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
     return text === "" ? undefined : JSON.parse(text);
   };
-  const code = await must("/user/runners/joins", {});
+  const joins =
+    of === "person" ? "/user/runners/joins" : `/orgs/${me}/runners/joins`;
+  const code = await must(joins, {});
   const secret = randomBytes(32).toString("hex");
   const offer = await computer("/join", {
     code: field(code, "code"),
@@ -70,7 +74,7 @@ export async function playComputer(
   });
   const joining = { join: field(offer, "join"), secret };
   await computer("/join/answer", { ...joining, yes: true });
-  await must(`/user/runners/joins/${String(field(code, "id"))}/add`, {
+  await must(`${joins}/${String(field(code, "id"))}/add`, {
     words: field(offer, "words"),
   });
   const got = await computer("/join/collect", joining);

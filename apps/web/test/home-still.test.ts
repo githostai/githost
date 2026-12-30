@@ -42,6 +42,19 @@ void test("a change that stands still says whose it is and whom it waits for", (
   assert.equal(waits({ on: [] }), "asked nobody to look at it");
   assert.match(waits({ waits: "author", on: [] }) ?? "", /something to do/);
   assert.match(waits({ waits: "merge", on: [] }) ?? "", /to merge it/);
+  // In conflict since, with nobody asked to look at it: its agent isn't woken for that.
+  const links = new Map(
+    [...link("open")].map(([k, v]) => [
+      k,
+      { ...v, mergeState: "dirty" as const },
+    ]),
+  );
+  const author = { ...change, waits: "author" as const, on: [] };
+  assert.match(
+    stillOf({ pulls: [author], more: 0 }, { ...from, links }).rows[0]?.waits ??
+      "",
+    /put this one in conflict/,
+  );
 });
 
 void test("it goes once it's merged, out of sight, or waits for the reader by name", () => {

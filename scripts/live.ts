@@ -1,4 +1,4 @@
-// `node scripts/live.ts [--stand-in <login>] [--slow] [--webkit] <walk.ts>...`: runs a walk, signed in, on a deployed githost. It's
+// `node scripts/live.ts [--stand-in <login> | --test-account] [--slow] [--webkit] <walk.ts>...`: runs a walk, signed in, on a deployed githost. It's
 // scripts/look.ts's --walk for the real thing: look.ts seeds a githost of its own with a made-up team, and is the one
 // to use whenever that will do.
 //
@@ -12,13 +12,15 @@
 // - GITHOST_WALK_TOKEN is a full token: the account's to walk as or, with --stand-in, a site administrator's, which
 //   makes one for that test account (docs/api/auth.md, "A stand-in"), a day long, and ends that one alone. Set it
 //   in the command that runs this, from wherever you keep it, never as words typed into it.
+// - With --test-account, the token is a test account's own, made for walks: nobody reads what's waiting for it, so the
+//   walk may open its Home as a stand-in's does. Never say it of an account somebody uses. The token isn't ended.
 // - GITHOST_WALK_ORIGIN is the githost, https://githost.ai unless you say.
 // - LIVE_NAME names a stand-in's sign-in, "live walk" unless you say. Pages show it beside what the walk writes, as in
 //   'via "live walk 7ecae549b957"', so give one that tells a reader nothing, such as "phone".
 // - LOOK_OUT=<folder> is where pictures go, as PNG; without it, a new folder, named at the end.
 // - With --slow, a walk can slow its own browser's connection to githost, as a train's is: `slow(700)` adds 700 ms each
 //   way from then on, and `slow(0)` takes it off (scripts/slow-line.ts).
-// - With --webkit it's Safari's engine, on a stand-in only, since what keeps somebody's unread things unread needs Chrome.
+// - With --webkit it's Safari's engine, on a stand-in or a test account only, since what keeps somebody's unread things unread needs Chrome.
 //   Press with `locator.tap()`: where $PROGRAM_WEBKIT says it starts, a mouse press can land off the page.
 // - A walk that uses only `page`, `context`, `base`, `shot` and `check` runs under look.ts too.
 //
@@ -156,12 +158,14 @@ function ender(origin: string): {
 async function main(): Promise<void> {
   const walks: string[] = [];
   let standIn: string | undefined;
+  let testAccount = false;
   let slowed = false;
   let safari = false;
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i++) {
     const a = args[i] ?? "";
     if (a === "--stand-in") standIn = args[++i];
+    else if (a === "--test-account") testAccount = true;
     else if (a === "--slow") slowed = true;
     else if (a === "--webkit") safari = true;
     else if (a.startsWith("--")) throw new Said(`no such option: ${a}`);
@@ -173,11 +177,15 @@ async function main(): Promise<void> {
   hide(given);
   if (walks.length === 0)
     throw new Said(
-      "usage: node scripts/live.ts [--stand-in login] [--slow] [--webkit] <walk.ts>...",
+      "usage: node scripts/live.ts [--stand-in login | --test-account] [--slow] [--webkit] <walk.ts>...",
     );
   if (given === undefined) throw new Said("GITHOST_WALK_TOKEN isn't set");
-  if (safari && standIn === undefined)
-    throw new Said("--webkit walks as a stand-in: give --stand-in too");
+  /** Somebody's own account, whose unread things are theirs. */
+  const theirs = standIn === undefined && !testAccount;
+  if (safari && theirs)
+    throw new Said(
+      "--webkit walks as a stand-in or a test account: give --stand-in or --test-account too",
+    );
   const origin = new URL(env("GITHOST_WALK_ORIGIN") ?? "https://githost.ai")
     .origin;
 
@@ -304,8 +312,7 @@ async function main(): Promise<void> {
     console.log(
       `live: signed in${standIn === undefined ? "" : ` as ${standIn}`}`,
     );
-    const guarded =
-      standIn === undefined ? await keepUnseen(context, origin) : undefined;
+    const guarded = theirs ? await keepUnseen(context, origin) : undefined;
 
     const { capture } = (await import(captureModule)) as Capture;
     const dir = env("LOOK_OUT") ?? mkdtempSync(join(tmpdir(), "live-"));
@@ -330,7 +337,7 @@ async function main(): Promise<void> {
           line.slow(each, uneven);
         },
         api: async (method, path, body) => {
-          if (standIn === undefined && THEIRS.test(path))
+          if (theirs && THEIRS.test(path))
             throw new Said(
               `${path} is somebody's own to read, so it isn't asked for`,
             );
