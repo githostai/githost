@@ -3209,7 +3209,7 @@ async function startAs(
     );
     const named = body.repos ?? kept;
     if (named !== undefined) SessionSql.setRepos(sql, ref, named);
-    AskerOps.note(context, [{ by: by.id, at: now, named: true }]);
+    AskerOps.note(context, [{ by: by.id, at: now }]);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (words.line !== undefined)
       SessionSql.setGoal(sql, ref, { goal, ...words.line, now });

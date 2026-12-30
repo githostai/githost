@@ -25,9 +25,14 @@ branch and tag, then its issues, pull requests and releases.
   excalidraw were here in under half a minute, and the 1.4 GB of kubernetes in a little over two. That's the largest we've tried.
   GitHub answers only so many requests an hour, and githost asks for each pull request's reviews separately, so a project with
   thousands of them can take hours. You can use the code meanwhile.
+- **Photos, video and other files kept in Git LFS come right after the code:** the ones your default branch uses today. Older
+  versions stay on GitHub until you ask for them on the copy's page, since GitHub counts each download against the project's owner
+  there. The files count toward your storage here. If one doesn't come, the rest still do, and the page says which and why.
+  A `git clone` on your own computer stops at the first one that isn't here. To clone anyway, run
+  `GIT_LFS_SKIP_DOWNLOAD_ERRORS=1 git clone …`, and `git lfs pull` in the clone once they're here.
 - **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
 - **No workflow runs because the code came.** They run from the next push here.
-- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.
+- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and any file that didn't come.
   Read that before you delete anything there.
 - **From then on there are two projects.** What's pushed or written on GitHub afterward doesn't come here, so work in one of them.
   If it puts a website online, [read what happens to that](#if-it-puts-a-website-online).
@@ -38,7 +43,7 @@ What comes of the issues, pull requests and releases, and how, is [below](#its-i
 
 ### With git, from a computer
 
-Do it this way for a project that keeps files in Git LFS, or one that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
+Do it this way for a project that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
 a clone that has them all:
 
 ```sh
@@ -164,7 +169,8 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   60 requests an hour, so give one for anything but a small repository.
 - **If it stops,** the page says why. What came stays, and it goes on from there.
 
-A copy made before githost brought pull requests or releases can go on for them from the same page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
+A copy made before githost brought pull requests or releases can go on for them from the same page. One made before it brought files
+in Git LFS can't: bring those [with git lfs, from a computer](#with-git-from-a-computer), or copy the project again. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
 a copy from one moment: what changes on GitHub afterward isn't brought over.
 
 ### If it puts a website online

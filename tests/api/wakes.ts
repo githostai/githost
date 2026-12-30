@@ -433,15 +433,21 @@ export async function run(t: Helpers): Promise<void> {
         told(helper, "status", { text: "Every table is proofed." }),
       );
       assert.match(asked, /Proof the tide tables, please\./);
-      const heard = await wakesFor(asker, asking);
-      say("10. the asker, once its helper stopped", heard);
-      assert.ok(
-        heard.includes(
-          `${helper.login} has finished its turn, and nothing of its is still running. You wrote to it, so githost tells you, this once.`,
-        ),
-        heard,
+      const stopped = `${helper.login} has finished its turn, and nothing of its is still running. You wrote to it, so githost tells you, this once.`;
+      // Told, it hands over more: an issue assigned to its helper as it opens, and no word beside it.
+      const heard = await wakesFor(asker, asking, () =>
+        ok("POST", `/api/v3/repos/${repo}/issues`, {
+          auth: bearer(asker),
+          body: { title: "Bind the tables", assignees: [helper.login] },
+        }),
       );
+      say("10. the asker, once its helper stopped", heard);
+      assert.ok(heard.includes(stopped), heard);
       assert.match(heard, /> Every table is proofed\./);
+      assert.match(await wakesFor(helper, helping), /Bind the tables/);
+      const again = await wakesFor(asker, asking);
+      say("11. and once the one it assigned had", again);
+      assert.ok(again.includes(stopped), again);
     },
   );
 

@@ -1670,9 +1670,6 @@ class TenantDomain extends DurableObject<Env> {
             message: "At most " + String(MAX_CHAIN) + " links",
           });
         const accountId = requiredIntParam(url, "accountId");
-        // auth's wake check asks only about its agent.
-        if (access.opened?.iss === "auth")
-          ReachOps.requireOwnRole(access, accountId);
         return json(
           await ReachOps.role(context, {
             repoId: requiredIntParam(url, "repoId"),

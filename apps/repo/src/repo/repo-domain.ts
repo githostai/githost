@@ -296,6 +296,12 @@ const CONSTRUCT = { iss: ["repo"], purpose: "construct" } as const;
 /** Account's retire hand-back and its deletion saga (auth → repo). */
 const FROM_AUTH_RETIRE = { iss: ["auth"], purpose: "retire" } as const;
 
+/**
+ * How long an alarm goes on beginning messages. Cloudflare ends one at 15 minutes, and a large file on its way from GitHub
+ * may take more than ten (github-lfs-read.ts): begun later than this it could be cut off, and be downloaded again.
+ */
+const TURN_MS = 4 * 60_000;
+
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
     status,
@@ -446,6 +452,7 @@ class RepoDomain extends DurableObject<Env> {
       }
       return;
     }
+    const began = Date.now();
     const budget = QueueOps.drainBudget<Repo.Kept, Messages.Message>(
       ALARM_BUDGETS.RepoDomain - TELL_STUCK_COST,
       Messages.policies,
@@ -458,8 +465,9 @@ class RepoDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "repo:r" + String(context.entity.repoId),
         ...budget,
-        // A message that began a hold is the drain's last.
+        // A message that began a hold is the drain's last, and so is one that ends past TURN_MS.
         budgetLeft: () =>
+          Date.now() - began < TURN_MS &&
           SwapHold.until(context.sql, Date.now()) === undefined
             ? budget.budgetLeft()
             : -1,
