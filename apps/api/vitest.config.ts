@@ -16,7 +16,10 @@ await testsTurn();
 export default defineConfig({
   test: {
     testTimeout: 60_000,
-    setupFiles: ["../../packages/lib/test/workerd/queue-forget.ts"],
+    setupFiles: [
+      "../../packages/lib/test/workerd/queue-forget.ts",
+      "./test/judged-setup.ts",
+    ],
   },
   plugins: [
     cloudflareTest({

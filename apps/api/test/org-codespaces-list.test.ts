@@ -1,7 +1,8 @@
 // What an organization's owners see of people's codespaces (src/rest/org-codespaces-list-ops.ts): the
 // Tenant's list in GitHub's shape, one person's, its pages, and nothing in it that opens one.
-import { describe, expect, it } from "vitest";
-import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { codespaceStopPurpose } from "@githost/lib/codespace-stop";
+import { beforeEach, describe, expect, it } from "vitest";
+import { carriedClaim, fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { call } from "./http.ts";
 
 const ONE = {
@@ -86,7 +87,14 @@ describe("the codespaces an organization's owners see", () => {
 });
 
 describe("an owner's Stop", () => {
-  const CLAIM = "the-claim";
+  let CLAIM = "";
+  beforeEach(async () => {
+    CLAIM = await carriedClaim(
+      "repo",
+      codespaceStopPurpose({ orgId: 1, codespaceId: "r-abc" }),
+      103,
+    );
+  });
   const stop = async (
     path: string,
     { tenantStatus = 200, accountStatus = 200 } = {},
