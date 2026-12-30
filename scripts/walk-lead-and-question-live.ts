@@ -205,6 +205,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await four("long-name", page.locator("#goal"));
 
     step("the lead's own page");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`${base}/agents/${me}/${LEAD}`);
     // With a time limit, which allInnerTexts() has none of: a page that hangs is said to, and what was made still goes.
     const above = flat(
