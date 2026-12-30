@@ -1498,6 +1498,29 @@ describe("a token whose end has moved closer since its seal was made", () => {
     }
   });
 
+  it("is listed by path in the statement that makes it, within the route's rows", async () => {
+    const person = ACCOUNTS.person;
+    const seal = await serviceSeal("api", "admin", { for: person });
+    // The first takes a block of ids.
+    for (const name of ["first", "second"]) {
+      const count = await countRowsAt("person");
+      const made = await call(person, seal, "POST", "/agents/by-admin", {
+        name,
+        displayName: name,
+        token: true,
+      });
+      expect(made.status).toBe(201);
+      const rows = count();
+      expectWithinRoute("POST /agents/by-admin", rows);
+      // Each index by path is a row written: a second statement for the path wrote three more (githost#1178).
+      expect(
+        rows.statements.filter(({ query }) =>
+          /^UPDATE OwnedAgent SET .*path = /.test(query),
+        ),
+      ).toHaveLength(1);
+    }
+  });
+
   it("holds an agent's own token to its row, for an agent it makes", async () => {
     const person = ACCOUNTS.person;
     const made = await call(
