@@ -1295,6 +1295,31 @@ async function leave(call: ProtocolCall, who: Verified): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
+/**
+ * POST /api/runner/next-version {version, target}: which githost-runner the computer may update to by itself
+ * (githost#1182). auth's POST /runner/next-version at its owner (1) finds the computer by the credential, as verify
+ * does, and reads the body, refusing anything else in it. {version, sum}, or 204 for none.
+ */
+async function nextVersion(
+  call: ProtocolCall,
+  who: Verified,
+): Promise<Response> {
+  const asks = await bodyOf(call.request);
+  try {
+    const offer = await RunnerClient.nextVersion(
+      { AccountDomain: call.env.AccountDomain, token: credentialOf(call) },
+      { accountId: who.ownerId },
+      asks,
+    );
+    return offer === undefined
+      ? new Response(null, { status: 204 })
+      : answer(offer);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 401) throw error;
+    throw await badCredential(call);
+  }
+}
+
 /** A runner's `until`, when it's a time: anything else is no wait, never a refused report. */
 const untilOf = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
@@ -1910,7 +1935,12 @@ async function dispatch(
   )
     throw refuse(404, "Not Found");
   const isLeave = parts.length === 0 && m === "DELETE";
-  if (isLeave && containerOf(call, credentialOf(call)) !== undefined)
+  const isNextVersion =
+    parts.length === 1 && parts[0] === "next-version" && m === "POST";
+  if (
+    (isLeave || isNextVersion) &&
+    containerOf(call, credentialOf(call)) !== undefined
+  )
     throw refuse(404, "Not Found");
   const who = await verify(call);
   if (isEnded) return await ended(call, who);
@@ -1918,6 +1948,7 @@ async function dispatch(
   if (isLimited) return await limited(call, who);
   if (isUnsaved) return await unsaved(call, who);
   if (isLeave) return await leave(call, who);
+  if (isNextVersion) return await nextVersion(call, who);
   const [p0, p1, p2] = parts;
   if (parts.length === 0) {
     if (m === "GET") return await view(call, who);

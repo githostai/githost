@@ -43,6 +43,9 @@ const NO_LOCKS =
 const MISSING =
   "This file isn't on githost. Whoever has it can send it with git lfs push --all";
 
+const COMING =
+  "githost is still bringing this file from GitHub. Try again in a few minutes with git lfs pull";
+
 const REMOVED =
   "An administrator of the repository removed this file's contents";
 
@@ -301,7 +304,14 @@ function objectOf(
         },
       };
     case "missing":
-      return error(404, file.removed === undefined ? MISSING : REMOVED);
+      return error(
+        404,
+        file.coming === true
+          ? COMING
+          : file.removed === undefined
+            ? MISSING
+            : REMOVED,
+      );
     case "too-large":
       return error(
         422,

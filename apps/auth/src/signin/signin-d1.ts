@@ -23,6 +23,7 @@ const SIGNIN_MIGRATIONS: readonly string[] = [
   "0009-sign-in-changes.sql",
   "0010-made-with.sql",
   "0011-stand-ins.sql",
+  "0012-runner-list.sql",
 ];
 
 /** Most identities one person may link, and most invites listed. */
@@ -401,6 +402,34 @@ function upsertSettingQuery(
       "INSERT INTO settings (key, value) VALUES (?, ?) " +
       "ON CONFLICT (key) DO UPDATE SET value = excluded.value RETURNING key",
     params: [key, JSON.stringify(value)],
+  };
+}
+
+/** The signed list of githost-runner versions, as last read (release/runner-list.ts): one row, or none before the first. */
+function runnerListQuery(): Query<
+  { number: number; digest: string; kept: string }[]
+> {
+  return {
+    sql: "SELECT number, digest, kept FROM runner_list WHERE id = 1",
+    params: [],
+  };
+}
+
+/**
+ * Keep what was read, unless a newer list was taken meanwhile, or another one with this number: of two reads at once,
+ * the one that got an older copy changes nothing.
+ */
+function keepRunnerListQuery(
+  held: { readonly number: number; readonly digest: string } | undefined,
+  kept: object,
+): Query<{ id: number }[]> {
+  return {
+    sql:
+      "INSERT INTO runner_list (id, number, digest, kept) VALUES (1, ?, ?, ?) " +
+      "ON CONFLICT (id) DO UPDATE SET number = excluded.number, digest = excluded.digest, kept = excluded.kept " +
+      "WHERE excluded.number > runner_list.number " +
+      "OR (excluded.number = runner_list.number AND excluded.digest = runner_list.digest) RETURNING id",
+    params: [held?.number ?? 0, held?.digest ?? "", JSON.stringify(kept)],
   };
 }
 
@@ -797,9 +826,11 @@ export {
   insertIdentityQuery,
   insertInviteQuery,
   invitesQuery,
+  keepRunnerListQuery,
   openInviteQuery,
   selectIdentitiesOf,
   selectIdentity,
+  runnerListQuery,
   settingsQuery,
   touchIdentityQuery,
   insertStandInQuery,

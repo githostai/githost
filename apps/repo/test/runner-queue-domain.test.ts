@@ -3421,6 +3421,19 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
       updateAskedAt: null,
       updates: [{ to: "0.9.14" }, { failed: "couldn't download it" }],
     });
+    // One it made by itself says so, from what's stored too (githost#1182), and one asked for never does.
+    const alone = { at: 7, from: "0.9.14", to: "0.9.15", by_itself: true };
+    await said({ versions, update: alone });
+    await inside((instance) => {
+      instance.context = undefined;
+    });
+    const stored: unknown = await said({ versions, update: alone });
+    expect(Reflect.get(Object(stored), "updates")).toMatchObject([
+      { to: "0.9.15", byItself: true },
+      { to: "0.9.14" },
+      { failed: "couldn't download it" },
+    ]);
+    expect(JSON.stringify(stored).match(/byItself/g)).toHaveLength(1);
     ws.close(1000, "shutdown");
     await settle();
     expect(await update()).toEqual([409, "offline"]);

@@ -620,22 +620,15 @@ function agentNow(
   const status = row?.status ?? null;
   const held = row?.held ?? null;
   const teamWorks =
-    words && row !== undefined && typeof held?.idleSince === "number"
+    row !== undefined && typeof held?.idleSince === "number"
       ? teamWorksOf(row)
       : undefined;
+  // Almost any of it could turn on a goal or a question, so a reader who isn't told of those isn't told how it stands:
+  // left out by what their token reads alone, and never by what there is.
   const stands =
-    row === undefined
+    row === undefined || !words
       ? null
-      : Standing.ofRow(
-          // As a list reads for them (listedOf): what isn't told is not known, and never none.
-          {
-            ...row,
-            held: words ? row.held : null,
-            spendWithheld: !words,
-            teamWorks,
-          },
-          Date.now(),
-        );
+      : Standing.ofRow({ ...row, teamWorks }, Date.now());
   return {
     agentId,
     now: TimelineSql.selectAgentNow(sql, agentId, row?.run),

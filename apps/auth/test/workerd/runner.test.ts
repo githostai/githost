@@ -7,11 +7,12 @@ import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import {
+  applyD1Migrations,
   env,
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, inject, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
@@ -21,6 +22,7 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
+import * as RunnerList from "../../src/release/runner-list.ts";
 import * as Runner from "../../src/runner/runner.ts";
 import * as JoinOps from "../../src/join/join-ops.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -42,6 +44,7 @@ import {
   serviceSeal,
   stubOf,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 /** The world: the organization, its first owner the person (who owns the agent), and a stranger. */
 async function world(): Promise<void> {
@@ -1032,6 +1035,354 @@ describe("an account's runners", () => {
     expect(await update("person", owners.id)).toBe(204);
     expect([await asked(owners.id), await asked(members)]).toEqual([1, 1]);
     expect(await logged()).toBe(2);
+  });
+});
+
+describe("a computer that keeps githost-runner up to date by itself (githost#1182)", () => {
+  type Who = "person" | "org";
+  const keep = async (at: Who, token: string, id: string, on: unknown) =>
+    (await call(at, token, "PUT", `/runners/${id}/keep-updated`, { on }))
+      .status;
+  const kept = async (at: Who, id: string): Promise<unknown> =>
+    field(
+      (await call(at, await seal("person"), "GET", `/runners/${id}`, null))
+        .body,
+      "keepUpdated",
+    );
+  const logged = async (at: Who) =>
+    await inAccount(at, (context) =>
+      context.sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-keep-updated' ORDER BY rowid",
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.entry)),
+    );
+  /** The stranger's computer at the organization, where they're a member and the person is an owner. */
+  async function members(): Promise<string> {
+    const id = "0123456789abcdef";
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(ACCOUNTS.org)),
+      async (_instance, state) => {
+        await state.storage.put("members", [ACCOUNTS.stranger]);
+      },
+    );
+    await inAccount("org", (context) => {
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.org,
+        id,
+        name: "rack",
+        kind: "local",
+        capacity: 4,
+        hash: "h-rack",
+        agentId: null,
+        createdBy: ACCOUNTS.stranger,
+        createdAt: Date.now(),
+      });
+    });
+    return id;
+  }
+
+  it("is turned on and off by whoever added it, as the person", async () => {
+    await world();
+    const { id } = await register("person", "person", "studio");
+    expect(await kept("person", id)).toBeNull();
+    for (const token of [
+      await seal("stranger"),
+      await seal("agent"),
+      // An administrator of the site didn't add it either.
+      await seal("admin"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect(await keep("person", token, id, true)).toBe(403);
+    const person = await seal("person");
+    expect(await keep("person", person, id, "yes")).toBe(422);
+    expect(await keep("person", person, "fedcba9876543210", true)).toBe(404);
+    expect(await kept("person", id)).toBeNull();
+    expect(await logged("person")).toEqual([]);
+
+    expect(await keep("person", person, id, true)).toBe(204);
+    expect(await kept("person", id)).toMatchObject({ by: ACCOUNTS.person });
+    // Said again, it changes nothing, and the log has it once.
+    expect(await keep("person", person, id, true)).toBe(204);
+    expect(await logged("person")).toMatchObject([
+      { on: { kind: "computer", id }, before: null, after: { name: "studio" } },
+    ]);
+    // What couldn't turn it on can't turn it off.
+    for (const token of [
+      await seal("agent"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect(await keep("person", token, id, false)).toBe(403);
+    expect(await keep("person", person, id, false)).toBe(204);
+    expect(await kept("person", id)).toBeNull();
+    expect((await logged("person")).at(-1)).toMatchObject({
+      before: { name: "studio" },
+      after: null,
+    });
+  });
+
+  it("starts off on a computer that left and was added again, under the same name", async () => {
+    await world();
+    const first = await register("person", "person", "studio");
+    const person = await seal("person");
+    expect(await keep("person", person, first.id, true)).toBe(204);
+    expect(
+      (await call("person", first.token, "POST", "/runner/leave", null)).status,
+    ).toBe(204);
+    const again = await register("person", "person", "studio");
+    expect(again.id).not.toBe(first.id);
+    expect(await kept("person", again.id)).toBeNull();
+    // Nothing of the one that left stays behind.
+    expect(
+      await inAccount("person", (context) =>
+        context.sql.exec("SELECT * FROM RunnerKeepUpdated").toArray(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("isn't for an owner of the organization to turn on, nor for whoever may start agents there, but an owner may turn it off", async () => {
+    await world();
+    const id = await members();
+    const [adder, owner] = [await seal("stranger"), await seal("person")];
+    expect(
+      (
+        await call(
+          "org",
+          adder,
+          "PUT",
+          `/runners/${id}/allowed/${String(ACCOUNTS.person)}`,
+          null,
+        )
+      ).status,
+    ).toBe(200);
+    expect(await keep("org", owner, id, true)).toBe(403);
+    expect(await kept("org", id)).toBeNull();
+    expect(await keep("org", adder, id, true)).toBe(204);
+    expect(await kept("org", id)).toMatchObject({ by: ACCOUNTS.stranger });
+    expect(await keep("org", owner, id, false)).toBe(204);
+    expect(await kept("org", id)).toBeNull();
+    // The log names the owner who turned it off, not the member who had turned it on.
+    expect(await logged("org")).toMatchObject([
+      { by: { id: ACCOUNTS.stranger }, after: { name: "rack" } },
+      { by: { id: ACCOUNTS.person }, before: { name: "rack" } },
+    ]);
+    // Whoever added it, a plain member, turns off what they turned on.
+    expect(await keep("org", adder, id, true)).toBe(204);
+    expect(await keep("org", adder, id, false)).toBe(204);
+    expect(await kept("org", id)).toBeNull();
+    // A member who didn't add a computer changes nothing about it.
+    const owners = await register("org", "person");
+    expect(await keep("org", owner, owners.id, true)).toBe(204);
+    expect(await keep("org", adder, owners.id, false)).toBe(403);
+    expect(await kept("org", owners.id)).toMatchObject({ by: ACCOUNTS.person });
+  });
+
+  const TARGET = "aarch64-apple-darwin.tar.gz";
+  const ask = async (at: Who, credential: string, body: unknown) =>
+    await call(at, credential, "POST", "/runner/next-version", body);
+
+  /** The signed list as githost has kept it: each version, first seen so long ago. */
+  async function listed(
+    now: number,
+    versions: Readonly<Record<string, number>>,
+    readAt = now,
+  ): Promise<void> {
+    await applyD1Migrations(env.signin, inject("signinMigrations"));
+    const entries = Object.keys(versions).map((version, i) => ({
+      version,
+      commit: "c".repeat(40),
+      formula: "f".repeat(64),
+      files: Object.fromEntries(
+        RunnerList.TARGETS.map((t, n) => [
+          RunnerList.archiveOf(version, t),
+          `${String(i)}${String(n)}`.repeat(32),
+        ]),
+      ),
+      takenBack: false,
+    }));
+    // Read back once, for each entry's digest.
+    const read = await RunnerList.storedList({
+      number: 1,
+      digest: "d".repeat(64),
+      kept: JSON.stringify({ readAt, seen: [], versions: entries }),
+    });
+    expect(read.versions).toHaveLength(entries.length);
+    const seen = read.versions.map(({ version, digest }) => ({
+      version,
+      digest,
+      at: now - (versions[version] ?? 0),
+    }));
+    await env.signin
+      .prepare(
+        "INSERT OR REPLACE INTO runner_list (id, number, digest, kept) VALUES (1, 1, ?, ?)",
+      )
+      .bind("d".repeat(64), JSON.stringify({ readAt, seen, versions: entries }))
+      .run();
+  }
+  const DAY = RunnerList.WAIT_MS;
+  const offers = async (at: Who) =>
+    await inAccount(at, (context) =>
+      context.sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-offered-update' ORDER BY rowid",
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.entry)),
+    );
+
+  it("is offered the newest version that has waited, and its own archive's sum, only while it's on", async () => {
+    await world();
+    const { id, token } = await register("person", "person", "studio");
+    const other = await register("person", "person", "attic");
+    // Newest first, as it's kept.
+    await listed(Date.now(), { "0.9.15": 0, "0.9.14": DAY + 60_000 });
+    const asks = { version: "0.9.13", target: TARGET };
+    expect(await ask("person", token, asks)).toEqual({
+      status: 204,
+      body: null,
+    });
+    const person = await seal("person");
+    expect(await keep("person", person, id, true)).toBe(204);
+    const offer = { version: "0.9.14", sum: "10".repeat(32) };
+    // Its most rows: the first time a version is offered, which goes in the log.
+    const count = await countRowsAt("person");
+    expect(await ask("person", token, asks)).toEqual({
+      status: 200,
+      body: offer,
+    });
+    expectWithinRoute("POST /runner/next-version", count());
+    // Another computer of the same person's, asking the same, is asked for by its own credential: it's off there.
+    expect((await ask("person", other.token, asks)).status).toBe(204);
+    // Asked again, the same; the log has it once, with who turned it on.
+    expect((await ask("person", token, asks)).body).toEqual(offer);
+    expect(await offers("person")).toMatchObject([
+      {
+        by: null,
+        who: { kind: "account", id: ACCOUNTS.person },
+        on: { kind: "computer", id },
+        after: { name: "studio", version: "0.9.14" },
+      },
+    ]);
+    // Nothing older or the same, and nothing for a build between two releases.
+    for (const version of ["0.9.14", "0.10.0", "0.9.13-dev", ""])
+      expect((await ask("person", token, { ...asks, version })).status).toBe(
+        204,
+      );
+    expect(await keep("person", person, id, false)).toBe(204);
+    expect((await ask("person", token, asks)).status).toBe(204);
+  });
+
+  it("is offered nothing once it's turned off or removed, even while the list is being read", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    await listed(Date.now(), { "0.9.14": 2 * DAY });
+    const ref = { accountId: ACCOUNTS.person, id };
+    /** What it's offered, where `meanwhile` happens as the list's read begins. */
+    const askWhile = async (meanwhile: (context: Account.Context) => void) =>
+      await inAccount("person", async (context) => {
+        RunnerSql.setKeepUpdated(context.sql, ref, {
+          by: ACCOUNTS.person,
+          at: 1,
+        });
+        let began = 0;
+        const signin = reads({
+          withSession: (from) => {
+            began++;
+            meanwhile(context);
+            return env.signin.withSession(from);
+          },
+        });
+        const answer = await RunnerOps.nextVersion(
+          {
+            context: { ...context, signin },
+            caller: { kind: "raw", credential: token },
+            rid: "test",
+            admitted: { onlyAsAdmin: false, reason: undefined },
+          },
+          token,
+          { version: "0.9.13", target: TARGET },
+          Date.now(),
+        ).catch((error: unknown) => field(error, "status"));
+        expect(began).toBe(1);
+        return answer;
+      });
+    expect(
+      await askWhile((c) => {
+        RunnerSql.dropKeepUpdated(c.sql, ref);
+      }),
+    ).toBeUndefined();
+    expect(
+      await askWhile((c) => {
+        RunnerSql.revoke(c.sql, ref, Date.now(), "owner");
+      }),
+    ).toBe(401);
+    expect(await offers("person")).toEqual([]);
+  });
+
+  it("is offered nothing from a list read too long ago", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    expect(await keep("person", await seal("person"), id, true)).toBe(204);
+    const now = Date.now();
+    await listed(now, { "0.9.14": 2 * DAY }, now - RunnerList.FRESH_MS - 1000);
+    expect(
+      (await ask("person", token, { version: "0.9.13", target: TARGET }))
+        .status,
+    ).toBe(204);
+  });
+
+  it("asks with its credential alone, and says nothing else", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    const person = await seal("person");
+    expect(await keep("person", person, id, true)).toBe(204);
+    await listed(Date.now(), { "0.9.14": 2 * DAY });
+    const asks = { version: "0.9.13", target: TARGET };
+    for (const body of [
+      { ...asks, runner: id },
+      { ...asks, target: "toString" },
+      { ...asks, target: undefined },
+      { ...asks, version: 9 },
+      { ...asks, version: "9".repeat(65) },
+      [],
+    ])
+      expect((await ask("person", token, body)).status).toBe(422);
+    // A person's own sign-in is no computer's credential, and neither is another account's computer's.
+    expect((await ask("person", person, asks)).status).not.toBe(200);
+    const theirs = await register("org", "person");
+    expect((await ask("person", theirs.token, asks)).status).toBe(401);
+    expect(await offers("person")).toEqual([]);
+    // Removed, it's refused as everywhere.
+    await call("person", person, "DELETE", "/runners/" + id, null);
+    expect((await ask("person", token, asks)).status).toBe(401);
+  });
+
+  it("is offered nothing once whoever turned it on has left the organization", async () => {
+    await world();
+    const { id, token } = await register("org", "person");
+    expect(await keep("org", await seal("person"), id, true)).toBe(204);
+    await listed(Date.now(), { "0.9.14": 2 * DAY });
+    const asks = { version: "0.9.13", target: TARGET };
+    expect((await ask("org", token, asks)).status).toBe(200);
+    const gone = await call(
+      "org",
+      await serviceSeal("auth", "runners-adder-gone", { for: ACCOUNTS.person }),
+      "POST",
+      "/runners/adder-gone",
+      { at: Date.now() },
+    );
+    expect(gone.status).toBe(204);
+    // The object's own alarm may have it already.
+    await vi.waitFor(async () => {
+      await runDurableObjectAlarm(stubOf("org"));
+      expect((await ask("org", token, asks)).status).toBe(401);
+    });
+    expect(
+      await inAccount("org", (context) =>
+        context.sql.exec("SELECT * FROM RunnerKeepUpdated").toArray(),
+      ),
+    ).toEqual([]);
   });
 });
 

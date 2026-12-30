@@ -69,6 +69,7 @@ async function routeGithubImport(
     await GithubImportOps.start(context, act, {
       repository: body["repository"],
       token: body["token"],
+      older: body["older"],
     }),
     202,
   );

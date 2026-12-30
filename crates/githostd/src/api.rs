@@ -598,6 +598,36 @@ impl Client {
             .is_ok()
     }
 
+    /// Which githost-runner this computer may update to by itself (`POST /api/runner/next-version`), found by its own
+    /// credential. None: nothing now, or its page doesn't have it keep itself up to date, or a githost without the
+    /// question. An answer that can't be read as an offer is an error.
+    pub fn next_version(&self, running: &str) -> Res<Option<crate::update::Offer>> {
+        let path = "/api/runner/next-version";
+        let mut r = self
+            .http
+            .post(format!("{}{path}", self.host))
+            .config()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(serde_json::json!({ "version": running, "target": crate::update::target() }))
+            .map_err(|e| format!("{path}: {e}"))?;
+        match r.status().as_u16() {
+            200 => {}
+            204 | 404 => return Ok(None),
+            status => return Err(format!("{path}: githost answered {status}")),
+        }
+        let said = r
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024)
+            .read_json()
+            .map_err(|e| format!("{path}: {e}"))?;
+        crate::update::Offer::of(&said)
+            .map(Some)
+            .ok_or_else(|| format!("{path}: githost's answer is no version and sum"))
+    }
+
     /// Take this computer off githost (`DELETE /api/runner`), on its own credential. `Ok(true)`: it's
     /// off now, including when githost answers that it was removed (403), as it can to the very call
     /// that removed it. `Ok(false)`: githost doesn't take this credential (401), so it was already off,

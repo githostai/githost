@@ -671,6 +671,12 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /runners/:id/update":
         return await RunnerDomain.postUpdate(access, params["id"] ?? "");
+      case "PUT /runners/:id/keep-updated":
+        return await RunnerDomain.putKeepUpdated(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "DELETE /runners/:id":
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
@@ -858,6 +864,8 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":
         return await RunnerDomain.postLeave(access);
+      case "POST /runner/next-version":
+        return await RunnerDomain.postNextVersion(access, request);
       case "POST /runner/link":
         return await RunnerDomain.postLink(access, request);
       case "POST /runner/said":
