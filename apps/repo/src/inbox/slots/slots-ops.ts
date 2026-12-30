@@ -502,7 +502,7 @@ function noteAsk(
 /** The facets that say something is asked of the principal until it's answered or withdrawn: "1" or "0". */
 const STANDING: ReadonlySet<string> = new Set(["review", "assigned"]);
 
-/** A facet as `now` holds it, with whose act set it where an ask is read from it (asks.ts). */
+/** A facet as `now` holds it, with whose act set it where an ask is read from it (asks.ts), or it's a mention. */
 const heldBy = (
   k: string,
   value: string,
@@ -510,7 +510,7 @@ const heldBy = (
   tag: string,
   actor: Inbox.ActorRef | null,
 ): Held[string] =>
-  actor !== null && Asks.asks(k)
+  actor !== null && (Asks.asks(k) || k === "mention")
     ? [value, v, tag, actor.accountId]
     : [value, v, tag];
 
@@ -1310,7 +1310,7 @@ function sameText(
   const made =
     held === undefined
       ? undefined
-      : changeOf(changeFor(k, "", held[0], held[2], undefined));
+      : changeOf(changeFor(k, "", held[0], held[2], undefined, held[3]));
   const text = made === undefined ? undefined : JSON.stringify(made);
   return (c) => JSON.stringify(c) === text;
 }
@@ -1593,6 +1593,7 @@ function netChange(
       now[k]?.[0] ?? "",
       now[k]?.[2] ?? "",
       watch,
+      now[k]?.[3],
     );
     if (c !== undefined) items.push(c);
   }
@@ -1612,10 +1613,12 @@ function changeFor(
   to: string,
   reason: string,
   watch: Inbox.WatchMatch | undefined,
+  actor: number | undefined,
 ): Inbox.Change | undefined {
+  const whose = actor === undefined ? {} : { by: actor };
   switch (k) {
     case "assigned":
-      return { kind: "assigned", on: to === "1" };
+      return { kind: "assigned", on: to === "1", ...whose };
     case "review":
       return { kind: "review_requested", on: to === "1" };
     case "comments": {
@@ -1624,7 +1627,8 @@ function changeFor(
       return count > 0 ? { kind: "comments", count } : undefined;
     }
     case "mention":
-      return { kind: "mentioned" };
+      // A team's mention names no one of it.
+      return { kind: "mentioned", ...(reason === "mention" ? whose : {}) };
     // Comes with its mention, which says it.
     case Asks.ANSWER:
       return undefined;

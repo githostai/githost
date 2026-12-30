@@ -3800,7 +3800,7 @@ describe("threads: settling, counts and reads", () => {
       const after = await threadsOf(name, "person");
       expect(at(after)).toEqual(["Issue in 7351"]);
       expect(after.threads[0]?.change?.items).toEqual([
-        { kind: "assigned", on: true },
+        { kind: "assigned", on: true, by: A.stranger },
       ]);
       expect(await unread(name, "person")).toBe(1);
     });
@@ -5203,6 +5203,30 @@ describe("threads: settling, counts and reads", () => {
     expect(await unread(name, "stranger")).toBe(2);
   });
 
+  it("says whose act named or assigned its owner, but not of a team's mention (githost#1198)", async () => {
+    const name = await fresh("stranger");
+    const by = (reason: Inbox.Reason, n: number, facet: string) =>
+      deliver(
+        name,
+        delivery(n, {
+          event: "by-" + String(n),
+          reason,
+          actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+          state: { v: 5, now: { [facet]: "1" }, was: { [facet]: "" } },
+        }),
+      );
+    await by("mention", 21, "mention");
+    await by("assign", 22, "assigned");
+    await by("team_mention", 23, "mention");
+    await settle(name);
+    const { threads } = await threadsOf(name, "stranger");
+    const items = (n: number) =>
+      threads.find((t) => t.subject.number === n)?.change?.items;
+    expect(items(21)).toEqual([{ kind: "mentioned", by: A.agent }]);
+    expect(items(22)).toEqual([{ kind: "assigned", on: true, by: A.agent }]);
+    expect(items(23)).toEqual([{ kind: "mentioned" }]);
+  });
+
   it("ignores an event it has seen; a late older version moves what was seen, not what is", async () => {
     const name = await fresh("stranger");
     const d = delivery(7, {
@@ -5216,7 +5240,7 @@ describe("threads: settling, counts and reads", () => {
     const list = await threadsOf(name, "stranger");
     expect(list.threads).toHaveLength(1);
     expect(list.threads[0]?.change?.items).toEqual([
-      { kind: "assigned", on: true },
+      { kind: "assigned", on: true, by: A.stranger },
     ]);
     // Another subject: assigned at 5, and late, unassigned at 3. Before 3 it was assigned, as it is.
     await deliver(name, {

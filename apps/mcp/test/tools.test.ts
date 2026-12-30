@@ -3348,6 +3348,7 @@ describe("each tool", () => {
         path: "/goal/answered",
         body: {
           wrote: [{ by: PERSON.id, at: 9, on: null }],
+          asked: [],
           goalAt: null,
         },
       },

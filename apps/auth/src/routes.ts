@@ -2231,7 +2231,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{wrote: [{by, at, on: {repoId, number} | null, named?}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. An agent among them that wrote to it by name (`named`) is kept, the newest 10, to be told as this one stops (goal/over). 204.",
+      "{wrote: [{by, at, on: {repoId, number} | null}], asked: [{by, at}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. `asked`: who asked something of the agent itself, by a message, by naming it or by assigning it, at most 20; an agent among them is kept, the newest 10, to be told as this one stops (goal/over). 204.",
     // Past 12 only as it first reads a Not yet, or a goal given to a session under way, which its home then hears
     // (githost#1142, githost#1130). And 20 agents that wrote to it by name, ten of
     // them kept in place of ten: 93 read and 22 written (asker.test.ts).

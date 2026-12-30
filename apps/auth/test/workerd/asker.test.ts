@@ -100,13 +100,13 @@ const limited = (until: number | null) =>
 
 /** What others wrote, as a delivery hands it to the helper. */
 const handed = async (
-  wrote: readonly { by: number; at: number; named?: true }[],
+  asked: readonly { by: number; at: number }[],
 ): Promise<void> =>
   await post(
     HELPER,
     "/goal/answered",
     await principalSeal("agent", "session"),
-    { wrote: wrote.map((w) => ({ on: null, ...w })), goalAt: null },
+    { wrote: [], asked, goalAt: null },
   );
 const kept = () =>
   within(HELPER, (c) =>
@@ -184,22 +184,21 @@ describe("an agent another asked", () => {
   it("keeps the agents that wrote to it by name, each once, and nobody else", async () => {
     await start();
     await handed([
-      { by: ASKER, at: 20, named: true },
-      { by: ASKER, at: 10, named: true },
+      { by: ASKER, at: 20 },
+      { by: ASKER, at: 10 },
       // On an issue it only follows, a person, and itself.
       { by: OTHER, at: 20 },
-      { by: ACCOUNTS.person, at: 20, named: true },
-      { by: HELPER, at: 20, named: true },
+      { by: ACCOUNTS.person, at: 20 },
+      { by: HELPER, at: 20 },
     ]);
     expect(await kept()).toEqual([{ by: ASKER, at: 20 }]);
-    await handed([{ by: ASKER, at: 15, named: true }]);
+    await handed([{ by: ASKER, at: 15 }]);
     expect(await kept()).toEqual([{ by: ASKER, at: 20 }]);
     // The newest few, however many write.
     await handed(
       Array.from({ length: 15 }, (_, i) => ({
         by: OTHER + i,
         at: 100 + i,
-        named: true as const,
       })),
     );
     const all = await kept();
@@ -214,7 +213,7 @@ describe("an agent another asked", () => {
     await turns("idle");
     expect(await queued("goal/over")).toEqual([]);
     await turns("working");
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     expect(await over()).toEqual([]);
     const before = Date.now();
     await turns("idle");
@@ -231,7 +230,7 @@ describe("an agent another asked", () => {
 
   it("looks again later where it's handed another's words with a look due", async () => {
     await start();
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     await turns("idle");
     await within(HELPER, (c) =>
       c.sql
@@ -241,7 +240,7 @@ describe("an agent another asked", () => {
         .toArray(),
     );
     const before = Date.now();
-    await handed([{ by: OTHER, at: 30, named: true }]);
+    await handed([{ by: OTHER, at: 30 }]);
     const [look] = await queued("goal/over");
     expect(look?.scheduled).toBeGreaterThanOrEqual(
       before + AskerOps.SETTLES_MS,
@@ -250,7 +249,7 @@ describe("an agent another asked", () => {
 
   it("isn't over while a command runs, it set itself a time, or it waits on something that will move it", async () => {
     await start();
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     await turns("idle", { waits: "started" });
     expect(await over()).toEqual([]);
     await turns("working");
@@ -273,14 +272,14 @@ describe("an agent another asked", () => {
     // Answered, or its last word was only a word, nothing moves it.
     await rests({ on: ["message"], what: [{ ...ask, answeredAt: 5 }] });
     expect(await over()).toEqual([{ to: ASKER, how: NOTHING_LEFT }]);
-    await handed([{ by: ASKER, at: 30, named: true }]);
+    await handed([{ by: ASKER, at: 30 }]);
     await rests({ on: ["message"], what: [{ ...ask, asks: undefined }] });
     expect(await over()).toHaveLength(2);
   });
 
   it("says why, where it can't go on, and nothing while githost tries again by itself", async () => {
     await start();
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     await turns("working");
     await move("asleep");
     await limited(Date.now() + 3_600_000);
@@ -300,8 +299,8 @@ describe("an agent another asked", () => {
       GoalSql.set(c.sql, HELPER, WORDS, { by: ASKER, now: Date.now() }),
     );
     await handed([
-      { by: ASKER, at: 20, named: true },
-      { by: OTHER, at: 20, named: true },
+      { by: ASKER, at: 20 },
+      { by: OTHER, at: 20 },
     ]);
     await turns("idle");
     expect((await over()).map(({ to }) => to)).toEqual([OTHER]);
@@ -310,7 +309,7 @@ describe("an agent another asked", () => {
     await within(HELPER, (c) =>
       GoalSql.clear(c.sql, HELPER, { by: ASKER, now: Date.now() }),
     );
-    await handed([{ by: ASKER, at: 30, named: true }]);
+    await handed([{ by: ASKER, at: 30 }]);
     expect((await over()).map(({ to }) => to)).toEqual([OTHER, ASKER]);
   });
 });
@@ -528,7 +527,6 @@ describe("what it costs, which the places it's added to declare on top of their 
         Array.from({ length: count }, (_, n) => ({
           by: ASKER + first + n,
           at: Date.now() + first + n,
-          named: true as const,
         })),
       );
     });
