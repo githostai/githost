@@ -14,6 +14,7 @@ import * as GithubImportSql from "../src/github-import/github-import-sql.ts";
 import type * as GithubImport from "../src/github-import/github-import.ts";
 import type * as GithubLfsRead from "../src/github-import/github-lfs-read.ts";
 import type * as GithubRead from "../src/github-import/github-read.ts";
+import * as LfsOps from "../src/lfs/lfs-ops.ts";
 import * as LfsSql from "../src/lfs/lfs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -562,6 +563,54 @@ describe("the files a project keeps in Git LFS", () => {
       );
       expect(filesOf(context).today.came).toBe(GithubFilesOps.FILES);
       expect(expected(context)).toBe(0);
+    });
+  });
+
+  it("are told as coming, to whoever asks for one, only while the copy is to bring it", async () => {
+    const today = await files(GithubFilesOps.FILES + 1);
+    const older = await files(1, "older");
+    const all = [...today, ...older];
+    await inCopy(told(today, older), all, async (context, world) => {
+      const standing = async (): Promise<string[]> => {
+        const said = await LfsOps.batch(
+          {
+            context,
+            claims: {
+              kind: "user",
+              id: OWNER,
+              login: "mona",
+              owner: null,
+              chain: [],
+              token: null,
+              grantVersion: null,
+              credential: { kind: "signed-in" },
+              session: null,
+            },
+            iss: "auth",
+          },
+          {
+            operation: "download",
+            files: all.map((f) => ({ oid: f.oid, bytes: f.text.length })),
+          },
+          Date.now(),
+        );
+        if (!("files" in said)) throw new Error("no answer");
+        return said.files.map((f) =>
+          f.is === "missing" && f.coming === true ? "coming" : f.is,
+        );
+      };
+      const n = GithubFilesOps.FILES;
+      const here = Array<string>(n).fill("here");
+      expect(await standing()).toEqual([
+        ...Array<string>(n + 1).fill("coming"),
+        "missing",
+      ]);
+      // The code's own step, then the files' first.
+      await step(context, world);
+      await step(context, world);
+      expect(await standing()).toEqual([...here, "coming", "missing"]);
+      await GithubImportOps.stop(context);
+      expect(await standing()).toEqual([...here, "missing", "missing"]);
     });
   });
 

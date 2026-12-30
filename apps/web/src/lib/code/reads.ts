@@ -213,7 +213,12 @@ async function stream<A extends keyof CodeStreams>(
 /** Where the contents of a file kept in Git LFS stand: here, or not, and removed when somebody did that. */
 export type LfsStands =
   | { readonly here: true }
-  | { readonly here: false; readonly removed: number | undefined };
+  | {
+      readonly here: false;
+      readonly removed: number | undefined;
+      /** A copy from GitHub is still to bring them. */
+      readonly coming: boolean;
+    };
 
 /** Whether the contents a pointer stands for are on githost, for whoever may read the repository. */
 async function lfsStands(
@@ -232,6 +237,7 @@ async function lfsStands(
     : {
         here: false,
         removed: file?.is === "missing" ? file.removed : undefined,
+        coming: file?.is === "missing" && file.coming === true,
       };
 }
 

@@ -45,6 +45,16 @@ const next = (sql: SqlStorage, older: boolean, limit: number): File[] =>
     .toArray()
     .map((r) => ({ ...r, today: r.today === 1 }));
 
+/** Whether it's still to be asked for: `older` ones are only where somebody asked. */
+const isToCome = (sql: SqlStorage, oid: string, older: boolean): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM github_files WHERE oid = ? AND why IS NULL AND today >= ?",
+      oid,
+      older ? 0 : 1,
+    )
+    .toArray().length > 0;
+
 const remove = (sql: SqlStorage, oid: string): void => {
   sql.exec("DELETE FROM github_files WHERE oid = ?", oid);
 };
@@ -113,4 +123,14 @@ const names = (sql: SqlStorage): string[] =>
     .map((r) => r.path);
 
 export type { File };
-export { askAgain, begun, leave, leaveRest, names, next, putAll, remove };
+export {
+  askAgain,
+  begun,
+  isToCome,
+  leave,
+  leaveRest,
+  names,
+  next,
+  putAll,
+  remove,
+};

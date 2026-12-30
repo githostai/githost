@@ -28,6 +28,8 @@ branch and tag, then its issues, pull requests and releases.
 - **Photos, video and other files kept in Git LFS come right after the code:** the ones your default branch uses today. Older
   versions stay on GitHub until you ask for them on the copy's page, since GitHub counts each download against the project's owner
   there. The files count toward your storage here. If one doesn't come, the rest still do, and the page says which and why.
+  A `git clone` on your own computer stops at the first one that isn't here. To clone anyway, run
+  `GIT_LFS_SKIP_DOWNLOAD_ERRORS=1 git clone …`, and `git lfs pull` in the clone once they're here.
 - **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
 - **No workflow runs because the code came.** They run from the next push here.
 - **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and any file that didn't come.
