@@ -14,10 +14,13 @@ export const minutes = 8;
 
 const TAG = `walk-open-${Date.now().toString(36).slice(-5)}`;
 const SAID = `${TAG}-mender`;
+const HALF = `${TAG}-halfway`;
 const QUIET = `${TAG}-quiet`;
 const GOAL = "The two pages that stopped opening are mended";
 const WORDS =
   "Both pages are mended: the ferry times and the harbor map open again.";
+const HALF_WORDS =
+  "The ferry times open again. I haven't found why the harbor map is blank.";
 const NEVER = /left off|isn't done|goal not done/i;
 
 const field = (v: unknown, name: string): unknown =>
@@ -48,20 +51,28 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const form = page
       .locator("#goal details.gf-open", { hasText: what })
       .first();
-    await form.locator("summary").click();
+    await form
+      .locator("summary")
+      .click()
+      .catch(async (error: unknown) => {
+        await shot("not-pressed");
+        throw error;
+      });
     await form.locator("textarea").fill(words);
     await form.locator("button[type=submit]").click();
     await page.waitForURL(/answered=/);
   };
   try {
-    step("two agents stop with their goals open, one after saying it's done");
+    step(
+      "three agents stop with their goals open: one says it's done, one that it's halfway, one nothing",
+    );
     await must("POST", "/user/repos", {
       name: TAG,
       private: true,
       auto_init: true,
     });
     made = true;
-    for (const name of [SAID, QUIET]) {
+    for (const name of [SAID, HALF, QUIET]) {
       await must("POST", "/user/agents", {
         name,
         repositories: [`${me}/${TAG}`],
@@ -77,7 +88,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const token = await start(name);
       await hear(team, token);
       await turn(team, token, name, "working");
-      if (name === SAID) await tool(team, token, "status", { text: WORDS });
+      if (name !== QUIET)
+        await tool(team, token, "status", {
+          text: name === SAID ? WORDS : HALF_WORDS,
+        });
       const { goal } = await turn(team, token, name, "over");
       await tool(team, token, "turn_rest", {
         version: field(goal, "version"),
@@ -112,9 +126,28 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }
     await page.emulateMedia({ colorScheme: "light" });
 
-    step("the page of the one that said nothing");
-    await page.goto(`${base}/agents/${me}/${QUIET}`);
-    await shot("quiet");
+    step("the pages of the one that's halfway and the one that said nothing");
+    for (const [name, picture] of [
+      [HALF, "halfway"],
+      [QUIET, "quiet"],
+    ] as const) {
+      await page.goto(`${base}/agents/${me}/${name}`);
+      const text = await main();
+      check(
+        `${picture}: it waits for the reader, with what it said if it did`,
+        text.includes("Stopped, and waits for you to check.") &&
+          text.includes(HALF_WORDS) === (name === HALF),
+        text.slice(0, 900),
+      );
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.waitForTimeout(400);
+        await shot(`${picture}-390-${colorScheme}`);
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.setViewportSize({ width: 1440, height: 844 });
+    }
 
     step("their rows on Agents");
     const row = page.locator(`[data-agent="${me}/${SAID}"]`).first();

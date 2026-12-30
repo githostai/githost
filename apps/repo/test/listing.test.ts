@@ -1331,8 +1331,9 @@ describe("the owner's listing row", () => {
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
+      // And into or out of agent_listing_stuck_made (githost#1178), as it can't go on or can again.
       // Into agent_listing_needs, what its person is told from, is another (githost#157).
-      expect(move.written).toBeLessThanOrEqual(7);
+      expect(move.written).toBeLessThanOrEqual(8);
     }
     expect(measured.spend.read).toBeLessThanOrEqual(20);
     expect(measured.spend.written).toBe(0);
@@ -5372,6 +5373,183 @@ describe("the owner's listing row", () => {
     )) as Listing.Page;
     const listed = new Map(page.agents.map((a) => [a.accountId, a.teamWorks]));
     expect([...alone, lead].map((id) => listed.get(id))).toEqual(works);
+  });
+
+  it("says who needs the reader wherever they are below, whichever agents were asked of (githost#1178)", async () => {
+    const lead = AGENT + 4_000;
+    const other = AGENT + 4_001;
+    // Below the lead: one that says it's done, one out of budget, one at work, one that stopped while its own agent works.
+    const [done, stuck, busy, idle, below] = [2, 3, 4, 5, 6].map(
+      (n) => AGENT + 4_000 + n,
+    ) as [number, number, number, number, number];
+    // The other lead's asks the first one something, which isn't its to read.
+    const aside = AGENT + 4_007;
+    const chains = new Map([
+      [lead, [A.person]],
+      [other, [A.person]],
+      [done, [lead, A.person]],
+      [stuck, [lead, A.person]],
+      [busy, [lead, A.person]],
+      [idle, [lead, A.person]],
+      [below, [idle, lead, A.person]],
+      [aside, [other, A.person]],
+    ]);
+    for (const [id, chain] of chains)
+      await deliver(id, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 10,
+          accountId: id,
+          login: "mona/n" + String(id),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        { type: "account/chain", seq: 2, at: 10, accountId: id, chain },
+      ]);
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO agent_standing (account_id, version, state) VALUES (?, 0, 'live')",
+        lead,
+      );
+      const set = (id: number, to: string) =>
+        sql.exec(`UPDATE agent_listing SET ${to} WHERE account_id = ?`, id);
+      for (const id of [done, aside])
+        set(
+          id,
+          `needs = 'asks', needs_who = ${String(lead)}, goal_state = 'says_done', claimed_at = 5, goal_sentence = 'Name it', goal_set_by = ${String(lead)}, goal_set_at = 1`,
+        );
+      set(
+        idle,
+        `needs = 'idle', needs_who = ${String(lead)}, goal_state = 'idle', goal_idle_since = 5, goal_sentence = 'Name it', goal_set_by = ${String(lead)}, goal_set_at = 1`,
+      );
+      set(
+        stuck,
+        `needs = 'stuck', incident_cause = 'budget', incident_about = 'account:${String(lead)}', incident_since = 5`,
+      );
+      for (const id of [busy, below])
+        set(id, "run_state = 'running', run_resting = NULL");
+    });
+    const asks = async (more: string, seal: string) =>
+      (await ok(
+        "GET",
+        "/feed/agents/now?ids=" + String(busy) + more,
+        seal,
+      )) as Feed.AgentsNowAnswer;
+    const sealOf = (token: Principal["token"]): Promise<string> =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          kind: "agent",
+          id: lead,
+          login: "mona/n" + String(lead),
+          owner: A.person,
+          chain: [A.person],
+          token,
+          credential:
+            token === null
+              ? { kind: "signed-in" }
+              : { kind: "token", id: token.id, expiresAt: null },
+          session: null,
+          grantVersion: 0,
+        },
+      });
+    const asLead = await sealOf(null);
+    const { agents, needing } = await asks("&needing=" + String(lead), asLead);
+    expect(agents.map((a) => a.agentId)).toEqual([busy]);
+    expect(needing?.agents.map((a) => a.agentId)).toEqual([done, stuck]);
+    expect(needing?.more).toBe(false);
+    // Anywhere, too, the other lead's agent that asks it something isn't one it's told of.
+    expect(
+      (await asks("&needing=all", asLead)).needing?.agents.map(
+        (a) => a.agentId,
+      ),
+    ).toEqual([done, stuck]);
+    // A token that reads no words would learn from it who asked something.
+    const few = await sealOf({
+      id: "t-code",
+      scopes: { metadata: "read", contents: "read" },
+      repos: "all",
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    });
+    expect(await asks("&needing=all", few)).not.toHaveProperty("needing");
+    // Below another of its own, none of these is.
+    expect(
+      (await asks("&needing=" + String(idle), asLead)).needing?.agents,
+    ).toEqual([]);
+    // Its person made none of them, and each waits for the lead.
+    const seal = await personSeal();
+    expect((await asks("&needing=all", seal)).needing?.agents).toEqual([]);
+    // Only where it's asked for.
+    expect((await asks("", seal)).needing).toBeUndefined();
+    // With more than are looked at, it says so, and stays within what the route declares.
+    const many = Array.from({ length: 101 }, (_, i) => AGENT + 4_100 + i);
+    for (const id of many)
+      await deliver(id, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 10,
+          accountId: id,
+          login: "mona/n" + String(id),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 10,
+          accountId: id,
+          chain: [lead, A.person],
+        },
+      ]);
+    // As many that another lead made can't go on: it reads none of theirs.
+    const reading = async (): Promise<number> =>
+      (
+        await routeRows(env.TenantDomain.getByName(T), async () => {
+          const { needing: n } = await asks("&needing=" + String(lead), asLead);
+          expect(n?.agents.map((a) => a.agentId)).toEqual([done, stuck]);
+        })
+      ).read;
+    const before = await reading();
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ?, needs = 'stuck', incident_cause = 'budget', incident_about = ?, incident_since = 5 WHERE account_id >= ?",
+        other,
+        "account:" + String(other),
+        many[0],
+      );
+    });
+    // But for the index's entry after its own, where it stops.
+    expect(await reading()).toBeLessThanOrEqual(before + 1);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ?, incident_cause = NULL, incident_about = NULL, incident_since = NULL WHERE account_id >= ?",
+        lead,
+        many[0],
+      );
+      sql.exec(
+        "UPDATE agent_listing SET needs = 'idle', needs_who = ?, goal_state = 'idle', goal_idle_since = 5, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1 WHERE account_id >= ?",
+        lead,
+        lead,
+        many[0],
+      );
+    });
+    const used = await routeRows(env.TenantDomain.getByName(T), async () => {
+      const all = await asks("&needing=" + String(lead), asLead);
+      expect(all.needing?.agents).toHaveLength(20);
+      expect(all.needing?.more).toBe(true);
+    });
+    console.info("agents/now needing rows", used.read);
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/feed/agents/now").read - 1_100,
+    );
   });
 
   it("answers where a page of agents stands, with their words, in a few rows each and one call (githost#910)", async () => {

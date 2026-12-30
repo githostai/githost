@@ -778,7 +778,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "How your agents are doing, as a person sees it on Home. `says` names whoever is waiting for you first, and counts the rest; each row's `stands` has how that one is in words (`says`), since when, and `waits_for_you`. The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); what it last `said` it was on (`text`, its first 300 characters, `cut: true` when there's more, and `at`, when: it may be old), null when it has said nothing; `last_active_at`, when it last did something: used Claude, began or ended a turn, said a status, or did anything on githost (a push, a comment). A turn's end shows within a minute, but an agent in the middle of a turn can read about five minutes behind, so a few minutes ago isn't a stall; `goal`, the one it was given (`sentence`, its first 300 characters; `state`: `working`, `idle` when it stopped with the goal not done, or `says_done` when it says it's met and nobody has answered; `may_answer`, whether `answer_goal` is yours to call), null when it has none; `said`, `last_active_at` and `goal` are left out where `now` is; what it has spent, in `budget`; `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "How your agents are doing, as a person sees it on Home. `says` names whoever is waiting for you first, on this page or not (`elsewhere` has those that aren't), and counts the rest of the page; each row's `stands` has how that one is in words (`says`), since when, and `waits_for_you`. The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it waits to start or wake because as many of its owner's agents run as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); what it last `said` it was on (`text`, its first 300 characters, `cut: true` when there's more, and `at`, when: it may be old), null when it has said nothing; `last_active_at`, when it last did something: used Claude, began or ended a turn, said a status, or did anything on githost (a push, a comment). It can be five minutes behind in the middle of a turn, so a few minutes ago isn't a stall; `goal`, the one it was given (`sentence`, its first 300 characters; `state`: `working`, `idle` when it stopped with the goal not done, or `says_done` when it says it's met and nobody has answered; `may_answer`, whether `answer_goal` is yours to call), null when it has none; `said`, `last_active_at` and `goal` are left out where `now` is; what it has spent, in `budget`; `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). Revoked agents are left out, and `says` counts them: `revoked: true` for them too. A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -796,6 +796,10 @@ const agents: Tool = {
       after: {
         type: "string",
         description: "Continue after this cursor (a page's `next`).",
+      },
+      revoked: {
+        type: "boolean",
+        description: "Revoked ones too.",
       },
     },
     [],
@@ -818,13 +822,25 @@ const agents: Tool = {
       AgentsClient.agentTree(
         at(ctx, token),
         { accountId: tree.home },
-        { under: tree.under, depth: depth ?? null, after, limit: AGENTS_PAGE },
+        {
+          under: tree.under,
+          depth: depth ?? null,
+          after,
+          limit: AGENTS_PAGE,
+          state: a.revoked === true ? null : "active",
+        },
       ),
     );
     const now = await sessionsNow(
       ctx,
       tree.home,
       page.agents.map((g) => g.key.accountId),
+      // Whoever waits for the caller, whichever page they're on, said once: on the first.
+      after === null ? (tree.under ?? "all") : null,
+    );
+    const shown = new Set(page.agents.map((g) => g.key.accountId));
+    const elsewhere = (now.needing?.agents ?? []).filter(
+      (n) => !shown.has(n.agentId),
     );
     const asks = [...now.asks.values()];
     const named = await namedByIds(ctx.directory, [
@@ -832,19 +848,45 @@ const agents: Tool = {
         g.creatorId === null ? [] : [g.creatorId],
       ),
       ...asks.map((x) => x.account),
+      ...awaitedBy([...now.moving.values(), ...elsewhere]),
+      ...elsewhere.map((n) => n.agentId),
     ]);
     const reads = await reposRead(ctx, page.agents, asks);
-    const stands = page.agents.map((g) => standsIn(ctx, now, g.key.accountId));
+    const stands = page.agents.map((g) =>
+      standsIn(ctx, now.moving.get(g.key.accountId), named),
+    );
+    const others = elsewhere.flatMap((n) => {
+      const login = loginOf(named, n.agentId);
+      const view = standsIn(ctx, n, named);
+      return login === null || view?.waits_for_you !== true
+        ? []
+        : [{ login, is: n.stands?.is ?? null, stands: view }];
+    });
     const says = teamWords(
       page.agents.map((g, i) => ({
         login: g.key.login,
         is: now.moving.get(g.key.accountId)?.stands?.is ?? null,
         stands: stands[i] ?? null,
       })),
-      page.next !== null,
+      {
+        more: page.next !== null,
+        elsewhere:
+          now.needing === undefined
+            ? null
+            : { rows: others, more: now.needing.more },
+        revoked: page.revoked ?? 0,
+      },
     );
     const answer = {
       ...(says === "" ? {} : { says }),
+      ...(others.length === 0
+        ? {}
+        : {
+            elsewhere: others.map(({ login, stands: s }) => ({
+              login,
+              stands: s,
+            })),
+          }),
       agents: page.agents.map((g, i) => ({
         login: g.key.login,
         // First, as a person reads it on Home: the rest is what it's made from. Left out where it couldn't be read.
@@ -904,18 +946,32 @@ const agents: Tool = {
 /** How one stands, to the caller; undefined where its home didn't say. */
 function standsIn(
   ctx: ToolContext,
-  read: Awaited<ReturnType<typeof sessionsNow>>,
-  agentId: number,
+  one: Moving | undefined,
+  named: Named,
 ): StandsView | undefined {
-  const { stands: told, goal } = read.moving.get(agentId) ?? {};
+  const { stands: told, goal } = one ?? {};
+  const [who] = one === undefined ? [] : awaitedBy([one]);
   return told === undefined || told === null
     ? undefined
     : standsView(
         told,
         ctx.principal.kind === "agent",
         goal?.state === "says_done",
+        who === undefined || told.forYou ? null : loginOf(named, who),
       );
 }
+
+/** Whom each of these waits for, by id, where that's one account: whom it asked, or whose review or answer it waits for. */
+const awaitedBy = (all: readonly Moving[]): readonly number[] =>
+  all.flatMap(({ stands, asks }) => {
+    const who =
+      stands?.is === "asking"
+        ? asks?.account
+        : stands?.is === "waiting"
+          ? stands.waits?.who
+          : null;
+    return who == null ? [] : [who];
+  });
 
 /**
  * Where each of `ids` stands now, from its owner's Tenant (1 call): its newest session's run as
@@ -926,6 +982,8 @@ async function sessionsNow(
   ctx: ToolContext,
   owner: number,
   ids: readonly number[],
+  /** Also those that need the caller, below this agent or anywhere; null: only `ids`. */
+  needing: number | "all" | null = null,
 ): Promise<{
   readonly now: ReadonlyMap<number, TenantClient.Status.AgentNow | null>;
   /** Those waiting for a place among their owner's agents running at once. */
@@ -935,6 +993,8 @@ async function sessionsNow(
   /** What each last said, when it last did something, and its goal. */
   readonly moving: ReadonlyMap<number, Moving>;
   readonly unread: ReadonlySet<number>;
+  /** Those that need the caller, wherever they are; undefined where that wasn't asked, or their home didn't say. */
+  readonly needing?: NowRead["needing"];
 }> {
   const none = {
     now: new Map(),
@@ -951,6 +1011,7 @@ async function sessionsNow(
           { TenantDomain: ctx.bindings.TenantDomain, token },
           { tenantId: owner },
           ids,
+          needing,
         ),
       "status",
     );
@@ -967,6 +1028,7 @@ async function sessionsNow(
       ),
       moving: new Map(answer.agents.map((s) => [s.agentId, s])),
       unread: new Set(ids.filter((id) => !now.has(id))),
+      needing: answer.needing,
     };
   } catch (error) {
     // The list stands without it, said as not read: refused, or the Tenant down or on the release before.
@@ -990,10 +1052,12 @@ function nowOf(
   return n === undefined || read.unread.has(agentId) ? {} : { now: nowOut(n) };
 }
 
+type NowRead = Awaited<ReturnType<typeof TenantClient.feedAgentsNow>>;
+
 /** Whether it's moving, as its home answers it. */
 type Moving = Pick<
-  Awaited<ReturnType<typeof TenantClient.feedAgentsNow>>["agents"][number],
-  "said" | "lastActiveAt" | "goal" | "stands"
+  NowRead["agents"][number],
+  "said" | "lastActiveAt" | "goal" | "stands" | "asks"
 >;
 
 /** What it last said, when it last did something and its goal, as `agents` answers them; nothing where they weren't read. */
@@ -1147,7 +1211,6 @@ const agent: Tool = {
       progressOf(ctx, report),
       sessionsNow(ctx, report.owner, [report.id]),
     ]);
-    const stands = standsIn(ctx, now, report.id);
     const within = namesIn(progress);
     const named = await namedByIdsWithRepos(
       ctx.directory,
@@ -1156,9 +1219,11 @@ const agent: Tool = {
         ...(list.held === null ? [] : [list.held.person]),
         ...(on.rest?.what.flatMap((w) => w.account ?? []) ?? []),
         ...within.accounts,
+        ...awaitedBy([...now.moving.values()]),
       ],
       within.repos,
     );
+    const stands = standsIn(ctx, now.moving.get(report.id), named);
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;

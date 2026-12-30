@@ -25,6 +25,9 @@ const view = (is: Told["is"], over?: Partial<Told>, isAgent = true) => {
   return [says, waits_for_you];
 };
 
+/** A page that is all there is, with nobody looked for elsewhere. */
+const ONE_PAGE = { more: false, elsewhere: null, revoked: 0 };
+
 const UNSURE =
   "stopped with its goal still open. It may have agents at work: look with `agents` and `under` first, and `send` to it if none is";
 
@@ -40,6 +43,13 @@ describe("how an agent stands, to a lead", () => {
       true,
     ]);
     expect(view("asking")).toEqual(["is waiting for somebody", false]);
+    expect(standsView(told("asking"), true, false, "ines").says).toBe(
+      "is waiting for ines",
+    );
+    const waits = { started: null, on: ["review"], who: 8 };
+    expect(
+      standsView(told("waiting", { waits }), true, false, "mona/b2").says,
+    ).toBe("is waiting for mona/b2");
     expect(view("goal-not-done", { forYou: true, teamWorks: false })).toEqual([
       "stopped with its goal still open. If you can see that it's done, `answer_goal`; or `send`, and it goes on",
       true,
@@ -111,23 +121,57 @@ describe("a team in a few sentences", () => {
           row("mona/c", "working"),
           row("mona/d", "resting"),
         ],
-        false,
+        ONE_PAGE,
       ),
     ).toBe(
       "Of 4 agents, 1 is waiting for you. mona/b is out of budget, and goes on once it's funded: `fund`. The rest: 2 working, 1 resting.",
     );
-    expect(teamWords([row("mona/a", "working")], true)).toBe(
-      "Of 1 agent on this page, none is waiting for you. 1 working.",
+    expect(
+      teamWords([row("mona/a", "working")], { ...ONE_PAGE, more: true }),
+    ).toBe("Of 1 agent on this page, none is waiting for you. 1 working.");
+    expect(teamWords([], ONE_PAGE)).toBe("");
+  });
+
+  it("names whoever waits for the reader on another page, before it says that none does", () => {
+    const page = [row("mona/a", "resting"), row("mona/b", "resting")];
+    const elsewhere = {
+      rows: [row("mona/z", "says-done", { forYou: true })],
+      more: false,
+    };
+    expect(teamWords(page, { more: true, elsewhere, revoked: 53 })).toBe(
+      "Of all of them, on every page, 1 is waiting for you. mona/z says its goal is done, and waits for you to say whether it is: `answer_goal`. On this page: 2 resting. 53 revoked ones are left out: `revoked` lists them.",
     );
-    expect(teamWords([], false)).toBe("");
+    const none = { rows: [], more: false };
+    expect(teamWords(page, { more: true, elsewhere: none, revoked: 0 })).toBe(
+      "No agent, on any page, has a question for you, a goal for you to check or a problem for you to put right. On this page: 2 resting.",
+    );
+    // More than were looked at: never said of them all.
+    expect(
+      teamWords(page, {
+        more: true,
+        elsewhere: { rows: [], more: true },
+        revoked: 0,
+      }),
+    ).toContain("None of those that could be looked at has a question");
+    expect(
+      teamWords(page, {
+        more: true,
+        elsewhere: { ...elsewhere, more: true },
+        revoked: 0,
+      }),
+    ).toContain("at least 1 is waiting for you");
+    // Every one of them revoked: that, rather than nothing at all.
+    expect(teamWords([], { ...ONE_PAGE, revoked: 1 })).toBe(
+      "1 revoked one is left out: `revoked` lists them.",
+    );
   });
 
   it("never says that none needs the reader of agents it couldn't read", () => {
     const unread = { login: "mona/x", is: null, stands: null };
-    expect(teamWords([unread], false)).toBe(
+    expect(teamWords([unread], ONE_PAGE)).toBe(
       "How 1 agent stands couldn't be read.",
     );
-    expect(teamWords([row("mona/a", "working"), unread], false)).toBe(
+    expect(teamWords([row("mona/a", "working"), unread], ONE_PAGE)).toBe(
       "Of 2 agents, none is known to be waiting for you. 1 working, 1 that couldn't be read.",
     );
   });
@@ -138,7 +182,7 @@ describe("a team in a few sentences", () => {
         cause: i < 20 ? "budget" : null,
       }),
     );
-    const said = teamWords(many, false);
+    const said = teamWords(many, ONE_PAGE);
     expect(said).toContain("12 more: `waits_for_you` on their rows.");
     expect(said.length).toBeLessThan(900);
   });

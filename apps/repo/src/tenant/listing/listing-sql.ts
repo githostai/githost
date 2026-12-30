@@ -51,6 +51,7 @@ import listingGoalWorking0001 from "../../../migrations/listing-goal-working/000
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
+import listingNeeds0007 from "../../../migrations/listing-needs/0007-stuck-made.sql";
 import listingAsked0001 from "../../../migrations/listing-asked/0001-index.sql";
 import listingSentBack0001 from "../../../migrations/listing-sent-back/0001-index.sql";
 import listingAnswered0001 from "../../../migrations/listing-answered/0001-index.sql";
@@ -246,6 +247,12 @@ const listingMigrations: readonly Migration[] = [
     run: (storage) => {
       fillClaimed(storage.sql, Date.now());
     },
+  },
+  {
+    aspect: "listing-needs",
+    version: 7,
+    name: "stuck-made",
+    sql: listingNeeds0007,
   },
   // Those that rest on somebody's word, by when it was written: an index over the column above, an aspect of its own.
   {
