@@ -116,7 +116,7 @@ fn named(formula: &str) -> Option<&str> {
         .filter(|v| numbers(v).is_some())
 }
 
-/// An archive whose sum is the one its release names for it.
+/// An archive whose sum is the one its release, or the signed list, names for it.
 struct Checked(Vec<u8>);
 
 impl Checked {
@@ -126,13 +126,22 @@ impl Checked {
             (file.trim().trim_start_matches('*') == name).then_some(sum)
         });
         match (named.next(), named.next()) {
-            (Some(want), None) if want == crate::util::hex(&Sha256::digest(&archive)) => {
-                Ok(Checked(archive))
-            }
-            _ => Err(format!(
-                "The download, {name}, doesn't match the sum its release gives for it, so it wasn't used"
-            )),
+            (Some(want), None) => Checked::by(archive, name, want),
+            _ => Err(Checked::isnt(name)),
         }
+    }
+
+    /// `archive`, where its SHA-256 is `want`. Nothing in an archive is read before this.
+    fn by(archive: Vec<u8>, name: &str, want: &str) -> Result<Checked, String> {
+        if want == crate::util::hex(&Sha256::digest(&archive)) {
+            Ok(Checked(archive))
+        } else {
+            Err(Checked::isnt(name))
+        }
+    }
+
+    fn isnt(name: &str) -> String {
+        format!("The download, {name}, doesn't match the sum given for it, so it wasn't used")
     }
 
     /// The program in it: the one file by its name, at the top.
@@ -291,6 +300,109 @@ fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// This build's archive, as a release has it: what follows the version in its name.
+pub fn target() -> String {
+    format!("{TARGET}.{}", if cfg!(windows) { "zip" } else { "tar.gz" })
+}
+
+/// A version githost says this computer may update to by itself, with the SHA-256 of this build's archive, from the
+/// list that whoever releases githost-runner signs. githost checked the signature: this computer takes its word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    version: String,
+    sum: String,
+}
+
+impl Offer {
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// None where either isn't one: a version is three numbers, since it goes in an address, and a sum is a SHA-256.
+    pub fn of(said: &serde_json::Value) -> Option<Offer> {
+        let text = |key: &str| said.get(key)?.as_str().map(str::to_string);
+        let (version, sum) = (text("version")?, text("sum")?);
+        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        (numbers(&version).is_some() && sum.len() == 64 && sum.bytes().all(hex))
+            .then_some(Offer { version, sum })
+    }
+}
+
+/// Whether a computer that has `installed` asks what it may update to: never a build between two releases.
+pub fn asks(installed: &str) -> bool {
+    numbers(installed).is_some()
+}
+
+/// Put the version of `offer` at `at`, and say which that is, where its archive has the sum of the offer. Its release's
+/// own sums aren't read. `again` asks githost once more before the new one is run or written, and unless it offers
+/// the very same, nothing changes and None is said.
+pub fn take(
+    from: &impl Source,
+    at: &Ours,
+    installed: &str,
+    offer: &Offer,
+    again: impl Fn() -> Option<Offer>,
+    version_of: impl Fn(&Path) -> Option<String>,
+) -> Result<Option<String>, String> {
+    let Offer { version, sum } = offer;
+    if !newer(version, installed) {
+        return Err(format!(
+            "githost offered {version}, and this computer has {installed}"
+        ));
+    }
+    let name = format!("githost-runner-{version}-{}", target());
+    let archive = from.get(
+        &format!("{RELEASES}/runner-v{version}/{name}"),
+        PROGRAM_MOST,
+    )?;
+    let program = Checked::by(archive, &name, sum)?.program()?;
+    // Before it's run even once: what's wrong with one taken back may be what running it does.
+    if again().as_ref() != Some(offer) {
+        return Ok(None);
+    }
+    let done = put_in_place(at, &program, |new| {
+        is_and_is_newer(new, at, version, &version_of)
+    });
+    settled(done, at, version, version_of).map(Some)
+}
+
+/// Whether the program at `new` runs and says it's `version`, and that's still newer than what `at` has: the person may
+/// have installed another while this one came down.
+fn is_and_is_newer(
+    new: &Path,
+    at: &Ours,
+    version: &str,
+    version_of: impl Fn(&Path) -> Option<String>,
+) -> Result<(), String> {
+    match version_of(new) {
+        Some(v) if v == version => {}
+        Some(v) => return Err(format!("The download says it's {v}, not {version}")),
+        None => {
+            return Err(format!(
+                "githost-runner {version} doesn't run on this computer"
+            ));
+        }
+    }
+    match version_of(&at.0) {
+        Some(now) if newer(version, &now) => Ok(()),
+        Some(now) => Err(format!("This computer got {now} meanwhile")),
+        None => Err("The githost-runner there was changed meanwhile".into()),
+    }
+}
+
+/// How it went: fine, too, where somebody installed the same one while this came down, since the computer has it.
+fn settled(
+    done: Result<(), String>,
+    at: &Ours,
+    version: &str,
+    version_of: impl Fn(&Path) -> Option<String>,
+) -> Result<String, String> {
+    if done.is_err() && version_of(&at.0).as_deref() != Some(version) {
+        done?;
+    }
+    Ok(version.into())
+}
+
 /// Put the newest githost-runner at `at`, and say which that is. `installed` is the version there now: where it's
 /// the newest already, nothing is fetched or written.
 pub fn update(
@@ -313,34 +425,14 @@ pub fn update(
         ));
     }
     let release = format!("{RELEASES}/runner-v{version}");
-    let packed = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let name = format!("githost-runner-{version}-{TARGET}.{packed}");
+    let name = format!("githost-runner-{version}-{}", target());
     let sums = text(&format!("{release}/SHA256SUMS"))?;
     let archive = from.get(&format!("{release}/{name}"), PROGRAM_MOST)?;
     let program = Checked::of(archive, &name, &sums)?.program()?;
     let done = put_in_place(at, &program, |new| {
-        match version_of(new) {
-            Some(v) if v == version => {}
-            Some(v) => return Err(format!("The download says it's {v}, not {version}")),
-            None => {
-                return Err(format!(
-                    "githost-runner {version} doesn't run on this computer"
-                ));
-            }
-        }
-        // The person may have installed another while this one came down.
-        match version_of(&at.0) {
-            Some(now) if newer(version, &now) => Ok(()),
-            Some(now) => Err(format!("This computer got {now} meanwhile")),
-            None => Err("The githost-runner there was changed meanwhile".into()),
-        }
+        is_and_is_newer(new, at, version, &version_of)
     });
-    // Somebody installed the same one while this came down: the computer has it, so it went fine.
-    if done.is_err() && version_of(&at.0).as_deref() == Some(version) {
-        return Ok(version.into());
-    }
-    done?;
-    Ok(version.into())
+    settled(done, at, version, version_of)
 }
 
 #[cfg(test)]
@@ -567,6 +659,110 @@ mod tests {
             assert!(said.contains("doesn't match the sum"), "{what}: {said}");
             w.has("0.9.12");
         }
+    }
+
+    /// What githost offers of `w`'s release of `version`.
+    fn offer(w: &World, version: &str) -> Offer {
+        let name = format!("githost-runner-{version}-{}", target());
+        let archive = &w.files.0[&format!("{RELEASES}/runner-v{version}/{name}")];
+        Offer::of(&serde_json::json!({
+            "version": version,
+            "sum": crate::util::hex(&Sha256::digest(archive)),
+        }))
+        .unwrap()
+    }
+
+    fn take_it(
+        w: &World,
+        offer: &Offer,
+        again: impl Fn() -> Option<Offer>,
+    ) -> Result<Option<String>, String> {
+        let at = ours_at(&w.exe, &w.exe).unwrap();
+        take(&w.files, &at, "0.9.12", offer, again, read_version)
+    }
+
+    #[test]
+    fn what_githost_offers_goes_in_place_by_its_sum_alone() {
+        let mut w = World::with("0.9.13");
+        // The formula names another by now, and the release's own sums say anything.
+        w.files
+            .0
+            .insert(FORMULA.into(), "version \"0.9.14\"".into());
+        let sums = format!("{RELEASES}/runner-v0.9.13/SHA256SUMS");
+        w.files.0.insert(sums, "nothing".into());
+        let o = offer(&w, "0.9.13");
+        assert_eq!(
+            take_it(&w, &o, || Some(o.clone())),
+            Ok(Some("0.9.13".into()))
+        );
+        assert_eq!(w.asked(), 1);
+        w.has("0.9.13");
+    }
+
+    #[test]
+    fn an_archive_without_the_offered_sum_is_never_used() {
+        let mut w = World::with("0.9.13");
+        let o = offer(&w, "0.9.13");
+        // Its release has another now, with sums to match.
+        let other = packed(&[(PROGRAM, &says("0.9.13")), ("LICENSE", "")]);
+        let name = format!("githost-runner-0.9.13-{}", target());
+        let at = format!("{RELEASES}/runner-v0.9.13");
+        let sums = format!("{}  {name}\n", crate::util::hex(&Sha256::digest(&other)));
+        w.files.0.insert(format!("{at}/{name}"), other);
+        w.files.0.insert(format!("{at}/SHA256SUMS"), sums.into());
+        let said = take_it(&w, &o, || panic!("asked again")).unwrap_err();
+        assert!(said.contains("doesn't match the sum"), "{said}");
+        w.has("0.9.12");
+    }
+
+    #[test]
+    fn an_offer_that_isnt_newer_fetches_nothing() {
+        for version in ["0.9.12", "0.9.11"] {
+            let w = World::with(version);
+            let o = offer(&w, version);
+            assert!(take_it(&w, &o, || Some(o.clone())).is_err());
+            assert_eq!(w.asked(), 0);
+            w.has("0.9.12");
+        }
+    }
+
+    #[test]
+    fn nothing_is_run_or_goes_in_place_unless_githost_still_offers_the_very_same() {
+        let w = World::with("0.9.13");
+        let o = offer(&w, "0.9.13");
+        let other = |version: &str, sum: &str| Offer {
+            version: version.into(),
+            sum: sum.into(),
+        };
+        for now in [
+            None,
+            Some(other("0.9.14", &o.sum)),
+            Some(other("0.9.13", &"0".repeat(64))),
+        ] {
+            let at = ours_at(&w.exe, &w.exe).unwrap();
+            let run = |p: &Path| panic!("{} was run", p.display());
+            let done = take(&w.files, &at, "0.9.12", &o, || now.clone(), run);
+            assert_eq!(done, Ok(None));
+        }
+        w.has("0.9.12");
+    }
+
+    #[test]
+    fn an_offer_is_three_numbers_and_a_sum() {
+        let sum = "0a".repeat(32);
+        let of = |version: &str, sum: &str| {
+            Offer::of(&serde_json::json!({ "version": version, "sum": sum }))
+        };
+        assert!(of("0.9.13", &sum).is_some());
+        for version in ["", "0.9", "0.9.13-dev", "../0.9.13", "0.9.13/x", "v0.9.13"] {
+            assert_eq!(of(version, &sum), None, "{version}");
+        }
+        for sum in ["", "0a", &sum.to_uppercase(), &"zz".repeat(32)] {
+            assert_eq!(of("0.9.13", sum), None, "{sum}");
+        }
+        assert_eq!(Offer::of(&serde_json::json!({ "version": "0.9.13" })), None);
+        assert_eq!(Offer::of(&serde_json::Value::Null), None);
+        assert!(asks("0.9.13") && !asks("0.9.13-dev"));
     }
 
     #[test]

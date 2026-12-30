@@ -5359,7 +5359,7 @@ describe("the owner's listing row", () => {
     const works = agents.map((a) => a.stands?.teamWorks);
     expect(works).toEqual([...alone.map(() => false), true]);
     expect(agents.at(-1)?.stands?.need).toBeNull();
-    // A token that reads no words is told as much as the list tells it.
+    // A token that reads no words isn't told how it stands, which could say that it has a goal, or asked somebody.
     const limited = (await ok(
       "GET",
       "/feed/agents/now?ids=" + String(lead),
@@ -5373,16 +5373,7 @@ describe("the owner's listing row", () => {
         agentsOrg: null,
       }),
     )) as Feed.AgentsNowAnswer;
-    expect(limited.agents[0]).toMatchObject({
-      goal: null,
-      stands: {
-        is: "not-started",
-        need: null,
-        teamWorks: null,
-        unread: false,
-        forYou: false,
-      },
-    });
+    expect(limited.agents[0]).toMatchObject({ goal: null, stands: null });
     // Home's and the Agents page's list, the same.
     const page = (await ok(
       "GET",

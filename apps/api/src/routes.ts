@@ -7216,6 +7216,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/next-version",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "{version, target}: a computer asks which githost-runner it may update to by itself, on its credential alone: verify (1), then auth's POST /runner/next-version at its owner (1), which finds the computer by the credential and refuses anything else in the body. {version, sum: its archive's SHA-256}, or 204 for none. A refusal at either auth call charges the limiter (1). 404 for a container and a codespace.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/claude",
     accepts: [raw],
     subrequests: 14,

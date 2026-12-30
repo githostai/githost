@@ -51,6 +51,8 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
+import * as ReleaseOps from "../release/release-ops.ts";
+import * as RunnerList from "../release/runner-list.ts";
 import * as PickRefused from "./pick-refused.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
@@ -364,6 +366,7 @@ async function getRunner(
   if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
   return {
     ...Runner.viewOf(runner, Date.now()),
+    keepUpdated: RunnerSql.selectKeepUpdated(context.sql, runner),
     keyFound: owner ? RunnerSql.selectKeyFound(context.sql, runner) : null,
   };
 }
@@ -629,22 +632,85 @@ async function renameRunner(
 }
 
 /**
- * POST /runners/:id/update: whoever added a computer has it update its githost-runner. As the person, in a browser or
- * on a full credential, and never an agent of theirs: it's what runs on their computer. The queue is told first (1),
- * so the log has only what was asked of the computer.
+ * The computer, where the caller may have its githost-runner replaced, now or by itself from now on: whoever added it,
+ * as the person, in a browser or on a full credential, and never an agent of theirs. It's what runs on their
+ * computer. Nothing is awaited after the computer is read, so what the caller does next is of the row as it stands.
+ */
+async function requireMayUpdate(
+  access: Account.ContextAccess,
+  id: string,
+): Promise<Runner.Val> {
+  AccountOps.requirePerson(access, "Updating a computer's githost-runner");
+  const by = await requireRunnerRole(access, "member");
+  requireLiveOwner(access.context);
+  const runner = requireLiveComputer(access.context, id);
+  if (by !== runner.createdBy)
+    throw forbidden("Only whoever added a computer can update it from here");
+  return runner;
+}
+
+/**
+ * PUT /runners/:id/keep-updated: a computer keeps its githost-runner up to date by itself, or no longer. Turned on by
+ * whoever may update it now (requireMayUpdate). Turned off by them or by an owner of the organization whose computer
+ * it is, who could remove it: that only narrows. In its owner's audit log, unless it was so already.
+ */
+async function keepUpdated(
+  access: Account.ContextAccess,
+  id: string,
+  on: boolean,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  const runner = on
+    ? await requireMayUpdate(access, id)
+    : await requireMayStopUpdates(access, id);
+  const kept = RunnerSql.selectKeepUpdated(context.sql, runner);
+  if ((kept !== null) === on) return;
+  AuditActs.byCaller(access, now, () => {
+    if (on)
+      RunnerSql.setKeepUpdated(context.sql, runner, {
+        by: runner.createdBy,
+        at: now,
+      });
+    else RunnerSql.dropKeepUpdated(context.sql, runner);
+    const said = { name: runner.name };
+    AuditSql.entry(context.sql, {
+      what: "computer-keep-updated",
+      who: null,
+      on: { kind: "computer", id },
+      before: on ? null : said,
+      after: on ? said : null,
+    });
+  });
+}
+
+/** The computer, where the caller may end its updating by itself: see keepUpdated. */
+async function requireMayStopUpdates(
+  access: Account.ContextAccess,
+  id: string,
+): Promise<Runner.Val> {
+  AccountOps.requirePerson(access, "Changing how a computer is updated");
+  const { id: by, owner } = await requireRunnerPerson(access, "member");
+  requireLiveOwner(access.context);
+  const runner = requireLiveComputer(access.context, id);
+  if (!owner && by !== runner.createdBy)
+    throw forbidden(
+      "Only whoever added a computer, or an owner, can change how it's updated",
+    );
+  return runner;
+}
+
+/**
+ * POST /runners/:id/update: whoever added a computer has it update its githost-runner (requireMayUpdate). The queue is
+ * told first (1), so the log has only what was asked of the computer.
  */
 async function updateRunner(
   access: Account.ContextAccess,
   id: string,
   now: number,
 ): Promise<void> {
-  AccountOps.requirePerson(access, "Updating a computer's githost-runner");
-  const by = await requireRunnerRole(access, "member");
   const { context } = access;
-  requireLiveOwner(context);
-  const runner = requireLiveComputer(context, id);
-  if (by !== runner.createdBy)
-    throw forbidden("Only whoever added a computer can update it from here");
+  const runner = await requireMayUpdate(access, id);
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "runner-update",
@@ -772,6 +838,7 @@ function revokeRow(
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
     if (runner !== undefined) {
       RunnerSql.dropKeyFound(context.sql, ref);
+      RunnerSql.dropKeepUpdated(context.sql, ref);
       PlaceSql.endRunner(context.sql, runner.id);
       queueRemoved(context, {
         runnerId: runner.id,
@@ -1296,6 +1363,63 @@ async function leaveRunner(
     revokeRow(context, runner, now, "self"),
   );
   if (left === undefined) throw badCredentials();
+}
+
+/** The computer whose credential hashes to `hash`, where it keeps itself up to date; the one 401 where it's no computer's. */
+function requireKeeper(
+  context: Account.Context,
+  hash: string,
+  now: number,
+): Runner.Val | undefined {
+  const runner = requireLiveRunner(
+    context,
+    RunnerSql.selectByHash(context.sql, hash),
+    now,
+  );
+  // On only where whoever turned it on is the one who added the computer. Whether they're still in the organization
+  // isn't asked: when they leave, their computers are taken off it (POST /runners/adder-gone).
+  return RunnerSql.selectKeepUpdated(context.sql, runner)?.by ===
+    runner.createdBy
+    ? runner
+    : undefined;
+}
+
+/**
+ * POST /runner/next-version: the githost-runner a computer may update to by itself (githost#1182), or undefined. Found
+ * by its credential and nothing else, as leaveRunner finds it, so none can ask as another. The version and its sum are
+ * the signed list's (RunnerList.offered), read once (1), and only where the computer keeps itself up to date. The first
+ * time each version is offered to it, that's in its owner's audit log, with who turned this on.
+ */
+async function nextVersion(
+  access: Account.ContextAccess,
+  credential: string,
+  asks: Runner.Asks,
+  now: number,
+): Promise<Runner.Offer | undefined> {
+  const { context } = access;
+  const hash = await runnerHash(context, credential);
+  if (requireKeeper(context, hash, now) === undefined) return undefined;
+  const listed = RunnerList.offered(
+    asks.version,
+    await ReleaseOps.keptRunnerList(context.signin),
+    now,
+  );
+  // It may have been removed, or this turned off, while the list was read. No await from here.
+  const runner = requireKeeper(context, hash, now);
+  if (listed === undefined || runner === undefined) return undefined;
+  const sum = listed.files[RunnerList.archiveOf(listed.version, asks.target)];
+  if (sum === undefined) return undefined;
+  AuditActs.act(context, { actor: Audit.NOBODY, now }, () => {
+    if (RunnerSql.setOffered(context.sql, runner, listed.version))
+      AuditSql.entry(context.sql, {
+        what: "computer-offered-update",
+        who: { kind: "account", id: runner.createdBy },
+        on: { kind: "computer", id: runner.id },
+        before: null,
+        after: { name: runner.name, version: listed.version },
+      });
+  });
+  return { version: listed.version, sum };
 }
 
 /** The agent the engine's claim names, whose container is calling. */
@@ -2589,6 +2713,7 @@ export {
   credentialFor,
   getRunner,
   leaveRunner,
+  nextVersion,
   listRunners,
   parsePickBody,
   nextPlace,
@@ -2602,6 +2727,7 @@ export {
   removeRunner,
   renameRunner,
   updateRunner,
+  keepUpdated,
   parseName,
   requireNameFree,
   tellName,

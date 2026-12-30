@@ -102,7 +102,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
     <div><dt>Kind</dt><dd>{RUNNER_KIND[r.kind] ?? r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
-    {made.length > 0 && <div><dt>Updated from here</dt><dd><span class="rv-said">{made.map((u, i) => <>{i > 0 && "; "}{u.from} to {u.to}, <Time at={u.at} /></>)}</span></dd></div>}
+    {made.length > 0 && <div><dt>Updated</dt><dd><span class="rv-said">{made.map((u, i) => <>{i > 0 && "; "}{u.from} to {u.to} {u.byItself ? "by itself" : "from here"}, <Time at={u.at} /></>)}</span></dd></div>}
     {r.createdAt !== null && <div><dt>Added</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
   </dl>
   {r.keyFound !== null && (
@@ -146,7 +146,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <p>Updating it now. Agents at work there carry on. The download can take a few minutes.</p>
           ) : (
             <>
-              {failed !== null && <p><strong>The last update didn't work, and the computer has what it had before.</strong> {failed.why}{" "}Tried <Time at={failed.at} />.</p>}
+              {failed !== null && <p><strong>The last update didn't work, and the computer has what it had before.</strong> {failed.why}{" "}Tried{failed.byItself && " by itself"} <Time at={failed.at} />.{failed.byItself && " It tries again a day after that."}</p>}
               {r.canUpdate && (
                 <form method="post" action={here}>
                   <input type="hidden" name="id" value={r.id} />

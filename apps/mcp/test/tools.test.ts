@@ -7786,6 +7786,76 @@ describe("the supervisor tools", () => {
     );
   });
 
+  it("never says none to a token that isn't told: how an agent stands, what it said and its goal are left out, and it's told so", async () => {
+    const asks = async (scopes: Record<string, "read">, tool: string) => {
+      const w = fakeWorld({
+        account: accountAnswer,
+        reads: answerFor,
+        tenant: (s) => {
+          const answer = tenantAnswer(s);
+          if (s.path.startsWith("/statuses") && Object.keys(scopes).length < 2)
+            return { status: 403, body: { type: "forbidden", message: "no" } };
+          if (!s.path.startsWith("/feed/agents/now?")) return answer;
+          const { agents, refused } =
+            answer.body as Tenant.Feed.AgentsNowAnswer;
+          // As its home answers a token that reads no words (listing.test.ts), whether or not there's a goal.
+          return {
+            status: 200,
+            body: {
+              agents: agents.map((a) => ({ ...a, said: null, goal: null })),
+              refused,
+            } satisfies Tenant.Feed.AgentsNowAnswer,
+          };
+        },
+      });
+      Object.assign(w.accounts.person, {
+        principal: {
+          ...w.accounts.person.principal,
+          credential: { kind: "token", id: "t-few", expiresAt: null },
+          token: {
+            id: "t-few",
+            scopes: { metadata: "read", ...scopes },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      return at(
+        (
+          await callTool(
+            w,
+            w.accounts.person.token,
+            tool,
+            tool === "agent" ? { agent: "scout" } : {},
+          )
+        ).body,
+        "result",
+        "structuredContent",
+      );
+    };
+    for (const scopes of [{ contents: "read" }, { issues: "read" }] as const) {
+      const all = await asks(scopes, "agents");
+      expect(at(all, "says")).toMatch(/^Your token doesn't read what agents/);
+      const row = at(all, "agents", 0);
+      expect(row).toMatchObject({
+        login: "mona/scout",
+        last_active_at: "2026-12-16T08:30:00.000Z",
+      });
+      for (const kept of ["stands", "said", "goal"])
+        expect(row).not.toHaveProperty(kept);
+      const one = await asks(scopes, "agent");
+      expect(one).toMatchObject({ agent: "mona/scout" });
+      expect(one).not.toHaveProperty("stands");
+      expect(one).not.toHaveProperty("said");
+    }
+    // With both it's told, so null does say none.
+    const both = { issues: "read", pull_requests: "read" } as const;
+    expect(at(await asks(both, "agents"), "agents", 0, "goal")).toBeNull();
+  });
+
   it("agent still says how it stands when what it said and its pull requests can't be read", async () => {
     const no = { status: 503, body: { type: "unavailable", message: "no" } };
     const w = fakeWorld({
@@ -7798,8 +7868,9 @@ describe("the supervisor tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     const answer = at(r.body, "result", "structuredContent");
-    expect(answer).toMatchObject({ agent: "mona/scout", said: null });
+    expect(answer).toMatchObject({ agent: "mona/scout" });
     // Left out, not empty: none read isn't none.
+    expect(answer).not.toHaveProperty("said");
     expect(answer).not.toHaveProperty("pull_requests");
   });
 
@@ -7810,6 +7881,7 @@ describe("the supervisor tools", () => {
       found: Reads.ReadableAnswer["found"] = [
         { asked: "mona/kiosk", repo: KIOSK },
       ],
+      scopes: Readonly<Record<string, "read">> | null = null,
     ): Promise<{ waiting: unknown; words: string }> => {
       const w = fakeWorld({
         tenant: tenantAnswer,
@@ -7883,6 +7955,22 @@ describe("the supervisor tools", () => {
               }
             : answerFor(s),
       });
+      if (scopes !== null)
+        Object.assign(w.accounts.person, {
+          principal: {
+            ...w.accounts.person.principal,
+            credential: { kind: "token", id: "t-few", expiresAt: null },
+            token: {
+              id: "t-few",
+              scopes: { metadata: "read", ...scopes },
+              repos: "all",
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        });
       const r = await callTool(w, w.accounts.person.token, "agent", {
         agent: "scout",
       });
@@ -7920,6 +8008,24 @@ describe("the supervisor tools", () => {
       who: "hubot",
       url: null,
     });
+    // A token that reads the repository, and not the kind of thing it asked on, can't open that page.
+    const reads = { contents: "read" } as const;
+    const pull = { ...theirs, thing: "pull/7" } as const;
+    const issues = { ...reads, issues: "read" } as const;
+    const pulls = { ...reads, pull_requests: "read" } as const;
+    for (const [ask, scopes, url] of [
+      [theirs, reads, null],
+      [theirs, pulls, null],
+      [theirs, issues, /\/mona\/kiosk\/issues\/12$/],
+      [pull, issues, null],
+      [pull, pulls, /\/mona\/kiosk\/pull\/7$/],
+    ] as const)
+      expect(
+        (await waits(ask, "idle", undefined, scopes)).waiting,
+      ).toMatchObject({
+        who: "hubot",
+        url: url === null ? null : (expect.stringMatching(url) as unknown),
+      });
     // It wrote and didn't say it was asking.
     expect((await waits({})).waiting).toBeNull();
     // It asked and works on: both are said.
