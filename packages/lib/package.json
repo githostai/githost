@@ -12,6 +12,7 @@
     "./start-words": "./src/start-words.ts",
     "./unheard": "./src/unheard.ts",
     "./standing": "./src/standing.ts",
+    "./words-about": "./src/words-about.ts",
     "./left-out": "./src/left-out.ts",
     "./task-boxes": "./src/task-boxes.ts",
     "./lfs": "./src/lfs.ts",

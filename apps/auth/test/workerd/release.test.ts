@@ -17,15 +17,25 @@ import {
   READ_EVERY_MS,
   RETRY_MS,
   RUNNER_EVERY_MS,
+  RUNNER_LIST_KEY,
+  RUNNER_LIST_URL,
   TOLD_PAGE,
   followReleases,
+  keptRunnerList,
   newestRunner,
   readStanding,
   setReading,
 } from "../../src/release/release-ops.ts";
 import type { Release } from "../../src/release/release.ts";
 import {
+  NOTHING_KEPT,
+  offered,
+  PURPOSE,
+  TARGETS,
+} from "../../src/release/runner-list.ts";
+import {
   claimQuery,
+  keepRunnerListQuery,
   settingsQuery,
   write,
   writer,
@@ -57,6 +67,11 @@ let asked: Request[] = [];
 /** What it answers for githost-runner's formula, and how often that was asked for: apart, as it's read hourly. */
 let formula: () => Response;
 let formulaAsked = 0;
+/** What it answers for the signed list of githost-runner's versions, and how often that was asked for. */
+let list: () => Response;
+let listAsked = 0;
+/** What `list` is signed with; undefined, as on a githost with no key to check it by. */
+let listKey: string | undefined;
 
 const publish = (...releases: readonly Release[]): void => {
   answer = () => Response.json({ releases });
@@ -75,6 +90,7 @@ async function run(
     },
     now,
     own,
+    listKey,
   );
 }
 
@@ -94,6 +110,9 @@ describe("hearing of a newer githost", () => {
     first += 100;
     asked = [];
     formulaAsked = 0;
+    list = () => new Response("404: Not Found", { status: 404 });
+    listAsked = 0;
+    listKey = undefined;
     formula = () => new Response('  version "0.9.12"\n');
     publish(at("1.0.0"));
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -101,12 +120,17 @@ describe("hearing of a newer githost", () => {
         formulaAsked++;
         return Promise.resolve(formula());
       }
+      if (url === RUNNER_LIST_URL) {
+        listAsked++;
+        return Promise.resolve(list());
+      }
       asked.push(new Request(url, init));
       return Promise.resolve(answer());
     });
     await applyD1Migrations(env.signin, inject("signinMigrations"));
     await applyD1Migrations(env.directory, inject("directoryMigrations"));
     await env.signin.prepare("DELETE FROM settings").run();
+    await env.signin.prepare("DELETE FROM runner_list").run();
     await env.directory.prepare("DELETE FROM accounts").run();
     await env.directory.batch(
       Array.from({ length: ADMINS }, (_, i) => {
@@ -189,6 +213,153 @@ describe("hearing of a newer githost", () => {
     expect(await runner()).toBeUndefined();
     await run(T0 + 2 * DAY);
     expect(formulaAsked).toBe(1);
+  });
+
+  // Until the key its list is signed with is in this source, no computer is offered anything (githost#1182). Whoever
+  // puts it in changes this test, and means to.
+  it("with the key it has now, reads no list and has nothing to offer any computer", async () => {
+    expect(RUNNER_LIST_KEY).toBeUndefined();
+    let t = T0 + DAY + 120_000;
+    await run(T0);
+    await run(T0 + DAY);
+    for (let day = 0; day < 3; day++) {
+      await run(t);
+      t += DAY;
+    }
+    expect(formulaAsked).toBeGreaterThan(0);
+    expect(listAsked).toBe(0);
+    const kept = await keptRunnerList(reads(env.signin));
+    expect(kept).toEqual(NOTHING_KEPT);
+    expect(offered("0.0.1", kept, t)).toBeUndefined();
+  });
+
+  it("reads the signed list of githost-runner's versions with its formula, and an older one never takes its place", async () => {
+    const pair = await crypto.subtle.generateKey("Ed25519", true, [
+      "sign",
+      "verify",
+    ]);
+    if (!("privateKey" in pair)) throw new Error("no pair");
+    const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+    if (!(raw instanceof ArrayBuffer)) throw new Error("no bytes");
+    const base64 = (b: ArrayBuffer) =>
+      btoa(String.fromCharCode(...new Uint8Array(b)));
+    const signed = async (number: number, version: string) => {
+      const files = Object.fromEntries(
+        TARGETS.map((t) => [`githost-runner-${version}-${t}`, "0".repeat(64)]),
+      );
+      const body = `${PURPOSE}\n${JSON.stringify({
+        number,
+        versions: [
+          {
+            version,
+            commit: "c".repeat(40),
+            formula: "f".repeat(64),
+            files,
+            taken_back: false,
+          },
+        ],
+      })}`;
+      const by = await crypto.subtle.sign(
+        "Ed25519",
+        pair.privateKey,
+        new TextEncoder().encode(body),
+      );
+      return base64(by) + "\n" + body;
+    };
+    const kept = async () => await keptRunnerList(reads(env.signin));
+    let t = T0 + DAY + 120_000;
+    const hour = async () => {
+      t += RUNNER_EVERY_MS;
+      await run(t);
+      // The cron's next runs: what there is to tell of that read, a page of administrators each.
+      while ((await run(t)) > 0);
+    };
+    await run(T0);
+    await run(T0 + DAY);
+    await run(t);
+    // With no key there's nothing to check one by, so none is read.
+    expect(listAsked).toBe(0);
+    listKey = base64(raw);
+    await hour();
+    expect(listAsked).toBe(1);
+    expect(await kept()).toMatchObject({ held: undefined, fault: undefined });
+    const [two, three] = [await signed(2, "0.9.13"), await signed(3, "0.9.14")];
+    list = () => new Response(two);
+    await hour();
+    expect(await kept()).toMatchObject({
+      held: { number: 2 },
+      readAt: t,
+      versions: [{ version: "0.9.13" }],
+    });
+    list = () => new Response(three);
+    await hour();
+    const newest = await kept();
+    expect(newest).toMatchObject({ held: { number: 3 }, readAt: t });
+    for (const answered of [
+      () => new Response(two),
+      () => new Response(three.replace("0.9.14", "0.9.15")),
+      () => new Response("no", { status: 503 }),
+      () => new Response("gone", { status: 404 }),
+    ]) {
+      list = answered;
+      await hour();
+      const now = await kept();
+      expect(now).toMatchObject({
+        held: newest.held,
+        readAt: newest.readAt,
+        versions: [],
+      });
+      expect(now.fault?.refused).toBeTypeOf("string");
+      // The formula beside it is read all the same.
+      expect(await runner()).toBe("0.9.12");
+    }
+    // Every administrator hears of each once, the last of them as the first.
+    const lines = async (i: number) =>
+      (await heard(i)).map((body) => {
+        const subject: unknown = Reflect.get(Object(body), "subject");
+        return String(Reflect.get(Object(subject), "title"));
+      });
+    const all = await lines(0);
+    expect(all).toHaveLength(4);
+    for (const [i, why] of [
+      "its number, 2, is lower than 3",
+      "its signature is wrong",
+      "GitHub didn't give it",
+      "it isn't there",
+    ].entries())
+      expect(all[i]).toContain(why);
+    expect(await lines(ADMINS - 1)).toEqual(all);
+    // Right again: once.
+    list = () => new Response(three);
+    await hour();
+    await hour();
+    const since = (await lines(0)).slice(4);
+    expect(since).toHaveLength(1);
+    expect(since[0]).toContain("can use the list");
+    // Two reads at once: the one that decided from an older list writes last, and changes nothing.
+    await write(writer(reads(env.signin)), [
+      keepRunnerListQuery({ number: 2, digest: "0".repeat(64) }, {}),
+    ]);
+    await write(writer(reads(env.signin)), [
+      keepRunnerListQuery({ number: 3, digest: "0".repeat(64) }, {}),
+    ]);
+    expect((await kept()).held).toEqual(newest.held);
+    // The list can't be kept at all: the newest version is, and neither is read again before its hour.
+    formula = () => new Response('  version "0.9.14"\n');
+    await env.signin.exec("ALTER TABLE runner_list RENAME TO runner_list_away");
+    await hour();
+    expect(await runner()).toBe("0.9.14");
+    const [formulas, lists] = [formulaAsked, listAsked];
+    await run(t + 60_000);
+    expect([formulaAsked, listAsked]).toEqual([formulas, lists]);
+    await env.signin.exec("ALTER TABLE runner_list_away RENAME TO runner_list");
+    list = () => new Response(three);
+    await hour();
+    expect(await kept()).toMatchObject({
+      versions: [{ version: "0.9.14" }],
+      seen: newest.seen,
+      fault: undefined,
+    });
   });
 
   it("keeps an ordinary release to the settings page", async () => {

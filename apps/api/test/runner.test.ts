@@ -4,7 +4,7 @@
 // bounded before it crosses.
 import { describe, expect, it, vi } from "vitest";
 import * as Credential from "@githost/auth/credential";
-import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { fakeWorld, type Answer, type FakeWorld, type Sent } from "./fakes.ts";
 import { contentDigest } from "@githost/lib/content-digest";
 import { call, stated } from "./http.ts";
 
@@ -918,6 +918,64 @@ describe("a computer removing itself", () => {
     const r = await call(w, "DELETE", "/api/runner", {
       auth: "Bearer v1.claim",
       headers: { "x-githost-owner": String(OWNER) },
+    });
+    expect(r.status).toBe(404);
+    expect(w.sent).toEqual([]);
+  });
+});
+
+describe("a computer asking which githost-runner it may update to (githost#1182)", () => {
+  const ASKS = { version: "0.9.13", target: "aarch64-apple-darwin.tar.gz" };
+  const OFFER = { version: "0.9.14", sum: "0a".repeat(32) };
+  const answering = (next: Answer) =>
+    fakeWorld({
+      account: account((s) =>
+        s.path === "/runner/next-version" ? next : undefined,
+      ),
+    });
+  const ask = (w: FakeWorld, body: object = ASKS) =>
+    call(w, "POST", "/api/runner/next-version", { auth: AUTH, body });
+
+  it("asks auth at its owner on its own credential, and passes on what it's told", async () => {
+    const w = answering({ status: 200, body: OFFER });
+    const r = await ask(w);
+    expect([r.status, r.body]).toEqual([200, OFFER]);
+    expect(w.sent.map((s) => [s.path, s.name, s.authorization])).toEqual([
+      ["/runner/verify", "a" + String(OWNER), AUTH],
+      ["/runner/next-version", "a" + String(OWNER), AUTH],
+    ]);
+    expect(w.sent.at(-1)?.body).toEqual(ASKS);
+    expect((await ask(answering({ status: 204, body: null }))).status).toBe(
+      204,
+    );
+  });
+
+  it("leaves what else is in the body to auth, which refuses it", async () => {
+    const w = answering({
+      status: 422,
+      body: { type: "invalid", message: "and nothing else" },
+    });
+    const more = { ...ASKS, runner: "rn-2" };
+    expect((await ask(w, more)).status).toBe(422);
+    expect(w.sent.at(-1)?.body).toEqual(more);
+    expect(w.verify.keys).toEqual([]);
+  });
+
+  it("charges the address where auth refuses the credential", async () => {
+    const w = answering({
+      status: 401,
+      body: { type: "bad_credentials", message: "Bad credentials" },
+    });
+    expect((await ask(w)).status).toBe(401);
+    expect(w.verify.keys.length).toBe(1);
+  });
+
+  it("answers 404 for an engine's claim: a container is replaced, never updated", async () => {
+    const w = answering({ status: 200, body: OFFER });
+    const r = await call(w, "POST", "/api/runner/next-version", {
+      auth: "Bearer v1.claim",
+      headers: { "x-githost-owner": String(OWNER) },
+      body: ASKS,
     });
     expect(r.status).toBe(404);
     expect(w.sent).toEqual([]);

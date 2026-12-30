@@ -87,13 +87,19 @@ export function updateNotice(
   };
 }
 
-/** The last update asked for, where it failed: why, in githost-runner's own sentence. */
-export function failedUpdate(
-  updates: readonly RunnerUpdate[],
-): { readonly at: number; readonly why: string } | null {
+/** The last update, where it failed: why, in githost-runner's own sentence. */
+export function failedUpdate(updates: readonly RunnerUpdate[]): {
+  readonly at: number;
+  readonly why: string;
+  readonly byItself: boolean;
+} | null {
   const last = updates[0];
   if (last?.failed === undefined) return null;
-  return { at: last.at, why: last.failed.replace(/\.?$/, ".") };
+  return {
+    at: last.at,
+    why: last.failed.replace(/\.?$/, "."),
+    byItself: last.byItself === true,
+  };
 }
 
 /**
@@ -103,14 +109,19 @@ export function failedUpdate(
 export function madeUpdates(
   updates: readonly RunnerUpdate[],
   running: string | null,
-): { readonly at: number; readonly from: string; readonly to: string }[] {
-  return updates.flatMap(({ at, from, to }) =>
+): {
+  readonly at: number;
+  readonly from: string;
+  readonly to: string;
+  readonly byItself: boolean;
+}[] {
+  return updates.flatMap(({ at, from, to, byItself }) =>
     to === undefined ||
     to === from ||
     running === null ||
     olderThan(running, to)
       ? []
-      : [{ at, from, to }],
+      : [{ at, from, to, byItself: byItself === true }],
   );
 }
 

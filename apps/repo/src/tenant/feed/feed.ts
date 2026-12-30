@@ -225,7 +225,7 @@ interface AgentsNowAnswer {
     readonly asks: Listing.Asks | null;
     /**
      * How it stands, as the lists say it (standing.ts), for whoever waits for it or answers for it: null where it has no
-     * listing row.
+     * listing row, and for a token that doesn't read what agents say (lib's words-about.ts), as `said` and `goal` are.
      */
     readonly stands: StandsSaid | null;
     /** What it last said it was on, to SAID_SHOWN; null when it has said nothing. */
