@@ -38,7 +38,7 @@ const issues = TITLES.map((title, i) => ({
 
 const objects = { arrived: 28_999, of: 48_210 };
 const LISTED = 12 * MINUTE;
-interface State {
+export interface State {
   readonly row: Readonly<Record<string, unknown>>;
   readonly code: object;
   /** How long ago the fetch last said anything; 4 seconds unless said. */
@@ -127,7 +127,11 @@ const filesIn = (dir: string): string[] =>
     .filter((f) => f.endsWith(".sqlite"))
     .map((f) => join(dir, f));
 
-function write(state: string): string[] {
+/** Writes how each copy of `states` stands, by the project it came from, with githost stopped; which it found. */
+export function write(
+  state: string,
+  states: Readonly<Record<string, State>>,
+): string[] {
   const done: string[] = [];
   const now = Date.now();
   for (const file of filesIn(state)) {
@@ -141,7 +145,7 @@ function write(state: string): string[] {
           ? undefined
           : db.prepare("SELECT repository FROM github_import").get();
       const name = String(from?.["repository"] ?? "").split("/")[1] ?? "";
-      const s = STATES[name];
+      const s = states[name];
       if (s === undefined) continue;
       const row: Record<string, unknown> = {
         // Another run than any step that's queued: nothing moves it on.
@@ -327,7 +331,7 @@ export default async function walk(w: Walk): Promise<void> {
 
     let wrote: string[] = [];
     await w.whileDown((state) => {
-      wrote = write(state);
+      wrote = write(state, STATES);
     });
     check(
       "each copy has its state",

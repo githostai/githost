@@ -220,5 +220,7 @@ describe("how an agent stands, from its row", () => {
     // And of one whose goal isn't done: that it's between turns, never that it has no goal or has finished it.
     const label = says({ held: null, spendWithheld: true })[0];
     expect(["Resting", "Waiting"]).toContain(label);
+    // The same for somebody who answers for it, whose token doesn't read its goal.
+    expect(says({ held: null, heldWithheld: true })[0]).toBe(label);
   });
 });
