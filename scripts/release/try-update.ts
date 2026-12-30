@@ -9,7 +9,7 @@
 //
 //   node scripts/release/try-update.ts <a githost-runner that says an older version> <the version it must become>
 //
-// It writes where this account's own githost-runner lives, so it runs only on GitHub's machines (update.yml).
+// It writes where this account's own githost-runner lives, so it runs only on GitHub's machines (update.yml, tap.yml).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
