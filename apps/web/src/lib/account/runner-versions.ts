@@ -98,7 +98,7 @@ export function failedUpdate(updates: readonly RunnerUpdate[]): {
   return {
     at: last.at,
     why: last.failed.replace(/\.?$/, "."),
-    byItself: last.byItself === true,
+    byItself: last.by_itself === true,
   };
 }
 
@@ -115,13 +115,13 @@ export function madeUpdates(
   readonly to: string;
   readonly byItself: boolean;
 }[] {
-  return updates.flatMap(({ at, from, to, byItself }) =>
+  return updates.flatMap(({ at, from, to, by_itself }) =>
     to === undefined ||
     to === from ||
     running === null ||
     olderThan(running, to)
       ? []
-      : [{ at, from, to, byItself: byItself === true }],
+      : [{ at, from, to, byItself: by_itself === true }],
   );
 }
 

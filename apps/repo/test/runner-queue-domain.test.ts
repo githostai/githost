@@ -3429,11 +3429,11 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     });
     const stored: unknown = await said({ versions, update: alone });
     expect(Reflect.get(Object(stored), "updates")).toMatchObject([
-      { to: "0.9.15", byItself: true },
+      { to: "0.9.15", by_itself: true },
       { to: "0.9.14" },
       { failed: "couldn't download it" },
     ]);
-    expect(JSON.stringify(stored).match(/byItself/g)).toHaveLength(1);
+    expect(JSON.stringify(stored).match(/by_itself/g)).toHaveLength(1);
     ws.close(1000, "shutdown");
     await settle();
     expect(await update()).toEqual([409, "offline"]);
