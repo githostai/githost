@@ -230,7 +230,7 @@ async function tell(
           to,
           from: agent.accountId,
           at,
-          text: `${agent.login} ${ours ? how : "has stopped"}. You wrote to it, so githost tells you, this once. What it did is where you asked, or in what it changed: look before you go on, and write to it again if there's more for it to do.`,
+          text: `${agent.login} ${ours ? how : "has stopped"}. You wrote to it or gave it work, so githost tells you, this once. What it did is where you asked, or in what it changed: look before you go on, and write to it again if there's more for it to do.`,
           said,
           // One that leads it needs to hear, however it asked.
           ...(message.waits === true && !above ? { waits: true as const } : {}),
