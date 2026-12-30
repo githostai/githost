@@ -7868,8 +7868,9 @@ describe("the supervisor tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     const answer = at(r.body, "result", "structuredContent");
-    expect(answer).toMatchObject({ agent: "mona/scout", said: null });
+    expect(answer).toMatchObject({ agent: "mona/scout" });
     // Left out, not empty: none read isn't none.
+    expect(answer).not.toHaveProperty("said");
     expect(answer).not.toHaveProperty("pull_requests");
   });
 
