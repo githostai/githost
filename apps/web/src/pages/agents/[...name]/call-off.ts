@@ -1,6 +1,9 @@
 import type { APIRoute } from "astro";
 import { HttpError } from "@githost/lib/http-error";
-import { afterClose } from "../../../lib/account/closed-question.ts";
+import {
+  afterClose,
+  CALLED_OFF,
+} from "../../../lib/account/closed-question.ts";
 import { agentAct } from "../../../lib/account/profile";
 import { formText } from "../../../lib/form";
 import { agentPath, loginParam } from "../../../lib/format";
@@ -21,7 +24,7 @@ export const POST: APIRoute = async ({ params, request, locals, redirect }) => {
   const short = login.slice(login.indexOf("/") + 1);
   const said = (s: { done: string } | { failed: string }, off: boolean) =>
     redirect(
-      afterClose(back, s, off ? { login, on: null } : null, Date.now()),
+      afterClose(back, s, off ? { login, on: CALLED_OFF } : null, Date.now()),
       303,
     );
   try {

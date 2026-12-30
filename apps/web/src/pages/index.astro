@@ -35,12 +35,13 @@ import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { computerCalled } from "../lib/account/after-answer";
 import { sameTitle } from "../lib/home/done";
-import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, wasSentBack, withLeft } from "../lib/home/led";
+import { answeredYet, calledOffNow, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, wasSentBack, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { stillWords } from "../lib/home/still";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
-import { stillWaiting } from "../lib/home/waiting";
+import { stillWaiting, withoutCalledOff } from "../lib/home/waiting";
+import { calledOffAt } from "../lib/account/closed-question.ts";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
 import { accountPath, agentShown, bringPath, currentZone, issuePath, plural, projectsPath, pullsPath, relativeWords, repoPath, soonAt, searchPath, runnersPath } from "../lib/format";
 import { startProgramPath } from "../lib/start-program";
@@ -62,7 +63,7 @@ const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.local
 
 // Everything that stands still until they do something, in one list (githost#388). With nothing waiting the section
 // isn't there, as the troubles aren't when nothing's wrong: an empty part tells a person nothing.
-const { waiting } = home;
+const waiting = withoutCalledOff(home.waiting, Astro.url, Date.now());
 /** Without the question they closed here a moment ago: what the first line counts. */
 const asking = stillWaiting(waiting, Astro.url, Date.now());
 
@@ -97,7 +98,10 @@ const agentRows: AgentRow[] = home.agents.flatMap((a) => {
 });
 const active = agentRows.flatMap((r) => (r.said !== null && since(r.said.at) ? [{ ...r, said: r.said }] : [])).sort((a, b) => b.said.at - a.said.at);
 // The ones they lead directly: the list itself. Everyone else's words are on /agents.
-const led = home.led.agents;
+const asPressed = (agents: typeof home.led.agents) => agents.map((a) => calledOffNow(a, calledOffAt(Astro.url, home.who(a.agentId).login, Date.now())));
+const led = asPressed(home.led.agents);
+/** The same of those the reader asked, or sent back, that another agent leads. */
+const [ledAsked, ledSentBack] = [asPressed(home.led.asked), asPressed(home.led.sentBack)];
 /** The rest of them: one that waits for the reader, for a review too, is in Waiting for you, and not said twice. */
 const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === null && !waiting.some((w) => w.who === home.who(a.agentId).login && (w.key === w.who || saidAbove(a))))
   // One that asked for a review they've given: their list, read whole, has nothing of its any more.
@@ -105,14 +109,14 @@ const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === 
 /** What's between them and the reader still, though no agent is held up by it; then everybody else. */
 const withYou = theirs.filter((a) => stillWithYou(a) && home.who(a.agentId).type === "Bot");
 /** What the reader sent back, until its agent says again that it's done: with no trace of it here, a new reader who had pressed Not yet looked for it as something still to do (githost#1142). */
-const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a)), ...home.led.sentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
+const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a)), ...ledSentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
 /** What they asked of an agent that another one leads: it had no row while it was at work, so nothing said what had come of that (githost#1130). */
-const askedElsewhere = home.led.asked.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login));
+const askedElsewhere = ledAsked.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login));
 const atWork = [...theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a)), ...askedElsewhere];
 /** What they asked for themselves that isn't done yet, by whom they asked. */
-const askedOf = new Map([...led, ...home.led.asked, ...home.led.sentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
+const askedOf = new Map([...led, ...ledAsked, ...ledSentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
 /** All they asked for themselves, wherever on this page it stands: how many there are, and what came of each. */
-const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone, left: home.yoursLeft, said: new Map([...agentRows.map((r) => [r.login, r.said] as const), ...[...led, ...home.led.asked, ...home.led.sentBack].map((a) => [home.who(a.agentId).login, a.said] as const)].flatMap(([login, said]) => (said === null ? [] : [[login, said] as const]))) });
+const yours = yoursOf({ waiting, agents: [...led, ...ledAsked, ...ledSentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone, left: home.yoursLeft, said: new Map([...agentRows.map((r) => [r.login, r.said] as const), ...[...led, ...ledAsked, ...ledSentBack].map((a) => [home.who(a.agentId).login, a.said] as const)].flatMap(([login, said]) => (said === null ? [] : [[login, said] as const]))) });
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
 const quiet = home.led.quiet - [...withYou, ...sentBack, ...askedElsewhere].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */

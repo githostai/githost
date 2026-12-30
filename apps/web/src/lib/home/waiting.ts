@@ -49,7 +49,11 @@ import {
 } from "../format.ts";
 import { gist } from "../feedrows.ts";
 import { visibleTextParts } from "../visible-name.ts";
-import { justClosed, messageAsked } from "../account/closed-question.ts";
+import {
+  calledOffAt,
+  justClosed,
+  messageAsked,
+} from "../account/closed-question.ts";
 import { toCheck } from "./answer.ts";
 import {
   goesOn,
@@ -1291,7 +1295,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
 /**
  * Those that still wait once the reader has closed a question on this page. Its row stays a moment, to say so, while the
  * agent's account hears of it: the first line can't go on saying that it waits (githost#1098). One that asked
- * something else too, or for a review, waits for that. A start they called off goes the same way.
+ * something else too, or for a review, waits for that.
  */
 export const stillWaiting = (
   rows: readonly WaitingRow[],
@@ -1301,8 +1305,26 @@ export const stillWaiting = (
   rows.filter(
     (r) =>
       r.who === null ||
-      (r.closes === undefined && r.callsOff !== true) ||
+      r.closes === undefined ||
       r.also !== undefined ||
       r.others > 0 ||
-      !justClosed(url, r.who, r.closes ?? null, r.since, now),
+      !justClosed(url, r.who, r.closes, r.since, now),
+  );
+
+/**
+ * Without a start the reader has just called off: the page's note says so, and the agent's own row does (led.ts
+ * calledOffNow), so nothing here offers it to be called off again while the agent's account hears of it (githost#1156).
+ */
+export const withoutCalledOff = (
+  rows: readonly WaitingRow[],
+  url: URL,
+  now: number,
+): readonly WaitingRow[] =>
+  rows.filter(
+    (r) =>
+      r.who === null ||
+      r.callsOff !== true ||
+      r.also !== undefined ||
+      r.others > 0 ||
+      calledOffAt(url, r.who, now) === null,
   );

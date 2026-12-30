@@ -34,9 +34,12 @@ export const messageAskedIn = (on: string): string | undefined =>
  */
 const FRESH = 180_000;
 
+/** In a question's place: the agent's start, which the reader called off before it began (githost#1156). */
+export const CALLED_OFF = "start";
+
 /** The one question, in the address: whose, where it was asked, and when it was closed. */
 const keyOf = (login: string, on: string | null): string => {
-  if (on !== null && messageAskedIn(on) !== undefined)
+  if (on !== null && (on === CALLED_OFF || messageAskedIn(on) !== undefined))
     return `${login.toLowerCase()} ${on}`;
   const at = on === null ? undefined : placeOf(on);
   return (
@@ -71,6 +74,16 @@ export function justClosedOne(url: URL, login: string, now: number): boolean {
   const [whose] = (url.searchParams.get("closed") ?? "").split(" ");
   return whose === login.toLowerCase() && at <= now && now - at < FRESH;
 }
+
+/** When the reader called off this agent's start, by the page's address; null where they didn't, or a while ago. */
+export const calledOffAt = (
+  url: URL,
+  login: string,
+  now: number,
+): number | null =>
+  justClosed(url, login, CALLED_OFF, null, now)
+    ? Number(url.searchParams.get("closed_at"))
+    : null;
 
 /** Whether the reader has just closed this question, by the page's address; asked `since` they did, it's another. */
 export function justClosed(
