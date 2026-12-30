@@ -751,6 +751,11 @@ const CALLS = {
     ),
   "POST /runners/:id/update": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.updateRunner(account(f, sent), refOf(f), arg(f, 0)),
+  "PUT /runners/:id/keep-updated": (
+    f: Fixture<{ on: boolean }, null>,
+    sent: Sent[],
+  ) =>
+    RunnerClient.keepUpdated(account(f, sent), refOf(f), arg(f, 0), f.body.on),
   "DELETE /runners/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -779,6 +784,8 @@ const CALLS = {
   },
   "POST /runner/leave": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.leaveRunner(account(f, sent), refOf(f)),
+  "POST /runner/next-version": (f: Fixture<Runner.Asks, null>, sent: Sent[]) =>
+    RunnerClient.nextVersion(account(f, sent), refOf(f), { ...f.body }),
   "POST /runner/container": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.verifyContainer(account(f, sent), refOf(f)),
   "POST /codespaces/claim": (

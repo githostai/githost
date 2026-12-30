@@ -19,6 +19,7 @@ import said0003 from "../../migrations/runner-said/0003-cannot-start.sql";
 import said0004 from "../../migrations/runner-said/0004-calls-itself.sql";
 import said0005 from "../../migrations/runner-said/0005-version.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
+import keepUpdated0001 from "../../migrations/runner-keep-updated/0001-initial.sql";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as Runner from "./runner.ts";
@@ -35,6 +36,13 @@ const runnerMigrations: readonly Migration[] = [
     version: 1,
     name: "initial",
     sql: keyFound0001,
+  },
+  // Which computers keep their githost-runner up to date by themselves: a table, and an aspect, of its own.
+  {
+    aspect: "runner-keep-updated",
+    version: 1,
+    name: "initial",
+    sql: keepUpdated0001,
   },
   // The owner's own runner/back goes, now that the agents a computer stopped are told it's back: an
   // aspect of its own, so it orders against no other change to the runner's tables.
@@ -507,6 +515,64 @@ function dropKeyFound(sql: SqlStorage, ref: Runner.Ref): void {
     .toArray();
 }
 
+/** Who had a computer keep itself up to date, and when; null: it doesn't. */
+function selectKeepUpdated(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+): Runner.KeepUpdated | null {
+  return (
+    sql
+      .exec<{ readonly by: number; readonly at: number }>(
+        "SELECT turnedOnBy AS by, turnedOnAt AS at FROM RunnerKeepUpdated WHERE accountId = ? AND runnerId = ?",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray()[0] ?? null
+  );
+}
+
+/** Have a computer keep itself up to date, by `keep.by`. */
+function setKeepUpdated(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+  keep: Runner.KeepUpdated,
+): void {
+  sql.exec(
+    "INSERT INTO RunnerKeepUpdated (accountId, runnerId, turnedOnBy, turnedOnAt) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (accountId, runnerId) DO UPDATE SET turnedOnBy = excluded.turnedOnBy, turnedOnAt = excluded.turnedOnAt",
+    ref.accountId,
+    ref.id,
+    keep.by,
+    keep.at,
+  );
+}
+
+/** Record the version a computer that keeps itself up to date is offered, and whether that's another than the last. */
+function setOffered(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+  version: string,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE RunnerKeepUpdated SET offered = ? WHERE accountId = ? AND runnerId = ? AND offered IS NOT ?",
+      version,
+      ref.accountId,
+      ref.id,
+      version,
+    ).rowsWritten > 0
+  );
+}
+
+/** A computer doesn't keep itself up to date any more. */
+function dropKeepUpdated(sql: SqlStorage, ref: Runner.Ref): void {
+  sql.exec(
+    "DELETE FROM RunnerKeepUpdated WHERE accountId = ? AND runnerId = ?",
+    ref.accountId,
+    ref.id,
+  );
+}
+
 /** Record a use of the runner at `now`. */
 function touchRunner(
   sql: SqlStorage,
@@ -775,6 +841,10 @@ export {
   setKeyFound,
   selectKeyFound,
   dropKeyFound,
+  selectKeepUpdated,
+  setKeepUpdated,
+  setOffered,
+  dropKeepUpdated,
   touchRunner as touch,
   selectRunnerLoads as selectLoads,
   selectCodespaceLoads,

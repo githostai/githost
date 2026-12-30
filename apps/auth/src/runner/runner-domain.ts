@@ -5,6 +5,7 @@ import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Credential from "../credential/credential.ts";
+import * as RunnerList from "../release/runner-list.ts";
 import * as StartSecretsOps from "./start-secrets-ops.ts";
 import * as RunnerOps from "./runner-ops.ts";
 
@@ -42,6 +43,24 @@ async function postUpdate(
   id: string,
 ): Promise<Response> {
   await RunnerOps.updateRunner(access, id, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** PUT /runners/:id/keep-updated {on}: whether a computer keeps its githost-runner up to date by itself. */
+async function putKeepUpdated(
+  access: Account.ContextAccess,
+  id: string,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const on = AccountOps.isRecord(body) ? body["on"] : undefined;
+  if (typeof on !== "boolean")
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "{on}: true or false",
+    });
+  await RunnerOps.keepUpdated(access, id, on, Date.now());
   return new Response(null, { status: 204 });
 }
 
@@ -186,6 +205,42 @@ async function postLeave(access: Account.ContextAccess): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
+/**
+ * POST /runner/next-version {version, target}: the bearer, a runner's credential, asks which githost-runner its computer
+ * may update to by itself. 204: none. Anything else in the body is refused, a computer's id above all: the credential
+ * says which computer it is.
+ */
+async function postNextVersion(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  if (access.caller.kind !== "raw")
+    throw new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
+  const body = await AccountOps.readJson(request);
+  const { version, target, ...rest } = AccountOps.isRecord(body) ? body : {};
+  if (
+    typeof version !== "string" ||
+    version.length > 64 ||
+    !RunnerList.isTarget(target) ||
+    Object.keys(rest).length > 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "{version, target}: the githost-runner it runs and its archive's target, and nothing else",
+    });
+  const offer = await RunnerOps.nextVersion(
+    access,
+    access.caller.credential,
+    { version, target },
+    Date.now(),
+  );
+  return offer === undefined
+    ? new Response(null, { status: 204 })
+    : AccountOps.json(offer);
+}
+
 /** POST /runner/link: a runner/link message, as the githost-session-moved consumer passes it on. */
 async function postLink(
   access: Account.ContextAccess,
@@ -263,4 +318,6 @@ export {
   postPick,
   postVerify,
   postUpdate,
+  putKeepUpdated,
+  postNextVersion,
 };

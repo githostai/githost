@@ -332,6 +332,10 @@ type AuditWhat =
   | "computer-name"
   /** Whoever added a computer had it update its githost-runner, `on` it, with its `name` (githost#1177). */
   | "computer-update"
+  /** Whether a computer keeps its githost-runner up to date by itself, `on` it, with its `name`: after, on; before, off (githost#1182). */
+  | "computer-keep-updated"
+  /** githost offered a computer that keeps itself up to date a version, `on` it, with its `name` and the `version`; `who`, whoever turned that on (githost#1182). */
+  | "computer-offered-update"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"
