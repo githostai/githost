@@ -327,14 +327,47 @@ void describe("findCeilings", () => {
       },
     ]);
     deepStrictEqual(f.map(formatFinding), [
-      "EngineDomain message over, 3 run(s): read 31 of 30, written 0 of 6",
+      "EngineDomain message over, 3 run(s): read 31 of 30, written 0 of 6\n    31 R 0 W in no statement named here",
       "EngineDomain message none, 1 run(s): no rows ceiling (read 7, written 2)",
+    ]);
+  });
+
+  void it("names every statement of a use over its ceiling that read or wrote, and the rows none of them did", () => {
+    const wrote = (sql: string, written: number) => ({
+      sql,
+      read: 0,
+      written,
+      statements: 1,
+    });
+    const [f] = findCeilings([
+      use({
+        read: 0,
+        written: CEILING.written + 24,
+        top: [
+          wrote("UPDATE a", CEILING.written + 9),
+          wrote("UPDATE b", 6),
+          wrote("INSERT c", 4),
+          wrote("INSERT d", 2),
+          wrote("INSERT e", 1),
+          wrote("SELECT f", 0),
+        ],
+      }),
+    ]);
+    ok(f !== undefined);
+    deepStrictEqual(formatFinding(f).split("\n").slice(1), [
+      `    0 R ${String(CEILING.written + 9)} W UPDATE a`,
+      "    0 R 6 W UPDATE b",
+      "    0 R 4 W INSERT c",
+      "    0 R 2 W INSERT d",
+      "    0 R 1 W INSERT e",
+      "    0 R 2 W in no statement named here",
     ]);
   });
 
   void it("says how much of a statement's writes are FTS5's own", () => {
     const [f] = findCeilings([
       use({
+        read: 0,
         written: CEILING.written + 9,
         top: [
           {

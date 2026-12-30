@@ -490,21 +490,32 @@ export interface JobNotes {
   readonly more: number;
 }
 
+/**
+ * Whether annotation `x` is why githost ended job `c`, in the words of the job's own output: repo's ci-jobs-ops.ts writes
+ * both (reasonAnnotation), the annotation's cut at a length of its own.
+ */
+const saysWhyEnded = (x: Ci.AnnotationVal, c: Ci.CheckVal): boolean =>
+  !aboutFile(x) &&
+  x.title === c.output.title &&
+  x.message !== "" &&
+  (c.output.summary ?? "").startsWith(x.message);
+
+/** Undefined where there's nothing to show beyond why it ended, which the page's notice already says. */
 function jobNotesOf(
   c: Ci.CheckVal,
   page: Ci.CheckAnnotations,
   url: string,
-): JobNotes {
-  const all = page.items.map((x) => annotationOf(x, c, url));
+): JobNotes | undefined {
+  const items = page.items.filter((x) => !saysWhyEnded(x, c));
+  const all = items.map((x) => annotationOf(x, c, url));
   const shown = [
     ...all.filter((a) => !aboutFile(a)),
     ...all.filter((a) => aboutFile(a)),
   ];
-  return {
-    shown,
-    headOid: page.headOid,
-    more: Math.max(0, page.total - shown.length) + page.dropped,
-  };
+  const more = Math.max(0, page.total - page.items.length) + page.dropped;
+  return shown.length === 0 && more === 0
+    ? undefined
+    : { shown, headOid: page.headOid, more };
 }
 
 /**
