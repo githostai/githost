@@ -297,6 +297,36 @@ export function bearing(
   return { run: [...run].sort(), shared };
 }
 
+/** A file that a test pool's config names, beside itself or up from it. */
+const CONFIG_NAMES = /["'](\.{1,2}\/[\w./-]+\.ts)["']/g;
+
+/**
+ * The packages whose every test in the Workers pool runs on one of `files`: the pool's config, the tests' own entry
+ * and set-up that the config names, and the test files those import. No test imports them, so no import leads from
+ * them to a test: a change to auth's stand-ins for the other Workers ran none of the tests that call them (#1205).
+ * Only what's under a `test/` counts. A Worker's own source is under its entry too, and `bearing` picks for that.
+ */
+export function poolsOn(root: string, files: readonly string[]): string[] {
+  const imports = importsOf(importers(root).run);
+  const helps = (f: string): boolean => f.includes("/test/") && !TEST.test(f);
+  return ["apps", "packages"]
+    .flatMap((top) => readdirSync(join(root, top)).map((p) => `${top}/${p}`))
+    .filter((dir) => {
+      const config = `${dir}/vitest.config.ts`;
+      if (!existsSync(join(root, config))) return false;
+      const reach = new Set([config]);
+      const visit = (f: string): void => {
+        if (reach.has(f) || !helps(f)) return;
+        reach.add(f);
+        for (const next of imports.get(f) ?? []) visit(next);
+      };
+      const text = readFileSync(join(root, config), "utf8");
+      for (const [, path = ""] of text.matchAll(CONFIG_NAMES))
+        visit(join(dir, path));
+      return files.some((f) => reach.has(f));
+    });
+}
+
 /**
  * The files of the suites among `files`: they serve githost, or help what does, so a change's check holds their types
  * and never runs them. Three web tests landed on a check that said "passed", and had never run (githost#1122, 2026-12-26).
