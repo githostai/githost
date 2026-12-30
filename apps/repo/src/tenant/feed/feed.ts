@@ -192,13 +192,13 @@ const SAID_SHOWN = 300;
 /** The most of an agent's repositories /feed/agents counts: an agent with more reads as this many. */
 const REPOS_COUNTED = 30;
 
-/** How an agent stands, to one reader. Whom it waits for isn't said, only whether that's the reader. */
+/** How an agent stands, to one reader. Whose word it waits for isn't said, only whether that's the reader; of a `waiting` one, whose review or answer. */
 interface StandsSaid extends Omit<Stands, "who" | "waits"> {
   readonly forYou: boolean;
   /** The reader made it: what stops it is theirs to put right, where an agent's maker can. */
   readonly madeByYou: boolean;
   /** What a `waiting` one waits for: what it started that still runs, and the kinds of thing it didn't start. Null for any other. */
-  readonly waits: Pick<StandingWaits, "started" | "on"> | null;
+  readonly waits: Pick<StandingWaits<number>, "started" | "on" | "who"> | null;
 }
 
 interface AgentsAnswer {
@@ -244,6 +244,16 @@ interface AgentsNowAnswer {
     } | null;
   }[];
   readonly refused: readonly number[];
+  /**
+   * Where `needing` was asked for: those that need the reader wherever they are below, on this page or not, the first 20
+   * of them, and whether there may be more. Absent for a service, and for a token that reads no words.
+   */
+  readonly needing?:
+    | {
+        readonly agents: AgentsNowAnswer["agents"];
+        readonly more: boolean;
+      }
+    | undefined;
 }
 
 export type {

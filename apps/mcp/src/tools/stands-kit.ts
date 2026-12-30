@@ -23,7 +23,7 @@ interface StandsView {
   readonly waits_for_you: boolean;
 }
 
-/** Whom it waits for, where that isn't the reader: nobody is told who. */
+/** Whom it waits for, where that isn't the reader: by name where that's told, and never by id here. */
 const SOMEBODY = 1;
 const READER = 0;
 
@@ -34,7 +34,15 @@ const wholeOf = (t: Told): Stands<number> => ({
   who: t.forYou ? READER : SOMEBODY,
   cause: t.cause,
   until: t.until ?? null,
-  waits: t.waits == null ? null : { since: null, until: null, ...t.waits },
+  waits:
+    t.waits == null
+      ? null
+      : {
+          since: null,
+          until: null,
+          started: t.waits.started,
+          on: t.waits.on,
+        },
   teamWorks: t.teamWorks ?? null,
   unread: t.unread === true,
 });
@@ -69,6 +77,8 @@ function standsView(
   isAgent: boolean,
   /** It says its goal is done, whatever else it does meanwhile. */
   saysDone: boolean,
+  /** Whoever it waits for, by login; null where it's nobody the reader is told of, or the reader. */
+  name: string | null = null,
 ): StandsView {
   const { is, forYou } = told;
   const view = (says: string, waits_for_you = false): StandsView => ({
@@ -76,7 +86,7 @@ function standsView(
     since: iso(told.since),
     waits_for_you,
   });
-  const { says } = standingWords(wholeOf(told), READER);
+  const { says } = standingWords(wholeOf(told), READER, name);
   if (is === "stuck") {
     const stuck = stuckOf(told, isAgent);
     return view(stuck.says, stuck.yours);
@@ -127,17 +137,49 @@ function standsView(
 /** The most of those that need the caller named in one line: the rest say so on their rows. */
 const NAMED = 8;
 
-/** A page of agents in a few sentences: whoever needs the caller first, by name, and the rest counted. */
+interface Row {
+  readonly login: string;
+  readonly is: Told["is"] | null;
+  readonly stands: StandsView | null;
+}
+
+/** What a page of agents is part of, for its first sentence. */
+interface Whole {
+  /** There are other pages. */
+  readonly more: boolean;
+  /**
+   * Those waiting for the caller that aren't on this page, and whether there may be more of them; null where that wasn't
+   * looked for, or their home didn't say.
+   */
+  readonly elsewhere: {
+    readonly rows: readonly Row[];
+    readonly more: boolean;
+  } | null;
+  /** Revoked agents left out: 100 for that many or more. */
+  readonly revoked: number;
+}
+
+const agentsOf = (n: number): string =>
+  `${String(n)} ${n === 1 ? "agent" : "agents"}`;
+
+/**
+ * A page of agents in a few sentences: whoever needs the caller first, by name, wherever they are in the tree, and the
+ * rest of the page counted. A lead with fifty revoked agents was told that none waits for it, of a page with none at work
+ * (githost#1178).
+ */
 function teamWords(
-  rows: readonly {
-    readonly login: string;
-    readonly is: Told["is"] | null;
-    readonly stands: StandsView | null;
-  }[],
-  more: boolean,
+  rows: readonly Row[],
+  { more, elsewhere, revoked }: Whole,
 ): string {
-  if (rows.length === 0) return "";
-  const yours = rows.filter((r) => r.stands?.waits_for_you === true);
+  const left =
+    revoked === 0
+      ? []
+      : [
+          `${revoked >= 100 ? "100 or more" : String(revoked)} revoked ${revoked === 1 ? "one is" : "ones are"} left out: \`revoked\` lists them.`,
+        ];
+  if (rows.length === 0) return left.join("");
+  const here = rows.filter((r) => r.stands?.waits_for_you === true);
+  const yours = [...here, ...(elsewhere?.rows ?? [])];
   const counts = new Map<string, number>();
   for (const { is, stands } of rows) {
     if (stands?.waits_for_you === true) continue;
@@ -149,24 +191,42 @@ function teamWords(
     .map(([word, n]) => `${String(n)} ${word}`)
     .join(", ");
   const unread = rows.filter((r) => r.stands === null).length;
-  const of = `${String(rows.length)} ${rows.length === 1 ? "agent" : "agents"}${more ? " on this page" : ""}`;
+  // With other pages or levels, what's said of who waits is of them all where that was looked for, and of this page where not.
+  const all = elsewhere !== null && (more || elsewhere.rows.length > 0);
+  const page = agentsOf(rows.length) + (more ? " on this page" : "");
   if (unread === rows.length)
-    return `How ${of} ${rows.length === 1 ? "stands" : "stand"} couldn't be read.`;
+    return `How ${page} ${rows.length === 1 ? "stands" : "stand"} couldn't be read.`;
+  const of = all ? "all of them, on every page" : page;
+  const least = all && elsewhere.more ? "at least " : "";
+  const known = unread === 0 ? "" : "known to be ";
+  // What's looked for past this page: one that only waits for the caller's review says so on its own row, and to their Inbox.
+  const none = all
+    ? `${unread > 0 || elsewhere.more ? "None of those that could be looked at" : "No agent, on any page,"} has a question for you, a goal for you to check or a problem for you to put right.`
+    : `Of ${of}, none is ${known}waiting for you.`;
   return [
     yours.length === 0
-      ? `Of ${of}, none is ${unread === 0 ? "" : "known to be "}waiting for you.`
-      : `Of ${of}, ${String(yours.length)} ${yours.length === 1 ? "is" : "are"} waiting for you.`,
+      ? none
+      : `Of ${of}, ${least}${String(yours.length)} ${yours.length === 1 ? "is" : "are"} waiting for you.`,
     ...yours
       .slice(0, NAMED)
       .map(({ login, stands }) => `${login} ${stands?.says ?? ""}.`),
     ...(yours.length > NAMED
       ? [
-          `${String(yours.length - NAMED)} more: \`waits_for_you\` on their rows.`,
+          `${String(yours.length - NAMED)} more: \`waits_for_you\` on their rows${yours.length > here.length ? ", and `elsewhere`" : ""}.`,
         ]
       : []),
     ...(rest === ""
       ? []
-      : [(yours.length === 0 ? "" : "The rest: ") + rest + "."]),
+      : [
+          (all
+            ? `${here.length === 0 ? "On this page" : "The rest of this page"}: `
+            : yours.length === 0
+              ? ""
+              : "The rest: ") +
+            rest +
+            ".",
+        ]),
+    ...left,
   ].join(" ");
 }
 
@@ -192,4 +252,4 @@ const COUNTED: Readonly<Record<Told["is"], string>> = {
 };
 
 export { standsView, teamWords };
-export type { StandsView, Told };
+export type { Row, StandsView, Told };

@@ -223,6 +223,19 @@ void test("what it waits for is said as far as it's known, and what it started e
   assert.equal(standingWords(reviewed, ADA, "ines").label, "Waiting for ines");
   assert.equal(standingWords(reviewed, 8).label, "Waiting for you");
   assert.equal(standingWords(reviewed, ADA).label, "Waiting");
+  // Nobody to name, and still the kind of thing it is, where it's one (githost#1178).
+  const says = (on: readonly string[]) =>
+    standingWords(standsOf(facts({ waits: { ...waits, on } }), NOW), ADA).says;
+  assert.equal(says(["review"]), "is waiting for a review");
+  assert.equal(
+    says(["message", "mention"]),
+    "is waiting for a word from somebody",
+  );
+  assert.equal(
+    says(["review", "check"]),
+    "is waiting for somebody or something else",
+  );
+  assert.equal(says(["watch"]), "is waiting for somebody or something else");
   assert.equal(is({ waits })[0], "resting");
   const session = { state: "asleep", since: 90 } as const;
   assert.equal(is({ waits: command, session })[0], "resting");

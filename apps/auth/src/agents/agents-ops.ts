@@ -2246,6 +2246,7 @@ const MAX_TREE_DEPTH = 8;
  * GET /agents?tree=1&under=&depth=&after=&limit=: the agents below `under` (an account id), or
  * every agent from the top, nested: depth first by name, each with its depth and how many it made,
  * `depth` levels down (default 4, at most 8) and a page of `limit` at a time; `next` continues.
+ * `state=active` leaves the revoked out, and its first page says how many (githost#1178).
  * The owner's readers may ask it of anyone, and an account of itself or of an agent below it.
  */
 async function listTree(
@@ -2289,13 +2290,17 @@ async function listTree(
   const depth = depthText === null ? TREE_DEPTH : Number(depthText);
   if (!Number.isSafeInteger(depth) || depth < 1 || depth > MAX_TREE_DEPTH)
     throw invalid("depth: 1 to " + String(MAX_TREE_DEPTH));
+  const state = params.get("state");
+  if (state !== null && state !== "active") throw invalid("state: active");
+  const after = params.get("after");
   const limit = limitOf(params);
   const rows = AgentsSql.pageTree(
     context.sql,
     under,
     depth,
-    params.get("after"),
+    after,
     limit,
+    state === "active",
   );
   const page = rows.slice(0, limit);
   const listed = await listedOf(
@@ -2320,6 +2325,9 @@ async function listTree(
           ];
     }),
     next: rows.length > limit ? (page.at(-1)?.path ?? null) : null,
+    ...(state === "active" && after === null
+      ? { revoked: AgentsSql.countRevokedBelow(context.sql, under, depth) }
+      : {}),
   };
 }
 
