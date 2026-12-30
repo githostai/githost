@@ -176,8 +176,6 @@ interface KeptUpdate extends RunnerUpdate {
 const UPDATES_KEPT = 5;
 /** How long an update asked for is waited on: a download on a slow line, and a report. Then it can be asked again. */
 const UPDATE_WITHIN_MS = 15 * 60_000;
-/** After one that failed, how long before another is asked: githost-runner's own UPDATE_AGAIN. */
-const UPDATE_AGAIN_MS = 5 * 60_000;
 
 /** Whether an update asked for at `askedAt` is still being waited on. */
 const isUpdating = (askedAt: number | null, now: number): boolean =>
@@ -1094,7 +1092,6 @@ export {
   JOB_KINDS,
   MAX_WORKFLOW_REPOS,
   UPDATES_KEPT,
-  UPDATE_AGAIN_MS,
   isUpdating,
   type KeptUpdate,
   NO_AGENT,

@@ -435,11 +435,11 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         {approved.length > 0 && reviewsOk ? (
           <div class="mb-row"><span class="mb-row-t mb-one">Approved by {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head</span></div>
         ) : <div class="mb-row">
-          {/* With changes requested the box's heading says so (and the next-step band says whose move
-              it is): the row names who asked, and the rule's need is a sentence of its own. */}
-          <span class="mb-row-t">{changes.length ? <>{changes.length === 1 ? "Review from" : "Reviews from"} {changes.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}</> : needMore ? "Approval needed" : "No approval yet"}</span>
+          {/* Who asked for changes is said here in words, whatever the heading: it says "Conflicts with main" when the
+              change is also in conflict, and the row's cross is hidden from screen readers (githost#1197). */}
+          <span class="mb-row-t">{changes.length ? <>{changes.map((r, i) => <>{i === 0 ? "" : i < changes.length - 1 ? ", " : changes.length === 2 ? " and " : ", and "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} you={i === 0 ? true : "within"} /></>)} asked for changes</> : needMore ? "Approval needed" : "No approval yet"}</span>
           <span class="mb-row-d">
-            {since !== undefined && (turnedDown !== undefined ? <span class="mb-line ink-links">You asked for changes at <span class="mono">{short(turnedDown.at)}</span>: {turnedDown.since}.{leads === undefined && <> <a href={turnedDown.href}>See what's new</a></>}</span> : <span class="mb-line">Asked for changes at an earlier commit.</span>)}
+            {since !== undefined && (turnedDown !== undefined ? <span class="mb-line ink-links">You asked at <span class="mono">{short(turnedDown.at)}</span>: {turnedDown.since}.{leads === undefined && <> <a href={turnedDown.href}>See what's new</a></>}</span> : <span class="mb-line">That was at an earlier commit.</span>)}
             {approved.length > 0 && <span class="mb-line">Approved by {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head.</span>}
             {approved.length === 0 && changes.length === 0 && !needMore && <>No approval at the current head{reviewBlock.length ? <>; <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> needs one</> : ""}.</>}
             {needMore && <span class="mb-line">{needMore.hint}.</span>}
