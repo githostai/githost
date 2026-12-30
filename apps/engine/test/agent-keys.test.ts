@@ -16,6 +16,7 @@ import { agentStart } from "../src/agent-start.ts";
 import { jobStart } from "../src/runner-start.ts";
 import * as KeyEgress from "../src/key-egress.ts";
 import * as StandIn from "../src/stand-in.ts";
+import { held } from "./judged.ts";
 
 const keys = makeKeys();
 const ring = x25519Ring("k1");
@@ -62,6 +63,7 @@ function githostWith(answer: (asked: Asked) => Response | Promise<Response>): {
       claudeApi: "",
       keys: { open: undefined, seal: "" },
       send: async (request) => {
+        held(request.method, request.url, (name) => request.headers.get(name));
         const url = new URL(request.url);
         const one: Asked = {
           method: request.method,
@@ -297,6 +299,31 @@ void describe("askUse", () => {
       () => new Response("no", { status: 503 }),
     );
     await assert.rejects(AgentKeys.askUse(away, there, use, 12));
+  });
+
+  void it("asks for a held-back secret's use on its machine's claim, an agent's container or a codespace", async () => {
+    const codespace = { runnerId: "runner-c", ownerId: 101, codespace: "h-x7" };
+    for (const [caller, key, body] of [
+      [AGENT, "a101:TOKEN", { secret: "a101:TOKEN" }],
+      [
+        { kind: "codespace", of: codespace },
+        "a101:TOKEN@s-1",
+        { secret: "a101:TOKEN", session: "s-1" },
+      ],
+    ] as const) {
+      const { githost, asked } = githostWith(() =>
+        Response.json({ may: false, message: "not now" }),
+      );
+      const said = await AgentKeys.askUse(githost, caller, {
+        ...QUESTION,
+        key,
+      });
+      assert.equal(said.may, false);
+      assert.deepEqual(
+        asked.map((a) => [a.path, a.body]),
+        [["/api/runner/secrets/use", body]],
+      );
+    }
   });
 
   void it("reads the id a restored key's box was sealed under, and nothing that isn't a key's id", async () => {

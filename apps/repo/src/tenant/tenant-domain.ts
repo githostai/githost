@@ -232,6 +232,8 @@ const MIGRATIONS: readonly Migration[] = [
   // Before the listing's own: filling what its rows need queues a telling, which reads these.
   ...NeedsSql.migrations,
   ...ListingSql.migrations,
+  // After the reviews' and the listing's: whom each agent's open pull request answers to, and those people told.
+  ...NeedsOps.migrations,
   // After the directory's, the reviews' and the listing's: it fills from the goals, chains and titles they hold.
   ...AskedForSql.migrations,
   ...LimitLiftedSql.migrations,
@@ -2572,9 +2574,7 @@ class TenantDomain extends DurableObject<Env> {
           ? json(ViewsOps.held(context, Date.now()))
           : notFound();
       case "GET /views/needs":
-        return json(
-          NeedsOps.told(context.sql, TenantAuth.principalOf(access).id),
-        );
+        return json(NeedsOps.told(access));
       case "GET /views/sources":
         return json(
           ViewsOps.sources(context, TenantAuth.principalOf(access).id),

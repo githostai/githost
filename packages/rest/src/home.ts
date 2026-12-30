@@ -286,7 +286,8 @@ function unheardApart(
  * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
  * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
  * this is two calls however many there are: the person's Tenant (1) and the names (1). The agents named are the first of
- * all of them, or with `of`, of those with that need and cause alone; what's counted stays the same.
+ * all of them, or with `of`, of those with that need and cause alone; what's counted stays the same. And what those agents
+ * finished in an organization's repositories, for the person to merge or to look at.
  */
 export async function homeNeeds(
   deps: Deps,
@@ -360,6 +361,9 @@ export async function homeNeeds(
       a.need === b.need ? a.since - b.since : rank(a) - rank(b),
     )
     .slice(0, Tenant.Needs.MAX_NAMED);
+  const changes = standings.flatMap((s) => s.changes ?? []);
+  const latest = <T extends Tenant.Needs.Change>(cs: readonly T[]): T[] =>
+    cs.toSorted((a, b) => b.since - a.since);
   const { agents: named, accounts } = await namedByIds(deps.directory, [
     ...new Set(told.map((t) => t.owner)),
     ...[
@@ -447,8 +451,38 @@ export async function homeNeeds(
               computer: a.window.computer,
             },
     })),
+    // Their agents' changes in organizations' repositories that nobody else will move (githost#1207), the latest first: by id,
+    // never by name, since the repository may not be theirs to read any more. It says whether they may merge one now.
+    changes: {
+      to_merge: latest(changes.flatMap((c) => c.toMerge))
+        .slice(0, Tenant.Needs.MAX_TO_MERGE)
+        .map((c) => ({
+          ...changeShape(c),
+          approved_by_ids: c.approvers,
+          // It no longer fits what it goes into: since it was approved, or with the person only asked to review it.
+          conflicts_since: c.conflicts ?? null,
+        })),
+      still: latest(changes.flatMap((c) => c.still))
+        .filter((c) => c.since > now - Tenant.Listing.STILL_FOR_MS)
+        .map((c) => ({
+          ...changeShape(c),
+          waits_for: c.waits,
+          reviewer_ids: c.on,
+          // Waiting for its author: whether it conflicts with its base, and whether it was asked for changes.
+          in_conflict: c.inConflict === true,
+          sent_back: c.sentBack === true,
+        })),
+      still_more_count: changes.reduce((n, c) => n + c.stillMore, 0),
+    },
   };
 }
+
+const changeShape = (c: Tenant.Needs.Change) => ({
+  repository_id: c.repoId,
+  number: c.number,
+  agent_id: c.agentId,
+  since: whenOf(c.since),
+});
 
 function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
   const { names, read, leftOut } = r;

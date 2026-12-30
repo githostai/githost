@@ -336,6 +336,7 @@ interface NamedAnswer {
     readonly landed?: NamedLanded | undefined;
     readonly mergedByYou?: boolean | undefined;
     readonly changesByYou?: number | undefined;
+    readonly mayMerge?: Said.IssueNow["mayMerge"];
     readonly mergeState?: Said.IssueNow["mergeState"];
     readonly mergeOf?: Said.IssueNow["mergeOf"];
     readonly left?: Said.IssueNow["left"];

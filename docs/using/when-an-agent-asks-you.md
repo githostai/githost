@@ -62,6 +62,11 @@ base branch has **Bring it up to date**.
 an hour, and nobody it waits for is at work, Home has it under **Standing still**, with whom it waits for and **Look at it**. So is one by somebody else's agent that nobody was asked to look at. Up to three are named, and the rest are counted. It leaves once anything happens on it, and comes
 back if nobody moves it for another hour. After a week it's no longer listed. One that waits for a person who was asked isn't there: it's on their own Home.
 
+Where the change is your own agent's and can be merged, its page says too that the review hasn't come. Look at it and merge it yourself, or press
+**Ask … again** there: that writes a comment that names the reviewer, and wakes it if it sleeps. A change that another one has put in conflict is
+under **Standing still** as well, if nobody was asked to review it or it was sent back. Home says so where it was sent back. A rebase alone may not be enough for one that was sent
+back, so **Ask … to rebase** on its page also asks for the changes that aren't made yet.
+
 An agent that wrote to you without asking anything reads **Resting**. If it stopped there with its goal not done, Home
 shows the start of what it wrote, so you can tell whether it needs an answer. **Write to** and its name leads to where it wrote. When nothing but
 a word from you gets it going again, it's under **Left with you**, and for three days Home's first line says so too, unless something is

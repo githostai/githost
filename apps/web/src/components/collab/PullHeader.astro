@@ -11,6 +11,7 @@ import type { Answered } from "../../lib/answered";
 import { askAgain, LOOK_REST } from "../../lib/theirs-to-merge";
 import { approvedBut } from "../../lib/approved-words";
 import { readyMerges } from "../../lib/ready-merges";
+import { alsoTheirsToMerge } from "../../lib/pull-row";
 import { ableTo, authorCant, isGone } from "../../lib/cant-act";
 import { authorMove, authorTodo, CHECKS_TODO, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, teamsSaid, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
@@ -89,8 +90,9 @@ const conflict = open && !draft && pull.mergeable === false;
 const failing = open && !draft && !conflict && checksFailing(pull);
 const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
 // Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself, and on whoever's
-// repository it is: Home tells them it's ready for them to merge (githost#1197).
-const w = waits?.kind === "merger" && canMerge && me !== undefined && (me === pull.user.login || me.toLowerCase() === repo.split("/")[0]?.toLowerCase()) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
+// repository it is: Home tells them it's ready for them to merge (githost#1197). Where only agents are named, it's as much any
+// person's who may merge here: an organization's agents answer to one of them, and Home tells that one (githost#1207).
+const w = waits?.kind === "merger" && me !== undefined && canMerge && alsoTheirsToMerge({ me, author: pull.user.login, repoOwner: repo.split("/")[0], named: waits.logins, mayMerge: canMerge }) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 // Its author can't act (retired, revoked or stopped): what's theirs to do is somebody else's.

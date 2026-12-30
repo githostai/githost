@@ -8,6 +8,7 @@ import { openBox, sealBox } from "@githost/lib/sealed-box";
 import { makeKeys } from "../../../config/keys.ts";
 import type * as AgentGithost from "../src/agent-githost.ts";
 import { login, LOGIN_HOST } from "../src/agent-login.ts";
+import { held } from "./judged.ts";
 
 const KEYS = makeKeys();
 const KEYS_PRIVATE_KEYS = KEYS.shared["KEYS_PRIVATE_KEYS"] ?? "";
@@ -78,6 +79,7 @@ function githostOf(
           asked.push(request.headers.get("authorization") ?? "");
           return profile(request);
         }
+        held(request.method, request.url, (name) => request.headers.get(name));
         const text = await request.text();
         const call: Sent = {
           method: request.method,

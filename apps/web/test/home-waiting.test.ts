@@ -6,13 +6,14 @@ import { test } from "node:test";
 import { goalSaidDone } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
 import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
-import { afterClose } from "../src/lib/account/closed-question.ts";
+import { afterClose, CALLED_OFF } from "../src/lib/account/closed-question.ts";
 import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
   endOf,
   placesAsked,
   stillWaiting,
+  withoutCalledOff,
   briefOf,
   WAITING_SHOWN,
   wholeRows,
@@ -56,6 +57,7 @@ const needs = (...agents: Agent[]): Needs => ({
   more: false,
   groups: [],
   agents,
+  changes: { to_merge: [], still: [], still_more_count: 0 },
 });
 const led = (login: string, over: Partial<Led> = {}): Led => ({
   login,
@@ -1212,13 +1214,24 @@ void test("a start that waits for the reader's computer can be called off, and i
     afterClose(
       "/",
       { done: "x" },
+      { login: "mara/night-build", on: CALLED_OFF },
+      closedAt,
+    ),
+    "http://page",
+  );
+  assert.deepEqual(withoutCalledOff(rows, page, closedAt + 1000), []);
+  assert.deepEqual(withoutCalledOff(rows, page, closedAt + HOUR), rows);
+  // A question closed where githost can't tell which isn't a start called off.
+  const question = new URL(
+    afterClose(
+      "/",
+      { done: "x" },
       { login: "mara/night-build", on: null },
       closedAt,
     ),
     "http://page",
   );
-  assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
-  assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+  assert.deepEqual(withoutCalledOff(rows, question, closedAt + 1000), rows);
   // Its own row hears first that it's called off, and the list of what waits for them a moment later: it isn't said to wait.
   const later = (now: Pick<Led, "ask" | "asksYou">) =>
     waitingOf(

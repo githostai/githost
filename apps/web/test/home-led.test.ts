@@ -13,6 +13,7 @@ import {
   leadWords,
   ledOf,
   leftOf,
+  calledOffNow,
   movingOf,
   onceDone,
   saidAbove,
@@ -33,6 +34,7 @@ import {
   type LedGoal,
   pushedSinceBack,
 } from "../src/lib/home/led.ts";
+import { withTheirs } from "../src/lib/home/theirs.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
 import type { RefNow } from "../src/lib/status-refs.ts";
 
@@ -1312,6 +1314,35 @@ void test("how many work is counted of those that don't wait for the viewer, and
   assert.equal(count({}, run({ state: "none", since: null })), undefined);
 });
 
+void test("a start called off before it began isn't an agent that stopped, and is said at once where they pressed (githost#1156)", () => {
+  const page = {
+    agents: [row(2, 5), row(3, 5)],
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    finished: [],
+    opened: [],
+  };
+  const [one, two] = ledOf([page], "ada", 1, LED_SHOWN, 600_000).agents.map(
+    (a) => ({ ...a, inTurn: false }),
+  );
+  assert.ok(one !== undefined && two !== undefined);
+  const off = calledOffNow(one, 70_000);
+  assert.equal(off.rests?.words, "Called off before it began");
+  assert.equal(off.rests.ended, false);
+  assert.equal(off.working, false);
+  const both = movingOf([off, calledOffNow(two, 80_000)]);
+  assert.equal(both?.not, 2);
+  assert.equal(both.last, null);
+  // Nobody called it off, it has begun, or it was given something since.
+  assert.equal(calledOffNow(one, null), one);
+  const begun = { ...one, inTurn: true };
+  assert.equal(calledOffNow(begun, 70_000), begun);
+});
+
 void test("what an old status waits for is said to be done, once it is (githost#157)", () => {
   const said = {
     text: "#2 and #3 wait for c9r to merge. #1 was the first.",
@@ -1942,6 +1973,92 @@ void test("an approved change waits for a Merge only while its repository would 
   assert.deepEqual(at(null), []);
   assert.deepEqual(toMergeReadable([change], new Map(), new Map(), 20), []);
   assert.equal(toMergeReadable([change], names, new Map(), 20).length, 1);
+});
+
+void test("one in an organization's repository waits only for somebody who may merge there (githost#1207)", () => {
+  const own = {
+    toMerge: [
+      {
+        accountId: 1,
+        approvers: [2],
+        repoId: 5,
+        number: 1,
+        title: "Tides",
+        since: 10,
+      },
+    ],
+    still: { pulls: [], more: 1 },
+  };
+  const { toMerge, still } = withTheirs(own, {
+    to_merge: [
+      {
+        repository_id: 7,
+        number: 3,
+        agent_id: 4,
+        since: "2026-12-29T10:00:00Z",
+        approved_by_ids: [9],
+        conflicts_since: null,
+      },
+    ],
+    still: [
+      {
+        repository_id: 7,
+        number: 5,
+        agent_id: 4,
+        since: "2026-12-29T09:00:00Z",
+        waits_for: "review",
+        reviewer_ids: [9],
+        in_conflict: false,
+        sent_back: true,
+      },
+    ],
+    still_more_count: 2,
+  });
+  assert.deepEqual(
+    toMerge.map((p) => p.number),
+    [3, 1],
+  );
+  assert.equal(still.pulls[0]?.on[0], 9);
+  assert.equal(still.pulls[0].sentBack, true);
+  assert.equal(still.pulls[0].inConflict, undefined);
+  assert.equal(still.more, 3);
+  assert.deepEqual(withTheirs(own, undefined), own);
+  const names = new Map([
+    [5, "ada/tides"],
+    [7, "harbor/site"],
+  ]);
+  const titles = (now?: object) =>
+    toMergeReadable(
+      toMerge,
+      names,
+      new Map(
+        now === undefined
+          ? []
+          : [
+              [
+                "harbor/site#3",
+                {
+                  repo: "harbor/site",
+                  title: "The new ferry times",
+                  isPull: true,
+                  state: "open" as const,
+                  mergeState: "clean" as const,
+                  ...now,
+                },
+              ],
+            ],
+      ),
+      20,
+    ).map((p) => p.title);
+  assert.deepEqual(titles({ mayMerge: true }), [
+    "The new ferry times",
+    "Tides",
+  ]);
+  // They only read there now, or somebody else merged it.
+  assert.deepEqual(titles({}), ["Tides"]);
+  assert.deepEqual(titles({ mayMerge: true, state: "merged" }), ["Tides"]);
+  // Its repository didn't answer: it's there, by its number.
+  assert.deepEqual(titles(), ["Pull request #3", "Tides"]);
 });
 
 void test("an approved change in conflict waits for the reader until they write there, and again an hour after (githost#1197)", () => {

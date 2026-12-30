@@ -72,6 +72,7 @@ import {
   getAuthClaims,
   importIssuerKeys,
   requireService,
+  type Accept as ClaimsAccept,
 } from "@githost/lib/claims";
 import {
   DEFAULT_AGENT_IMAGE,
@@ -107,6 +108,7 @@ import * as ForgottenDisks from "./forgotten-disks.ts";
 import * as HeldThere from "./held-there.ts";
 import * as MachineDoor from "./machine-door.ts";
 import * as MachineTools from "./machine-tools.ts";
+import { CONTAINER_ROUTES, takenAt } from "./routes.ts";
 import { SavedDisk, type SavedAt } from "./saved-disk.ts";
 import {
   ASKED_HEADER,
@@ -120,12 +122,12 @@ import { SpendOutbox, checkThenDrain } from "./spend-outbox.ts";
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { meterRows } from "@githost/lib/row-meter";
 
-/** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
-const BOOT = { iss: ["repo"], purpose: "container.boot" } as const;
-const FORGET = { iss: ["repo"], purpose: "container.forget" } as const;
-const LEFT = { iss: ["repo"], purpose: "container.left" } as const;
-const IDLE_LIMIT = { iss: ["repo"], purpose: "container.idle" } as const;
-const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
+/** repo's seal on each call, acting for whose container it is: what the route's own row takes. */
+const BOOT = takenAt(CONTAINER_ROUTES, "/boot");
+const FORGET = takenAt(CONTAINER_ROUTES, "/forget");
+const LEFT = takenAt(CONTAINER_ROUTES, "/left");
+const IDLE_LIMIT = takenAt(CONTAINER_ROUTES, "/idle");
+const MACHINE = takenAt(CONTAINER_ROUTES, "/machine/:op", "/machine/down");
 /** The machine door's key for the container running now (machine-door.ts). */
 const DOOR_KEY = "door-key";
 /** Set once the agent is retired: "due" until its folder is gone, then "done". */
@@ -1326,7 +1328,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
-    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT | typeof LEFT,
+    call: ClaimsAccept,
   ): Promise<{
     readonly of: AgentGithost.MachineOf;
     readonly body: unknown;

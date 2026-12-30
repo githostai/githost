@@ -75,6 +75,7 @@ const needs = (groups: Group[], agents: Agent[] = [], more = false): Needs => {
     more,
     groups,
     agents,
+    changes: { to_merge: [], still: [], still_more_count: 0 },
   };
 };
 const agent = (

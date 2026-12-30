@@ -343,6 +343,19 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   once anything happens on it, or after a week (`STILL_FOR_MS`). One in conflict is there too where nobody was asked to review it, or where it was sent
   back, since its agent isn't woken for that; one that was handed over is with what's ready to merge (`HANDED_OVER_IN_CONFLICT` in reviews-sql.ts decides, for both).
   Home says that it was sent back, and so does the comment that asks for the rebase: a rebase alone isn't all it needs. One that waits for a person who was asked isn't there: that's on their own Home.
+- **In an organization's repository, both are told to the person whose agent opened the change, if they may merge there**
+  ([#1207](https://githost.ai/githost/githost/issues/1207)). Several people may merge there, and a row for all of them is noise for all but one. Home can't ask
+  every organization somebody is in, so the organization's Tenant tells the person's own, in the word it sends of their agents anyway (`changes` in
+  `needs/needs.ts`, `changesFor` in `needs-ops.ts`), by the same rules (`listing/changes-ops.ts`). Whom a change answers to is kept with it
+  (`reviews.author_head`), since the agent may have retired by the time it's approved. It's worked out again as the change, or an agent it rests on, does something, and as a wait
+  has lasted long enough (`nextDue`), which one queued telling a person covers however many changes they have.
+- **A word about an organization's change can outlive its reason, so it's never enough to show a row.** Somebody else merges, the person loses their
+  role, or the repository is renamed. The word has ids alone, and Home shows a change only as its repository answers: still open, by the title it has now,
+  and theirs to merge (`mayMerge`, beside `mergeState`). For the same reason somebody who only reads there is told too: given the role later, they see it at once.
+  A token limited to some repositories or permissions gets only the changes it may read (`readable` in `needs-ops.ts`), without the count of more.
+  Where an agent's person isn't known, or has no role there, nobody hears. As another person takes the agent over, its open changes go with it (`chained`).
+  The change's page and the lists of pull requests say "You can merge" by one rule (`alsoTheirsToMerge` in `apps/web/src/lib/pull-row.ts`), so nobody goes from Home
+  to a list that leaves it to an agent.
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only

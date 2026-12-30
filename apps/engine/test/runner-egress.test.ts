@@ -13,6 +13,7 @@ import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import { jobEgress } from "../src/runner-egress.ts";
 import { builtWorker } from "./built-worker.ts";
+import { headersOf, held } from "./judged.ts";
 
 const DIR = resolve(import.meta.dirname, "..");
 const keys = makeKeys();
@@ -41,6 +42,8 @@ before(async () => {
         headers: req.headers,
         body: Buffer.concat(parts).toString("utf8"),
       });
+      if (req.url?.startsWith("/api/runner/") === true)
+        held(req.method ?? "", req.url, headersOf(req));
       if (req.url?.endsWith("/zip") === true)
         res.writeHead(302, { location: "https://elsewhere.example/zip" }).end();
       else if (req.headers.range !== undefined)

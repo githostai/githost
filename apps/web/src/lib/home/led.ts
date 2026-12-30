@@ -251,6 +251,41 @@ const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
   "not-started",
 ]);
 
+/** A start called off before it began. */
+const offSince = (since: number): NotAtWork => ({
+  words: CAME.calledOff.says,
+  since,
+  happened: true,
+  forReader: false,
+  ended: false,
+  calledOff: true,
+  wrote: null,
+  itsWords: null,
+  word: null,
+});
+
+/**
+ * One whose start the reader called off at `at`, on this page a moment ago. The list githost keeps of their agents hears
+ * of it some seconds later, and a page with nothing else to wait for isn't read again: "Waiting" stood there under the note
+ * that it won't start (githost#1156). One given something since, or that has begun, is as the list has it.
+ */
+export const calledOffNow = <
+  T extends Pick<
+    LedAgent,
+    "rests" | "goal" | "inTurn" | "working" | "ask" | "asksYou" | "stopped"
+  >,
+>(
+  a: T,
+  at: number | null,
+): T =>
+  at === null ||
+  a.inTurn ||
+  a.stopped !== null ||
+  a.rests?.calledOff === true ||
+  (a.goal !== null && a.goal.setAt > at)
+    ? a
+    : { ...a, rests: offSince(at), working: false, ask: null, asksYou: null };
+
 /** Null for one at work, and where nothing says since when. */
 function notAtWork(
   a: Listing.Listed,
@@ -291,17 +326,7 @@ function notAtWork(
       word: null,
     };
   if (stands.is === "didnt-start" && stands.cause === "called-off")
-    return {
-      words: CAME.calledOff.says,
-      since: stands.since,
-      happened: true,
-      forReader: false,
-      ended: false,
-      calledOff: true,
-      wrote: null,
-      itsWords: null,
-      word: null,
-    };
+    return offSince(stands.since);
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
   const forReader =
     stands.is === "waiting" && viewerId !== null && stands.who === viewerId;
@@ -648,8 +673,14 @@ export interface Mend {
   readonly wroteAt?: number | undefined;
 }
 
+/** An agent's approved pull request, as the reader's own account knows of it, or was told by an organization's (./theirs.ts). */
+export type ToldToMerge = Listing.ToMerge & {
+  /** In an organization's repository: whether the reader may merge there is that repository's to say. */
+  readonly elsewhere?: true | undefined;
+};
+
 /** An agent's approved pull request, by the name its repository has now. */
-export type ToMerge = Listing.ToMerge & {
+export type ToMerge = ToldToMerge & {
   readonly repo: string;
   readonly mend?: Mend | undefined;
 };
@@ -672,13 +703,20 @@ function conflicting(
   };
 }
 
+/** One in an organization's repository that isn't the reader's to merge, now that its repository has answered. */
+export const notTheirs = (
+  p: { readonly elsewhere?: true | undefined },
+  now: RefNow | undefined,
+): boolean =>
+  p.elsewhere === true && now !== undefined && now.mayMerge !== true;
+
 /**
  * Those that can be merged now, as their repositories say, or that something small is in the way of (githost#1197): what
  * was merged first, most often by the reader. Where one didn't answer, or is working out whether it merges cleanly, what
  * the reader's account was last told stands.
  */
 export function toMergeReadable(
-  pulls: readonly Listing.ToMerge[],
+  pulls: readonly ToldToMerge[],
   names: ReadonlyMap<number, string>,
   links: RefsNow,
   at: number,
@@ -688,6 +726,7 @@ export function toMergeReadable(
     if (repo === undefined) return [];
     const now = links.get(refKey({ repo, number: p.number }));
     if (now === null || (now !== undefined && now.state !== "open")) return [];
+    if (notTheirs(p, now)) return [];
     const change = { ...p, title: now?.title ?? p.title, repo };
     const state = now?.mergeState;
     // Mended, or not yet known to be in its way: its account hears of either in a moment.
@@ -1292,7 +1331,9 @@ export function movingOf(
   const counted = agents.filter((x) => waitsSince(x) === null);
   for (const a of counted)
     if (a.stopped !== null) stopped.push(a.stopped.since);
-    else if (a.rests !== null) stopped.push(a.rests.since);
+    // One called off before it began isn't at work, and it's no agent that stopped then (githost#1156).
+    else if (a.rests !== null)
+      stopped.push(a.rests.calledOff === true ? null : a.rests.since);
     else if (a.working) working++;
     else return undefined;
   const known = stopped.flatMap((at) => at ?? []);

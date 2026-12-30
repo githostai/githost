@@ -40,6 +40,7 @@ import * as AskedForOps from "../asked-for/asked-for-ops.ts";
 import * as AskedForSql from "../asked-for/asked-for-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import { ADDRESS_MAX } from "@githost/lib/offer";
+import * as NeedsOps from "../needs/needs-ops.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as OutcomesSql from "../outcomes/outcomes-sql.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
@@ -1460,8 +1461,10 @@ function applyEvent(
         e.at,
         !TimelineSql.spokeBefore(sql, e.accountId, e.at),
       );
-      if (e.chain !== "unreadable")
+      if (e.chain !== "unreadable") {
         ListingSql.setChain(sql, owner, e.accountId, e.chain);
+        NeedsOps.chained(context, e.accountId, e.chain);
+      }
       AskedForOps.chained(context, e.accountId);
       MadeOps.chained(
         context,
@@ -1614,6 +1617,7 @@ function applyEvent(
       // that left, and no word of a commit removed there later reaches this account.
       FeedTitles.cleared(context, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
+      NeedsOps.leaving(context, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       AskedForSql.retitle(sql, e.repoId, null);
       ReviewsActor.removed(sql);
@@ -1694,7 +1698,9 @@ function applyEvent(
         );
       return true;
     case "review/upsert":
-      ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
+      NeedsOps.changing(context, e.entry.repoId, e.entry.number, () => {
+        ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
+      });
       AskedForSql.retitle(sql, e.entry.repoId, e.entry.number);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
       DeletedIssuesOps.changed(context, e.entry, "restored");
@@ -1714,7 +1720,9 @@ function applyEvent(
       ReviewsSql.putBlocks(sql, e.repoId, e.issues);
       return true;
     case "review/removed":
-      ReviewsSql.removeReview(sql, e.repoId, e.number);
+      NeedsOps.changing(context, e.repoId, e.number, () => {
+        ReviewsSql.removeReview(sql, e.repoId, e.number);
+      });
       AskedForSql.retitle(sql, e.repoId, e.number);
       ReviewsActor.removed(sql);
       WaitingOps.closed(context, e.repoId, e.number);
@@ -2079,6 +2087,7 @@ function applyBatch(
       else {
         // Refused before: applied later, one would set back what's told again now.
         IngestSql.clearRejected(context.sql, batch.stream);
+        NeedsOps.leaving(context, batch.stream.id);
         ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
         AskedForSql.retitle(context.sql, batch.stream.id, null);
         ReviewsActor.removed(context.sql);

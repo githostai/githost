@@ -16,6 +16,9 @@ const HAND = `${TAG}-hand`;
 const LEAD = `${TAG}-lead`;
 const TITLE = "Set the summer hours";
 const MINUTE = 60_000;
+/** Home names the change under its agent too, as what it opened, so its title alone doesn't say that it waits. */
+const WAITS =
+  /another change went in first, and this one doesn.t fit any more/i;
 
 const field = (v: unknown, name: string): unknown =>
   typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
@@ -49,7 +52,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const until = async (there: boolean, most: number): Promise<string> => {
     const end = Date.now() + most;
     let said = await home();
-    while (said.includes(TITLE) !== there && Date.now() < end) {
+    while (WAITS.test(said) !== there && Date.now() < end) {
       await nap(10_000);
       said = await home();
     }
@@ -115,7 +118,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
       content: Buffer.from("Open 8 to 4.\n").toString("base64"),
     });
     const since = Date.now();
-    await nap(10_000);
+    // An agent hears of the role it was given about half a minute after, and would be woken by that: it takes it first.
+    await nap(45_000);
     for (const [name, token] of [
       [HAND, hand],
       [LEAD, lead],
@@ -130,10 +134,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const after = Math.round((Date.now() - since) / 1000);
     check(
       "it's there, and says that it doesn't fit any more",
-      said.includes(TITLE) &&
-        /another change went in first, and this one doesn.t fit any more/i.test(
-          said,
-        ),
+      said.includes(TITLE) && WAITS.test(said),
       { after, said: said.slice(0, 900) },
     );
     check(
@@ -175,7 +176,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const asked = await until(false, MINUTE);
     check(
       "asked for, it's the agent's again and leaves Home",
-      !asked.includes(TITLE),
+      !WAITS.test(asked),
       asked.slice(0, 700),
     );
 
