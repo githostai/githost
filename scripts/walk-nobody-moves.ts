@@ -256,6 +256,15 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "over");
   await computer.sleep("fair-lead");
+  // Asleep, it's woken once for the first request, which it never read. It takes a turn, says nothing of it, and sleeps again.
+  const wakes = (): number =>
+    computer.told("fair-lead").filter((kind) => kind === "wake").length;
+  for (let i = 0; i < 30 && wakes() === 0; i++) await nap(1_000);
+  await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "working");
+  await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "over");
+  await computer.sleep("fair-lead");
+  await nap(5_000);
+  const before = wakes();
   // That it rests reaches the account's list of agents a little later, and the page's two lines ask in the browser.
   const main = page.locator("main");
   const settled = async (): Promise<boolean> =>
@@ -311,11 +320,10 @@ export default async function walk(w: Walk): Promise<void> {
     after,
   );
   await shot("asked-again-390");
-  for (let i = 0; i < 30 && !computer.told("fair-lead").includes("wake"); i++)
-    await nap(1_000);
+  for (let i = 0; i < 30 && wakes() === before; i++) await nap(1_000);
   check(
     "and fair-lead, asleep, is woken for it",
-    computer.told("fair-lead").includes("wake"),
+    wakes() === before + 1,
     computer.told("fair-lead"),
   );
   await nap(5_000);
