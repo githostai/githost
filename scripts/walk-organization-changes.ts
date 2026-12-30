@@ -223,6 +223,20 @@ export default async function walk(w: Walk): Promise<void> {
     hers.slice(0, 900),
   );
 
+  // The lists say what Home says.
+  for (const path of [`/${REPO}/pulls`, "/pulls"]) {
+    await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+    const its = flat(
+      await page.locator(".pull-row").filter({ hasText: TIDES }).innerText(),
+    );
+    check(
+      `${path} says that she can merge it`,
+      /You can merge/.test(its) && !/for kelp-lead to merge/.test(its),
+      its,
+    );
+    await four(path === "/pulls" ? "list-all" : "list-repo");
+  }
+
   // From Home to merged.
   await page.setViewportSize({ width: 390, height: 844 });
   await home(page);

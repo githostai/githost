@@ -47,11 +47,30 @@ export interface WaitInput {
   repoOwner?: string | undefined;
   /** The viewer may review in its repository. */
   canReview: boolean;
+  /** The viewer may merge in its repository; where the list doesn't say, absent. */
+  mayMerge?: boolean | undefined;
   /** Whose it is where its author is gone (cant-act.ts). */
   takers?: Takers;
   /** Their review was asked for and isn't given, whoever spoke last; where the list doesn't say, absent. */
   asked?: boolean;
 }
+
+/**
+ * An approved pull request is the viewer's to merge though they aren't among those named: it's theirs, it's in their
+ * repository, or only agents are named and they're a person who may. An organization's agents answer to one such person,
+ * whom Home tells that it's ready (githost#1197, githost#1207). The page and the lists ask this, so that all say the same.
+ */
+export const alsoTheirsToMerge = (p: {
+  readonly me: string;
+  readonly author: string;
+  readonly repoOwner: string | undefined;
+  readonly named: readonly string[];
+  readonly mayMerge: boolean;
+}): boolean =>
+  p.me.toLowerCase() === p.repoOwner?.toLowerCase() ||
+  (p.mayMerge &&
+    (p.me === p.author ||
+      (!p.me.includes("/") && p.named.every((l) => l.includes("/")))));
 
 const safe = (url: string | null | undefined): string | null =>
   url !== null &&
@@ -175,7 +194,14 @@ export function waitOf(p: WaitInput): Wait | null {
   if (
     w.kind === "merger" &&
     me !== undefined &&
-    (w.logins.includes(me) || me.toLowerCase() === p.repoOwner?.toLowerCase())
+    (w.logins.includes(me) ||
+      alsoTheirsToMerge({
+        me,
+        author: p.author,
+        repoOwner: p.repoOwner,
+        named: w.logins,
+        mayMerge: p.mayMerge === true,
+      }))
   )
     return {
       text: "You can merge",
