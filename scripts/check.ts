@@ -379,6 +379,23 @@ if (repo && !noTests)
     "queued-limits",
   ])
     chosen.add(`apps/repo/test/${t}.test.ts`);
+// Those that hold one Worker's calls to another's route table (githost/githost#1205): a row that stops taking a caller
+// breaks nothing in its own Worker's tests.
+if (
+  !noTests &&
+  changed.some((f) =>
+    /^apps\/(?:api|auth|engine|repo)\/src\/(?:.*[/-])?(?:routes|git-table)\.ts$/.test(
+      f,
+    ),
+  )
+)
+  for (const t of [
+    "api/test/engine-calls",
+    "engine/test/agent-egress",
+    "git/test/own-calls",
+    "repo/test/port-calls",
+  ])
+    chosen.add(`apps/${t}.test.ts`);
 // The tests that read a Worker's whole route table: its clients, contract, declared rows, and lists of routes. A route table is near
 // so many tests that bearing keeps only those named for it: auth's stop routes landed with no client case, and the
 // next to touch the table met the failure (2026-12-20).

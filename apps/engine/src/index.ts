@@ -13,10 +13,7 @@ import {
   requireService,
 } from "@githost/lib/claims";
 import { codeVersionOf } from "@githost/lib/code-version";
-import {
-  INSTANCE_STATUS_PURPOSE,
-  type InstanceStatus,
-} from "@githost/lib/instance-status";
+import { type InstanceStatus } from "@githost/lib/instance-status";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { agentEgress, codespaceEgress } from "./agent-egress.ts";
@@ -25,6 +22,7 @@ import type * as AgentGithost from "./agent-githost.ts";
 import { readCalled } from "./called-files.ts";
 import type { EngineEnv } from "./cloudflare.ts";
 import { STAND_IN_EGRESS, githostOf } from "./container-domain.ts";
+import { SERVICE_ROUTES, takenAt } from "./routes.ts";
 import { SECRET_HEADER } from "./agent-container-stand-in.ts";
 import { egress, type EgressProps } from "./egress.ts";
 import { engineSecrets } from "./engine-domain.ts";
@@ -184,13 +182,15 @@ export class AgentContainerDoor extends WorkerEntrypoint<EngineEnv> {
   }
 }
 
-/** repo's seal on a planning call (routes.ts). */
-const PLAN = { iss: ["repo"], purpose: "ci.plan" } as const;
+/** repo's seal on a planning call: what the routes' own rows take. */
+const PLAN = takenAt(
+  SERVICE_ROUTES,
+  "/plan/start",
+  "/plan/step",
+  "/plan/called",
+);
 /** api's claim for the instance's line (lib's instance-status.ts): api asked auth first. */
-const INSTANCE_STATUS = {
-  iss: ["api"],
-  purpose: INSTANCE_STATUS_PURPOSE,
-} as const;
+const INSTANCE_STATUS = takenAt(SERVICE_ROUTES, "/instance");
 
 /**
  * An agent's or a CI job's Container's HTTPS calls to one host its saved keys go to (key-egress.ts): a

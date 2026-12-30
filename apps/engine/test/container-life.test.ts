@@ -8,6 +8,7 @@ import { makeKeys } from "../../../config/keys.ts";
 import { secretContext } from "../src/agent-githost.ts";
 import { UNUSED_MS } from "../src/codespace-awake.ts";
 import * as Life from "../src/container-life.ts";
+import { held } from "./judged.ts";
 
 const keys = makeKeys();
 const OF = { runnerId: "runner-a", ownerId: 101, agentId: 7 };
@@ -195,6 +196,10 @@ class World {
         send: (request) => {
           const { pathname } = new URL(request.url);
           this.calls.push(`${request.method} ${pathname}`);
+          if (pathname !== "/v1/models")
+            held(request.method, request.url, (name) =>
+              request.headers.get(name),
+            );
           if (pathname === "/api/runner/ended")
             void request.json().then((sent: unknown) => {
               const body = new Map<string, unknown>(

@@ -8,6 +8,7 @@ import type * as AgentGithost from "../src/agent-githost.ts";
 import { agentStart } from "../src/agent-start.ts";
 import * as CodespaceSecrets from "../src/codespace-secrets.ts";
 import * as ContainerLife from "../src/container-life.ts";
+import { held } from "./judged.ts";
 
 const keys = makeKeys();
 const ring = x25519Ring("k1");
@@ -46,6 +47,7 @@ function githostWith(answer: () => Response | Promise<Response>): {
       claudeApi: "",
       keys: { open: undefined, seal: "" },
       send: async (request) => {
+        held(request.method, request.url, (name) => request.headers.get(name));
         const url = new URL(request.url);
         asked.push({
           method: request.method,

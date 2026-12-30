@@ -3,10 +3,16 @@
 // Most tests of an object give its ports answers of their own, so a port whose call the other object refuses passes
 // them all and fails only on githost.ai, some of them silently: several take a 403 for "it's gone". Here every method
 // of every port is called as the Worker wires it, and each call it makes to an object is held to that object's own
-// guard and route table. The methods are found, not listed, so a new one is held to this without anybody adding it.
+// guard and route table, and each to the engine to the engine's. The methods are found, not listed, so a new one is held to this without anybody adding it.
 import { env } from "cloudflare:workers";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { reads } from "@githost/directory/d1";
+import {
+  CONTAINER_ROUTES,
+  JOB_ROUTES,
+  SERVICE_ROUTES as ENGINE_SERVICE_ROUTES,
+} from "@githost/engine/routes";
+import type { Route } from "@githost/lib/route-table";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../src/cloudflare.ts";
 import { lostWakesPort } from "../src/dead/dead-queue.ts";
@@ -38,18 +44,27 @@ const ARGUMENTS: readonly (readonly unknown[])[] = [
   [anything, ...Array.from({ length: 7 }, () => ID)],
 ];
 
-/** One call to an object: what its guard says. */
+/** One call to an object: what its guard says, and the account its seal acts for, if it acts for one. */
 interface Asked {
   readonly call: string;
   readonly refusal: string | undefined;
+  readonly acts?: number | undefined;
 }
+
+/** The engine's objects and its service: their guards are their routes' own rows (its routes.ts, takenAt). */
+const OF_ENGINE: Readonly<Record<string, readonly Route[]>> = {
+  JobDomain: JOB_ROUTES,
+  ContainerDomain: CONTAINER_ROUTES,
+  EngineService: ENGINE_SERVICE_ROUTES,
+};
 
 async function asked(to: string, request: Request): Promise<Asked> {
   const { pathname } = new URL(request.url);
   const call = `${to} ${request.method} ${pathname}`;
+  const engine = OF_ENGINE[to];
   try {
     const { route } = matchRoute(
-      OBJECT_ROUTES[to] ?? [],
+      engine ?? OBJECT_ROUTES[to] ?? [],
       request.method,
       pathname,
     );
@@ -57,32 +72,50 @@ async function asked(to: string, request: Request): Promise<Asked> {
       env.PRINCIPAL_PUBLIC_KEYS,
       env.SERVICE_PUBLIC_KEYS,
     );
-    requireAccepted(
-      route,
-      await getAuthClaims(request, { keys, self: "repo" }),
-    );
-    return { call, refusal: undefined };
+    // The engine's packs and logs take a pack grant in the body, each checked for what it names (its grants.ts), and
+    // a refusal of one is never quiet (its granted.ts). Here, only that the route is there.
+    if (route.accepts.some(({ kind }) => kind === "packs"))
+      return { call, refusal: undefined };
+    const opened = await getAuthClaims(request, {
+      keys,
+      self: engine === undefined ? "repo" : "engine",
+    });
+    requireAccepted(route, opened);
+    const acting =
+      opened?.claims.kind === "service" ? opened.claims.acting : undefined;
+    const acts = acting?.kind === "for" ? acting.id : undefined;
+    // ContainerDomain asks further whose container it is, whatever the call.
+    return {
+      call,
+      acts,
+      refusal:
+        to === "ContainerDomain" && acts === undefined
+          ? "its seal acts for nobody"
+          : undefined,
+    };
   } catch (error) {
     return { call, refusal: String(error) };
   }
 }
 
-/** The Worker's bindings, where each of repo's own objects is stood in for by its guard, and answers `{}`. */
+/** The Worker's bindings, where each of repo's own objects and the engine's is stood in for by its guard, and answers `{}`. */
 function guarded(calls: Promise<Asked>[]): Env {
   return new Proxy(env, {
     get: (at, key) => {
-      if (typeof key !== "string" || !(key in OBJECT_ROUTES)) {
+      if (
+        typeof key !== "string" ||
+        !(key in OBJECT_ROUTES || key in OF_ENGINE)
+      ) {
         const bound: unknown = Reflect.get(at, key);
         return bound;
       }
-      return {
-        getByName: () => ({
-          fetch: (input: RequestInfo, init?: RequestInit) => {
-            calls.push(asked(key, new Request(input, init)));
-            return Promise.resolve(Response.json({}));
-          },
-        }),
+      const stub = {
+        fetch: (input: RequestInfo, init?: RequestInit) => {
+          calls.push(asked(key, new Request(input, init)));
+          return Promise.resolve(Response.json({}));
+        },
       };
+      return key === "EngineService" ? stub : { getByName: () => stub };
     },
   });
 }
@@ -125,9 +158,9 @@ async function callsOf(
   return by;
 }
 
-/** The ports that ask something other than repo's objects: the directory, a queue, or the engine, whose guard is its own. */
+/** The ports that ask something other than repo's objects or the engine's: the directory, a queue, or a repository's Container on a pack grant. A machine call takes a request, and has its own test below. */
 const ELSEWHERE =
-  /^RepoDomain (?:beacon|directory|engine|webhooks)\.|^RepoDomain (?:crossRefs\.repoIds|planner\.(?:start|step|called)|jobs\.(?:start|cancel|stop))$|^InboxDomain (?:now|push\.send|wake\.send|starts\.send|held\.answersFor|heir\.(?:of|sender)|tenant\.ofRepos)$|^RunnerQueueDomain (?:boot|machine|forget|idle|left|dropLeft|send[A-Z]\w*)$/;
+  /^RepoDomain (?:beacon|directory|engine|webhooks)\.|^RepoDomain (?:crossRefs\.repoIds)$|^InboxDomain (?:now|push\.send|wake\.send|starts\.send|held\.answersFor|heir\.(?:of|sender)|tenant\.ofRepos)$|^RunnerQueueDomain (?:machine|send[A-Z]\w*)$/;
 
 /** An agent, and a start of it by each road, lost: from a mod's hook, and by somebody's hand. */
 const AGENT = 2 ** 40 + ID;
@@ -208,4 +241,37 @@ describe("what repo's objects ask through their ports", () => {
           .filter((name) => !ELSEWHERE.test(name)),
       ).toEqual([]);
     });
+
+  it("acts for whose container it is: its agent, or a codespace's person", async () => {
+    const calls: Promise<Asked>[] = [];
+    const ports = runnerQueuePorts(guarded(calls));
+    const agents = { runnerId: "runner-a", ownerId: 101, agentId: AGENT };
+    const persons = {
+      runnerId: "runner-c",
+      ownerId: 101,
+      codespace: "c-1",
+      idleMinutes: 30,
+    };
+    for (const runner of [agents, persons]) {
+      await ports.boot(runner);
+      await ports.forget(runner);
+      await ports.idle(runner);
+      await ports.left(runner, "a.tar");
+      await ports.dropLeft(runner, "a.tar");
+    }
+    await ports.machine(
+      { runnerId: "runner-a", user: 102 },
+      "files",
+      new Request("https://queue/machine/files"),
+    );
+    const made = await Promise.all(calls);
+    expect(made.map(({ refusal }) => refusal)).toEqual(
+      made.map(() => undefined),
+    );
+    expect(made.map(({ acts }) => acts)).toEqual([
+      ...Array.from({ length: 5 }, () => AGENT),
+      ...Array.from({ length: 5 }, () => 101),
+      102,
+    ]);
+  });
 });

@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sealBox } from "@githost/lib/sealed-box";
-import { x25519Ring } from "../../../config/keys.ts";
+import { makeKeys, x25519Ring } from "../../../config/keys.ts";
 import * as GithubDoor from "../src/github-door.ts";
+import { held } from "./judged.ts";
 
 const TOKEN = "github_pat_made-up-0123456789";
 const AT = { repoId: 12, jobId: "3f0c" };
@@ -168,5 +169,29 @@ void describe("the door to GitHub", () => {
       [["content-type", "application/x-git"]],
     );
     assert.equal(await response.text(), "refs");
+  });
+});
+
+void describe("asking the repository", () => {
+  void it("goes to githost on a claim its route takes", async () => {
+    const engine = makeKeys().service.engine;
+    assert.ok(engine !== undefined);
+    const bodies: unknown[] = [];
+    const answer = await GithubDoor.ask(
+      {
+        origin: "https://githost.example",
+        serviceKeys: engine,
+        send: async (request) => {
+          held(request.method, request.url, (name) =>
+            request.headers.get(name),
+          );
+          bodies.push(await request.json());
+          return Response.json({ may: false });
+        },
+      },
+      { repoId: 12, jobId: "j1" },
+    );
+    assert.deepEqual(answer, { may: false });
+    assert.deepEqual(bodies, [{ repoId: 12, jobId: "j1" }]);
   });
 });

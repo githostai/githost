@@ -56,7 +56,7 @@ import {
   type Unsaid,
 } from "./job-exit.ts";
 import { mintReportClaims } from "./report-claims.ts";
-import { HEALTH_WAITS_MS } from "./routes.ts";
+import { HEALTH_WAITS_MS, JOB_ROUTES, takenAt } from "./routes.ts";
 import { type EgressJob, RUNNER_EGRESS_HOST } from "./runner-egress.ts";
 import {
   DEFAULT_INSTANCE,
@@ -83,8 +83,8 @@ const FORGET_MS = 60 * 60_000;
 /** What a Container's runner is given where its credential would be. */
 const PLACEHOLDER = "githost adds this job's credential to each call";
 
-/** repo's seal on a job (routes.ts JOB_ROUTES). */
-const JOB = { iss: ["repo"], purpose: "runner.job" } as const;
+/** repo's seal on a job: what the routes' own rows take. */
+const JOB = takenAt(JOB_ROUTES, "/job", "/cancel", "/stop");
 
 /** Where the job stands here, in the object's storage: absent until its runner has it. */
 const STATE = "state";

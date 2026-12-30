@@ -19,6 +19,9 @@ import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import { secretContext } from "../src/agent-githost.ts";
 import { builtWorker } from "./built-worker.ts";
+import { RUNNER_ROUTES } from "../../api/src/routes.ts";
+import { askedAt } from "../../api/test/fixtures/engine-calls.ts";
+import { headersOf, held } from "./judged.ts";
 
 const DIR = resolve(import.meta.dirname, "..");
 const keys = makeKeys();
@@ -78,12 +81,14 @@ let mf: Miniflare;
 async function standIn(
   seen: Seen[],
   answer: (path: string) => Answering,
+  judge?: typeof held,
 ): Promise<string> {
   const server = createServer((req, res) => {
     const parts: Buffer[] = [];
     req.on("data", (c: Buffer) => parts.push(c));
     req.on("end", () => {
       const path = req.url ?? "";
+      judge?.(req.method ?? "", path, headersOf(req));
       seen.push({
         method: req.method ?? "",
         path,
@@ -174,12 +179,15 @@ async function engineOf(): Promise<Miniflare> {
 }
 
 before(async () => {
-  githostAt = await standIn(asked, (path) =>
-    path === "/api/runner/claude"
-      ? spend
-      : path === "/api/runner/claude/used"
-        ? takes
-        : { status: 200, body: "answer" },
+  githostAt = await standIn(
+    asked,
+    (path) =>
+      path === "/api/runner/claude"
+        ? spend
+        : path === "/api/runner/claude/used"
+          ? takes
+          : { status: 200, body: "answer" },
+    held,
   );
   claudeAt = await standIn(claude, () => says);
   mf = await engineOf();
@@ -1028,5 +1036,26 @@ void describe("ContainerEgress", () => {
       "Mine",
     );
     assert.equal(asked[0]?.headers["x-githost-codespace"], undefined);
+  });
+});
+
+void describe("a container's calls to githost", () => {
+  void it("reach only routes that take its claim, of all those a runner has", async () => {
+    // Each route api has for a runner, asked for by an agent's container and by a codespace. What gets through is held
+    // to api's list of the engine's calls (judged.ts), so a call let through here that it doesn't name fails this file.
+    const passed = async (to: "Mine" | "Own"): Promise<readonly string[]> => {
+      asked.length = 0;
+      for (const route of RUNNER_ROUTES.map((r) => r.method + " " + r.path)) {
+        const { method, path } = askedAt(route);
+        await call(method, path, method === "GET" ? {} : { body: "{}" }, to);
+      }
+      return asked.map((seen) => seen.method + " " + seen.path);
+    };
+    const mine = await passed("Mine");
+    const own = await passed("Own");
+    assert.ok(mine.includes("POST /api/runner/report"));
+    assert.ok(!mine.includes("POST /api/runner/credential"));
+    assert.ok(own.includes("POST /api/runner/credential"));
+    assert.ok(own.includes("POST /api/runner/keep/s1"));
   });
 });

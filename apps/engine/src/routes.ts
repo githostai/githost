@@ -16,6 +16,8 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
+import type { Accept as ClaimsAccept } from "@githost/lib/claims";
+import { INSTANCE_STATUS_PURPOSE } from "@githost/lib/instance-status";
 import { BUSY_WAITS_MS } from "./restart.ts";
 import { LISTED_AT_ONCE } from "./saved-disk.ts";
 import { UPLOAD_SWEEP } from "./uploads.ts";
@@ -70,7 +72,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     aspect: "instance",
     method: "GET",
     path: "/instance",
-    accepts: [service(["api"], "instance-status")],
+    accepts: [service(["api"], INSTANCE_STATUS_PURPOSE)],
     subrequests: 0,
     summary:
       "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded. {version, deployed_at} (lib's instance-status.ts InstanceStatus), in epoch ms.",
@@ -592,8 +594,37 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
   },
 };
 
+/**
+ * Whom the routes at `paths` take, for requireService: their handler's guard is the row itself, so a caller whose seal
+ * fits the row is let in (repo's port-calls.test.ts holds its calls to these rows). Thrown as the module loads where
+ * a path has no row, or the rows at them don't all take one same service claim.
+ */
+function takenAt(
+  routes: readonly Route[],
+  ...paths: readonly string[]
+): ClaimsAccept {
+  const rows = paths.map((path) => {
+    const at = routes.filter((route) => route.path === path);
+    if (at.length === 0) throw new Error("No route is at " + path);
+    return at;
+  });
+  const [first, ...rest] = rows.flat().flatMap((route) => route.accepts);
+  if (
+    first?.kind !== "service" ||
+    rest.some(
+      (a) =>
+        a.kind !== "service" ||
+        a.purpose !== first.purpose ||
+        a.iss.join() !== first.iss.join(),
+    )
+  )
+    throw new Error("More than one caller is taken at " + paths.join(", "));
+  return { iss: first.iss, purpose: first.purpose };
+}
+
 export {
   ALARM_BUDGETS,
+  CONTAINER_ROUTES,
   MAX_CALLED,
   DOMAIN_ROUTES,
   EGRESS_ROUTES,
@@ -609,4 +640,5 @@ export {
   POLLS_PER_TURN,
   SERVICE_ROUTES,
   engineMaxSubrequests,
+  takenAt,
 };
