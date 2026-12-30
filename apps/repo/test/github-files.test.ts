@@ -544,6 +544,27 @@ describe("the files a project keeps in Git LFS", () => {
     });
   });
 
+  it("hold no room for the files of a step that ended with its alarm, once the next takes others", async () => {
+    const today = await files(2 * GithubFilesOps.FILES);
+    await inCopy(told(today), today, async (context, world) => {
+      await step(context, world);
+      world.hangs = new Promise<never>(() => undefined);
+      void step(context, world);
+      while (world.asked.length < 4) await scheduler.wait(1);
+      expect(expected(context)).toBe(GithubFilesOps.FILES);
+      world.hangs = undefined;
+      const run = GithubImportSql.select(context.sql)?.run ?? "";
+      await GithubImportOps.step(
+        { context, claims: undefined, iss: undefined },
+        { type: "github-import/files", run },
+        lists,
+        github(world),
+      );
+      expect(filesOf(context).today.came).toBe(GithubFilesOps.FILES);
+      expect(expected(context)).toBe(0);
+    });
+  });
+
   it("hold no room between tries", async () => {
     const today = await files(1);
     await inCopy(told(today), today, async (context, world) => {
