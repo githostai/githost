@@ -291,7 +291,9 @@ So access is never as old as the seal. Take a repository away from an agent in t
 
 A route lists which Worker may call it and for what. It doesn't say whose name the seal has to carry: an account's, by its id, or somebody's own seal. A handler that needs one refuses the other, and the caller's tests can't see that, because they run beside stand-ins for the objects they call.
 
-So auth's calls to repo are listed once, in `apps/repo/test/fixtures/auth-calls.ts`, and held from both sides. repo's `auth-calls.test.ts` sends each to the real object. auth's stand-ins (`apps/auth/test/workerd/judged.ts`) open each seal with repo's own guard and take only calls on the list. A new call fails auth's test until it's listed, and a route that starts to take auth's seal fails repo's until it is.
+So auth's calls to repo are listed once, in `apps/repo/test/fixtures/auth-calls.ts`, and held from both sides. repo's `auth-calls.test.ts` sends each to the real object. auth's stand-ins (`apps/auth/test/workerd/judged.ts`) open each seal with repo's own guard and take only calls on the list. A new call fails auth's test until it's listed, and a route that starts to take auth's seal fails repo's until it is. The list tells a seal for an agent from one for a person or an organization, since a handler may take only one of them.
+
+An answer on the list that isn't a success has to be one that a wrong seal doesn't get. A handler may turn a seal away with the same 404 it gives for something that isn't there, and then the 404 shows nothing. Where that happens, give the test's world what the call needs to succeed.
 
 ### Work that goes on after its person has left
 
