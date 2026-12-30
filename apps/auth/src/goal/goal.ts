@@ -248,9 +248,19 @@ interface GoalAskedAt extends GoalAsk {
   readonly at: number;
 }
 
+/** One that asked an agent, and when. */
+interface GoalAskedOf {
+  readonly by: number;
+  readonly at: number;
+  /** It only named the agent, and never said that it needs an answer: hearing that the agent stopped can wait for its next turn. */
+  readonly waits?: true | undefined;
+}
+
 /** POST /goal/answered: what others wrote that a delivery just handed the agent. */
 interface GoalAnsweredBody {
   readonly wrote: readonly Inbound.WakeWrote[];
+  /** Who asked something of the agent itself in it, by name or by assigning it, and when; written or not (githost#1198). */
+  readonly asked: readonly GoalAskedOf[];
   /** When the newest change of its goal that the delivery tells it of was made; null where it tells of none. */
   readonly goalAt: number | null;
 }
@@ -635,6 +645,7 @@ export type {
   GoalAskedAt as AskedAt,
   GoalAskedBody as AskedBody,
   GoalAnsweredBody as AnsweredBody,
+  GoalAskedOf as AskedOf,
   GoalAwaits as Awaits,
   GoalOpens as Opens,
   GoalSetBody as SetBody,

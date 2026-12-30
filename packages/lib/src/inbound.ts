@@ -127,8 +127,6 @@ interface InboundWakeWrote {
   readonly covers?: number | undefined;
   /** They closed what the agent had asked them, and wrote nothing: its wait is over, and nobody wrote back (githost#1089). */
   readonly closed?: true | undefined;
-  /** To the agent itself: a message, or a comment that names it or came with its assignment. It may be asking (githost#1198). */
-  readonly named?: true | undefined;
 }
 
 /** What a message says it answers, where it says. */
@@ -942,7 +940,6 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
       (w["answers"] === undefined || typeof w["answers"] === "string") &&
       (w["covers"] === undefined || w["covers"] === 0 || isTime(w["covers"])) &&
       (w["closed"] === undefined || w["closed"] === true) &&
-      (w["named"] === undefined || w["named"] === true) &&
       (w["on"] === null ||
         (isRecord(w["on"]) &&
           isId(w["on"]["repoId"]) &&

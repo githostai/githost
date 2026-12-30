@@ -100,13 +100,13 @@ const limited = (until: number | null) =>
 
 /** What others wrote, as a delivery hands it to the helper. */
 const handed = async (
-  wrote: readonly { by: number; at: number; named?: true }[],
+  asked: readonly { by: number; at: number; waits?: true }[],
 ): Promise<void> =>
   await post(
     HELPER,
     "/goal/answered",
     await principalSeal("agent", "session"),
-    { wrote: wrote.map((w) => ({ on: null, ...w })), goalAt: null },
+    { wrote: [], asked, goalAt: null },
   );
 const kept = () =>
   within(HELPER, (c) =>
@@ -184,27 +184,58 @@ describe("an agent another asked", () => {
   it("keeps the agents that wrote to it by name, each once, and nobody else", async () => {
     await start();
     await handed([
-      { by: ASKER, at: 20, named: true },
-      { by: ASKER, at: 10, named: true },
-      // On an issue it only follows, a person, and itself.
-      { by: OTHER, at: 20 },
-      { by: ACCOUNTS.person, at: 20, named: true },
-      { by: HELPER, at: 20, named: true },
+      { by: ASKER, at: 20 },
+      { by: ASKER, at: 10 },
+      // A person, and itself.
+      { by: ACCOUNTS.person, at: 20 },
+      { by: HELPER, at: 20 },
     ]);
     expect(await kept()).toEqual([{ by: ASKER, at: 20 }]);
-    await handed([{ by: ASKER, at: 15, named: true }]);
+    await handed([{ by: ASKER, at: 15 }]);
     expect(await kept()).toEqual([{ by: ASKER, at: 20 }]);
     // The newest few, however many write.
     await handed(
       Array.from({ length: 15 }, (_, i) => ({
         by: OTHER + i,
         at: 100 + i,
-        named: true as const,
       })),
     );
     const all = await kept();
     expect(all).toHaveLength(AskerSql.MOST);
     expect(all.every(({ at }) => at >= 105)).toBe(true);
+  });
+
+  it("keeps whether each can wait for its next turn: only while all it wrote was its name (githost#1198)", async () => {
+    await start();
+    const waiting = () =>
+      within(HELPER, (c) =>
+        c.sql
+          .exec<{ by: number; at: number; waits: number }>(
+            "SELECT by, at, waits FROM GoalAsker ORDER BY by",
+          )
+          .toArray(),
+      );
+    await handed([
+      { by: ASKER, at: 10, waits: true },
+      { by: OTHER, at: 10, waits: true },
+    ]);
+    await handed([{ by: ASKER, at: 5 }]);
+    await handed([{ by: ASKER, at: 20, waits: true }]);
+    expect(await waiting()).toEqual([
+      { by: ASKER, at: 20, waits: 0 },
+      { by: OTHER, at: 10, waits: 1 },
+    ]);
+    // However many only name it after, one that needs waking stays.
+    await handed(
+      Array.from({ length: AskerSql.MOST }, (_, i) => ({
+        by: OTHER + i,
+        at: 100 + i,
+        waits: true as const,
+      })),
+    );
+    const all = await waiting();
+    expect(all).toHaveLength(AskerSql.MOST);
+    expect(all[0]).toEqual({ by: ASKER, at: 20, waits: 0 });
   });
 
   it("tells them as its turn ends with nothing left, once, a moment after", async () => {
@@ -214,7 +245,7 @@ describe("an agent another asked", () => {
     await turns("idle");
     expect(await queued("goal/over")).toEqual([]);
     await turns("working");
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     expect(await over()).toEqual([]);
     const before = Date.now();
     await turns("idle");
@@ -231,7 +262,7 @@ describe("an agent another asked", () => {
 
   it("looks again later where it's handed another's words with a look due", async () => {
     await start();
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     await turns("idle");
     await within(HELPER, (c) =>
       c.sql
@@ -241,7 +272,7 @@ describe("an agent another asked", () => {
         .toArray(),
     );
     const before = Date.now();
-    await handed([{ by: OTHER, at: 30, named: true }]);
+    await handed([{ by: OTHER, at: 30 }]);
     const [look] = await queued("goal/over");
     expect(look?.scheduled).toBeGreaterThanOrEqual(
       before + AskerOps.SETTLES_MS,
@@ -250,7 +281,7 @@ describe("an agent another asked", () => {
 
   it("isn't over while a command runs, it set itself a time, or it waits on something that will move it", async () => {
     await start();
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     await turns("idle", { waits: "started" });
     expect(await over()).toEqual([]);
     await turns("working");
@@ -273,14 +304,14 @@ describe("an agent another asked", () => {
     // Answered, or its last word was only a word, nothing moves it.
     await rests({ on: ["message"], what: [{ ...ask, answeredAt: 5 }] });
     expect(await over()).toEqual([{ to: ASKER, how: NOTHING_LEFT }]);
-    await handed([{ by: ASKER, at: 30, named: true }]);
+    await handed([{ by: ASKER, at: 30 }]);
     await rests({ on: ["message"], what: [{ ...ask, asks: undefined }] });
     expect(await over()).toHaveLength(2);
   });
 
   it("says why, where it can't go on, and nothing while githost tries again by itself", async () => {
     await start();
-    await handed([{ by: ASKER, at: 20, named: true }]);
+    await handed([{ by: ASKER, at: 20 }]);
     await turns("working");
     await move("asleep");
     await limited(Date.now() + 3_600_000);
@@ -300,8 +331,8 @@ describe("an agent another asked", () => {
       GoalSql.set(c.sql, HELPER, WORDS, { by: ASKER, now: Date.now() }),
     );
     await handed([
-      { by: ASKER, at: 20, named: true },
-      { by: OTHER, at: 20, named: true },
+      { by: ASKER, at: 20 },
+      { by: OTHER, at: 20 },
     ]);
     await turns("idle");
     expect((await over()).map(({ to }) => to)).toEqual([OTHER]);
@@ -310,7 +341,7 @@ describe("an agent another asked", () => {
     await within(HELPER, (c) =>
       GoalSql.clear(c.sql, HELPER, { by: ASKER, now: Date.now() }),
     );
-    await handed([{ by: ASKER, at: 30, named: true }]);
+    await handed([{ by: ASKER, at: 30 }]);
     expect((await over()).map(({ to }) => to)).toEqual([OTHER, ASKER]);
   });
 });
@@ -346,6 +377,10 @@ describe("the one that asked", () => {
   /** The asker made the helper: only those above an agent are shown its status. */
   const makeMaker = async (): Promise<void> => {
     await makeAsker();
+    await putAbove();
+  };
+  /** The asker leads the helper from now on. */
+  const putAbove = async (): Promise<void> => {
     await within(HELPER, (c) =>
       c.sql
         .exec(
@@ -479,6 +514,35 @@ describe("the one that asked", () => {
     expect(told?.payload).not.toContain("status");
   });
 
+  it("isn't woken for one it only named, unless it leads it (githost#1198)", async () => {
+    const named = async (at: number): Promise<GoalActor.GoalMessage> => {
+      await within(HELPER, (c) =>
+        AskerToldOps.tell(c, {
+          type: "goal/over-tell",
+          to: ASKER,
+          asked: at - 60_000,
+          at,
+          how: NOTHING_LEFT,
+          waits: true,
+        }),
+      );
+      const queue = await queued("goal/message");
+      return JSON.parse(
+        queue.at(-1)?.payload ?? "null",
+      ) as GoalActor.GoalMessage;
+    };
+    await makeAsker();
+    const now = Date.now();
+    expect((await named(now)).waits).toBe(true);
+    await runDurableObjectAlarm(accountOf(HELPER));
+    const sent = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ASKER)),
+    );
+    expect(sent).toMatch(/reach\W+send/);
+    await putAbove();
+    expect((await named(now + 5)).waits).toBeUndefined();
+  });
+
   it("is told without its status being asked for, where the asker isn't above it", async () => {
     await makeAsker();
     const home = "t" + String(ACCOUNTS.person);
@@ -528,7 +592,6 @@ describe("what it costs, which the places it's added to declare on top of their 
         Array.from({ length: count }, (_, n) => ({
           by: ASKER + first + n,
           at: Date.now() + first + n,
-          named: true as const,
         })),
       );
     });
