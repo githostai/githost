@@ -366,8 +366,6 @@ export async function startPost(
         // From a form left open, or gone back to, since the budget changed (a start that failed keeps what
         // it was given), the same dollars would be added twice: auth adds nothing, and this one is asked again.
         was: to.was,
-        // Woken by the money, it would be up as it was before the start below says what to run it on (githost#1185).
-        starts: true,
       });
       added = adding;
     }
