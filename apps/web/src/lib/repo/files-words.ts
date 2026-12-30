@@ -149,11 +149,20 @@ export const olderComing = (files: Files | undefined): string | undefined =>
     ? undefined
     : `${count(files.older.files, "older large file is", "older large files are")} coming too: ${formatBytes(files.older.cameBytes)} of ${formatBytes(files.older.bytes)} so far.`;
 
-/** What a press could still bring: today's before the older ones. Undefined where none could come. */
+/**
+ * What a press could still bring, of a copy that's over: today's before the older ones. Undefined where none could come. One
+ * that ended with some still "coming" can go on for them.
+ */
 export const mayBring = (
   files: Files | undefined,
 ): "today" | "older" | undefined => {
-  if (files === undefined || files.state === "coming") return undefined;
+  if (files === undefined) return undefined;
+  if (files.state === "coming")
+    return missing(files.today) > 0
+      ? "today"
+      : files.older.wanted && missing(files.older) > 0
+        ? "older"
+        : undefined;
   const could = (which: "today" | "older"): boolean =>
     WHY.some(
       ([why, , mayCome]) => mayCome && (files.left[why]?.[which] ?? 0) > 0,

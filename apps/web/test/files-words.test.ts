@@ -130,4 +130,5 @@ void test("a copy stopped partway says how many hadn't come", () => {
   const files: Files = { ...whole, state: "coming", today: of(214, 12) };
   assert.deepEqual(filesLeft(files), []);
   assert.equal(filesLeft(files, true)[0]?.short, "202 large files");
+  assert.equal(mayBring(files), "today");
 });

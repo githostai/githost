@@ -66,7 +66,7 @@ const came = copied === undefined ? [] : cameWords(copied.came);
 const left = copied === undefined ? { there: [], rest: [] } : missedInTwo(copied.missed);
 const files = copied?.files;
 /** Those of today's in Git LFS that didn't come: the ones GitHub still has are only there. */
-const lostFiles = filesLeft(files, copied?.state === "stopped");
+const lostFiles = filesLeft(files, copied !== undefined && copied.state !== "running");
 const older = copied?.state === "running" ? undefined : olderLeft(files);
 const comingFiles = copied?.state === "running" ? filesComing(files) : undefined;
 const comingOlder = copied?.state === "running" ? olderComing(files) : undefined;
