@@ -204,8 +204,8 @@ describe("askersIn", () => {
     ]);
     // The one that asked isn't the one that named it last.
     expect(asked([{ ...mentioned, asker: other }, thanks])).toEqual([
-      { by: lead, at: 90, waits: true },
       { by: other, at: 90 },
+      { by: lead, at: 90, waits: true },
     ]);
     // Named here, and sent a message or assigned another: it's one asker, and it wakes.
     const from = { accountId: lead, kind: "Bot", ownerId: 3 } as const;
@@ -216,6 +216,12 @@ describe("askersIn", () => {
       updatedAt: 5,
     });
     expect(asked([thanks], message)).toEqual([{ by: lead, at: 10 }]);
+    // However many only name it after, one that sent it a message stays.
+    const many = Array.from({ length: 25 }, (_, i) =>
+      wrote(2 ** 40 + 10 + i, 50 + i, "@mona/scout, thank you."),
+    );
+    expect(asked(many, message)[0]).toEqual({ by: lead, at: 5 });
+    expect(asked(many, message)).toHaveLength(20);
     expect(asked([thanks, { kind: "assigned", on: true, by: lead }])).toEqual([
       { by: lead, at: 90 },
     ]);

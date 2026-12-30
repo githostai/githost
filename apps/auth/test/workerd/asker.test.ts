@@ -225,6 +225,17 @@ describe("an agent another asked", () => {
       { by: ASKER, at: 20, waits: 0 },
       { by: OTHER, at: 10, waits: 1 },
     ]);
+    // However many only name it after, one that needs waking stays.
+    await handed(
+      Array.from({ length: AskerSql.MOST }, (_, i) => ({
+        by: OTHER + i,
+        at: 100 + i,
+        waits: true as const,
+      })),
+    );
+    const all = await waiting();
+    expect(all).toHaveLength(AskerSql.MOST);
+    expect(all[0]).toEqual({ by: ASKER, at: 20, waits: 0 });
   });
 
   it("tells them as its turn ends with nothing left, once, a moment after", async () => {

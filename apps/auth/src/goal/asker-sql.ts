@@ -31,7 +31,7 @@ const valOf = ({ by, at, waits }: AskerRow): Asker => ({
   waits: waits === 1,
 });
 
-/** The most kept: the newest. Each is a message to send as this agent stops. */
+/** The most kept: those that need waking first, and the newest of each. Each is a message to send as this agent stops. */
 const MOST = 10;
 
 /**
@@ -63,7 +63,7 @@ function note(
     });
   }
   const newest = [...all.values()]
-    .toSorted((a, b) => b.at - a.at)
+    .toSorted((a, b) => (a.waits === b.waits ? b.at - a.at : a.waits ? 1 : -1))
     .slice(0, MOST);
   const stay = new Set(newest.map(({ by }) => by));
   const gone = [...kept.keys()].filter((by) => !stay.has(by));

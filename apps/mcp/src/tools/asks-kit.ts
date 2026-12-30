@@ -223,7 +223,8 @@ export function wroteIn(
  * Which other agents asked something of this one in a delivery, each at its newest: by a message, by naming it in a
  * comment or an issue's own text, or by assigning it. They hear when it stops (githost#1198). Assigned by one the line
  * doesn't say, whoever wrote there may have been the one. One that only named it, and didn't say that it needs an
- * answer (`asks`), can hear at its next turn (`waits`): that's a thank-you as often as a question.
+ * answer (`asks`), can hear at its next turn (`waits`): that's a thank-you as often as a question. Those that can't wait
+ * come first, so that no number of thank-yous leaves one out.
  */
 export function askersIn(
   threads: Taken["threads"],
@@ -263,7 +264,9 @@ export function askersIn(
       }
   }
   return [...last.values()]
-    .toSorted((a, b) => b.at - a.at)
+    .toSorted((a, b) =>
+      a.waits === b.waits ? b.at - a.at : a.waits === true ? 1 : -1,
+    )
     .slice(0, Inbound.WAKE_WROTE);
 }
 
