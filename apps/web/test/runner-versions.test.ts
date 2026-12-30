@@ -168,7 +168,7 @@ void test("the last update asked for says why it failed, until another goes thro
     why: "It couldn't be downloaded.",
     byItself: false,
   });
-  assert.equal(failedUpdate([{ ...failed, byItself: true }])?.byItself, true);
+  assert.equal(failedUpdate([{ ...failed, by_itself: true }])?.byItself, true);
   assert.equal(failedUpdate([made, failed]), null);
   assert.equal(failedUpdate([]), null);
   // One that found the newest there already changed nothing.
@@ -177,7 +177,7 @@ void test("the last update asked for says why it failed, until another goes thro
       [
         { at: 3, from: "1", to: "1" },
         failed,
-        { ...made, byItself: true },
+        { ...made, by_itself: true },
         made,
       ],
       "0.9.12",

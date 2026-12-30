@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as Credential from "@githost/auth/credential";
 import { fakeWorld, type Answer, type FakeWorld, type Sent } from "./fakes.ts";
 import { contentDigest } from "@githost/lib/content-digest";
+import { updateOf } from "@githost/lib/runner-versions";
 import { call, stated } from "./http.ts";
 
 const OWNER = 9;
@@ -331,6 +332,33 @@ describe("the runner protocol's calls", () => {
         disk_largest: [{ path: "~/harbor/target", bytes: 5e9 }],
       }),
     );
+  });
+
+  it("passes on how the last update went, as the queue reads it, and none that can't be read", async () => {
+    const made = { at: 7, from: "0.9.13", to: "0.9.14", by_itself: true };
+    const failed = { at: 8, from: "0.9.13", failed: "No room on the disk" };
+    for (const [said, heard] of [
+      [made, made],
+      [failed, failed],
+      [{ ...made, from: "<b>" }, undefined],
+    ]) {
+      const w = fakeWorld({
+        account: account(),
+        runnerQueue: (s) =>
+          s.path === "/report"
+            ? { status: 200, body: { stop: [], unknown: [] } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/report", {
+        auth: AUTH,
+        body: { sessions: [], folders: [], update: said },
+      });
+      expect(r.status).toBe(200);
+      const sent = w.sent.find((s) => s.path === "/report")?.body;
+      expect(Reflect.get(Object(sent), "update")).toEqual(heard);
+      // Read once more by the queue, it says the same.
+      expect(updateOf(heard)).toEqual(heard);
+    }
   });
 
   it("passes on the question Claude Code has open in a session, and no word of one that can't be read", async () => {

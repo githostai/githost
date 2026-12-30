@@ -2317,6 +2317,26 @@ async function main(): Promise<void> {
     },
   );
 
+  await check(
+    "an update: the page says which it was and who asked, from what githostd reports of it",
+    async () => {
+      const page = async (): Promise<string> =>
+        (await computerPage()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+      // As githostd leaves it once it has updated, and says it in every report since (LAST_UPDATE, runner.rs).
+      const updated = (update: Record<string, unknown>): void =>
+        writeFileSync(join(home, "last-update.json"), JSON.stringify(update));
+      const at = Date.now();
+      updated({ at, from: "0.0.1", to: "0.0.2" });
+      await until("the one asked for", 60, async () =>
+        (await page()).includes("0.0.1 to 0.0.2 from here") ? true : undefined,
+      );
+      updated({ at: at + 1, from: "0.0.2", to: "0.0.3", by_itself: true });
+      await until("the one it made by itself", 60, async () =>
+        (await page()).includes("0.0.2 to 0.0.3 by itself") ? true : undefined,
+      );
+    },
+  );
+
   // `githostd leave`, last, since it takes the computer off. A second agent, since the first is
   // retired, with a session at work and something not committed in its folder.
   const made2 = await ok<{ login: string }>(
