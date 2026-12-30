@@ -271,8 +271,7 @@ function decide<S extends Stands>(
     Session.waitsOnBudget(live) ||
     Session.waitsOnKey(live) ||
     // One that spent its budget and fell asleep was stopped by that too, though no wake has been refused yet to say so.
-    ((Session.stoppedAsleep(live) ||
-      (funded && live.state === "asleep" && live.waitsUntil === null)) &&
+    ((Session.stoppedAsleep(live) || (funded && live.waitsUntil === null)) &&
       goneAsleep(live) === undefined &&
       (live.place !== "codespace" || startsHere(live, body.runner)))
   ) {

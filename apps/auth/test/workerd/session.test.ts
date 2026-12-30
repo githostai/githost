@@ -6853,6 +6853,41 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     expect(await toldOfMoney()).toBe(0);
   });
 
+  it("asleep again within that minute, isn't taken for one that spent its budget (githost#1185)", async () => {
+    const id = await spentAsleep();
+    await fundToStart();
+    expect((await start({ message: "Carry on.", resume: true })).status).toBe(
+      202,
+    );
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    const again = await start({ message: "And now?", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(0);
+  });
+
+  it.each(["within the minute", "after it"])(
+    "restarted on another model, and that fails %s: asleep as it was, it hears of its money (githost#1185)",
+    async (when) => {
+      const id = await spentAsleep();
+      await fundToStart();
+      const again = await start({ model: "claude-haiku-5-5", resume: true });
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      if (when === "after it") await minuteOver();
+      expect(await toldOfMoney()).toBe(0);
+      await move(
+        moveOf(text(again.body, "id"), 1, "ended", {
+          why: "failed: no room here",
+        }),
+      );
+      await move(moveOf(id, 3, "asleep", { why: Inbound.NOT_RENEWED }));
+      expect(await newest()).toMatchObject({ id, state: "asleep" });
+      await minuteOver();
+      expect(await toldOfMoney()).toBe(1);
+    },
+  );
+
   it("where that start never comes, hears of its money a minute later, which wakes it (githost#1185)", async () => {
     await spentAsleep();
     await fundToStart();
