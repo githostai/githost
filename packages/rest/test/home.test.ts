@@ -201,7 +201,7 @@ void describe("homeStatuses", () => {
     });
     const none = agents.find((a) => a.login === "mona/b");
     assert.equal(none?.held_goal, null);
-    assert.equal(none?.held_goal_withheld, false);
+    assert.equal(none.held_goal_withheld, false);
   });
 
   void it("names an owner it couldn't read, and fails when it read none", async () => {

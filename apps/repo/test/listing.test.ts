@@ -5389,10 +5389,14 @@ describe("the owner's listing row", () => {
       [null, true],
     ]);
     const whole = await rowsTo(seal);
-    expect(whole.map((a) => a.held?.sentence).toSorted()).toEqual([
-      "Name it",
-      undefined,
-    ]);
+    expect(
+      new Map(whole.map((a) => [a.accountId, a.held?.sentence ?? null])),
+    ).toEqual(
+      new Map([
+        [lead, "Name it"],
+        [made, null],
+      ]),
+    );
     expect(whole.some((a) => "heldWithheld" in a)).toBe(false);
     // Home's and the Agents page's list, the same.
     const page = (await ok(
