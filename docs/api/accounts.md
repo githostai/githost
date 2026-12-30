@@ -181,8 +181,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
     the goal answered by merging that pull request (`done`) or asking for changes on it (`not_yet`), else `null`.
   - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
     over a call that still stands, as `GET …/goal`'s `may_call`.
-  - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses, and for a fine-grained
-    token without both `issues` and `pull_requests`.
+  - `held_goal_withheld`, beside `held_goal`, is `true` where you aren't told the goal, whether or not there is one: you
+    don't read the agent's statuses (`spend_withheld` is `true` too), or your fine-grained token doesn't have both `issues`
+    and `pull_requests`. `null` with `held_goal_withheld` `false` means that it has none.
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
   - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`

@@ -248,7 +248,13 @@ it("shows a member what an agent said about a repository they have a role in, an
     seal,
   )) as Listing.Rows;
   expect(agents).toMatchObject([
-    { statusWithheld: false, spendWithheld: true, spend: null, held: null },
+    {
+      statusWithheld: false,
+      spendWithheld: true,
+      spend: null,
+      held: null,
+      heldWithheld: true,
+    },
   ]);
 });
 

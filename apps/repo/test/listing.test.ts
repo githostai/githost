@@ -5360,20 +5360,40 @@ describe("the owner's listing row", () => {
     expect(works).toEqual([...alone.map(() => false), true]);
     expect(agents.at(-1)?.stands?.need).toBeNull();
     // A token that reads no words isn't told how it stands, which could say that it has a goal, or asked somebody.
+    const code = await personSeal({
+      id: "t-code",
+      scopes: { metadata: "read", contents: "read" },
+      repos: "all",
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    });
     const limited = (await ok(
       "GET",
       "/feed/agents/now?ids=" + String(lead),
-      await personSeal({
-        id: "t-code",
-        scopes: { metadata: "read", contents: "read" },
-        repos: "all",
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        agentsOrg: null,
-      }),
+      code,
     )) as Feed.AgentsNowAnswer;
     expect(limited.agents[0]).toMatchObject({ goal: null, stands: null });
+    // In a list its goal is null too, and said to be withheld: of one with a goal, and the same of one with none.
+    const rowsTo = async (to: string): Promise<readonly Listing.Listed[]> =>
+      (
+        (await ok(
+          "GET",
+          `/agents/listing/rows?ids=${String(lead)},${String(made)}`,
+          to,
+        )) as Listing.Rows
+      ).agents;
+    expect((await rowsTo(code)).map((a) => [a.held, a.heldWithheld])).toEqual([
+      [null, true],
+      [null, true],
+    ]);
+    const whole = await rowsTo(seal);
+    expect(whole.map((a) => a.held?.sentence).toSorted()).toEqual([
+      "Name it",
+      undefined,
+    ]);
+    expect(whole.some((a) => "heldWithheld" in a)).toBe(false);
     // Home's and the Agents page's list, the same.
     const page = (await ok(
       "GET",

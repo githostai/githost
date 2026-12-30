@@ -58,6 +58,8 @@ interface RowFacts {
   readonly unavailable?: boolean | undefined;
   /** The reader isn't told its goal or whom it asked, so null says nothing of either. Absent on the home's own. */
   readonly spendWithheld?: boolean | undefined;
+  /** The reader isn't told its goal: so too one whose token doesn't read such words. Absent for whoever is told. */
+  readonly heldWithheld?: true | undefined;
 }
 
 /** Asked in its session, as a question open there: its turn goes on, and does nothing until that's answered. */
@@ -144,7 +146,9 @@ function factsOf(r: RowFacts): StandingFacts<number> {
           },
     goal:
       held === null
-        ? noneTold(r)
+        ? r.heldWithheld === true
+          ? undefined
+          : noneTold(r)
         : {
             state: held.state,
             setBy: held.setBy,

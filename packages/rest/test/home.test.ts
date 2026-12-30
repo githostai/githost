@@ -199,7 +199,9 @@ void describe("homeStatuses", () => {
       idle_since: "2023-11-14T22:14:20Z",
       answered_at: null,
     });
-    assert.equal(agents.find((a) => a.login === "mona/b")?.held_goal, null);
+    const none = agents.find((a) => a.login === "mona/b");
+    assert.equal(none?.held_goal, null);
+    assert.equal(none?.held_goal_withheld, false);
   });
 
   void it("names an owner it couldn't read, and fails when it read none", async () => {
