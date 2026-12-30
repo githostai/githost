@@ -233,12 +233,22 @@ type Change =
   | ({ readonly kind: "referenced" } & Referenced)
   /** Nothing blocks it now: the last open issue blocking it closed, or was unlinked. */
   | ({ readonly kind: "unblocked" } & Unblocked)
-  | { readonly kind: "assigned"; readonly on: boolean }
+  /** `by`: whose act it was; absent on a line from before it was kept. */
+  | {
+      readonly kind: "assigned";
+      readonly on: boolean;
+      readonly by?: number | undefined;
+    }
   | { readonly kind: "review_requested"; readonly on: boolean }
   /** Workflow runs here wait for approval. */
   | { readonly kind: "approval_requested" }
   | { readonly kind: "comments"; readonly count: number }
-  | { readonly kind: "mentioned" }
+  /** `by`: who named it last, by its own name. `asker`: who said there that they need its answer, the last to. */
+  | {
+      readonly kind: "mentioned";
+      readonly by?: number | undefined;
+      readonly asker?: number | undefined;
+    }
   /**
    * A comment or review posted on the subject: who wrote it, and what (githost#96).
    */

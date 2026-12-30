@@ -43,9 +43,12 @@ import * as GithubCode from "./github-code.ts";
 import * as GithubCodeOps from "./github-code-ops.ts";
 import * as GithubCommits from "./github-commits.ts";
 import * as GithubCommitsOps from "./github-commits-ops.ts";
+import * as GithubFiles from "./github-files.ts";
+import * as GithubFilesOps from "./github-files-ops.ts";
 import type * as GithubImport from "./github-import.ts";
 import { countsOf, listAfter, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
+import type * as GithubLfsRead from "./github-lfs-read.ts";
 import * as GithubRead from "./github-read.ts";
 import * as GithubThreadsOps from "./github-threads-ops.ts";
 
@@ -170,6 +173,11 @@ function standingOf(
       !whole || row.therePrivate === null ? undefined : row.therePrivate === 1,
     code: codeOf(row.code, whole),
     commits: GithubCommits.shownOf(row),
+    // A path is the code's, which whoever may read the issues of a private repository may not read.
+    files: GithubFiles.shownOf(
+      row,
+      whole || context.entity.visibility === "public",
+    ),
     onlyThere:
       row.onlyThere === null || !mayTellThere
         ? undefined
@@ -242,6 +250,7 @@ const isUnlimited = ({
 function mustBeFree(
   context: Repo.Context,
   asked: string,
+  older: boolean,
 ): GithubImportSql.Row | undefined {
   const row = GithubImportSql.select(context.sql);
   if (row === undefined) {
@@ -260,8 +269,14 @@ function mustBeFree(
       type: "running",
       message: `An import from ${row.repository} is running here already.`,
     });
-  // One made before pull requests or releases came goes on for them.
-  if (row.state === "done" && row.pulls === 1 && row.releases === 1)
+  const files = GithubFiles.keptOf(row);
+  // One made before pull requests or releases came goes on for them, and one that files in Git LFS stayed out of for those.
+  if (
+    row.state === "done" &&
+    row.pulls === 1 &&
+    row.releases === 1 &&
+    (files === undefined || !GithubFiles.canGoOn(files, older))
+  )
     throw new HttpError({
       status: 409,
       type: "done",
@@ -286,9 +301,11 @@ function howLong(at: number, now: number): string {
 function requestOf(body: {
   readonly repository: unknown;
   readonly token: unknown;
+  readonly older?: unknown;
 }): {
   readonly repository: GithubRead.Repository;
   readonly token: string | null;
+  readonly older: boolean;
 } {
   const repository =
     typeof body.repository === "string"
@@ -301,19 +318,29 @@ function requestOf(body: {
   const typed = body.token?.trim() ?? "";
   if (typed.length > MAX_TOKEN || !/^[\x21-\x7e]*$/.test(typed))
     return invalid("token: that isn't a GitHub token");
-  return { repository, token: typed === "" ? null : typed };
+  if (body.older !== undefined && typeof body.older !== "boolean")
+    return invalid("older: true or false");
+  return {
+    repository,
+    token: typed === "" ? null : typed,
+    older: body.older === true,
+  };
 }
 
 /** Begin a copy, or have one that stopped go on. GitHub is asked once (as-the-app.ts: 2 calls at most). */
 async function start(
   context: Repo.Context,
   act: Acts.Def,
-  body: { readonly repository: unknown; readonly token: unknown },
+  body: {
+    readonly repository: unknown;
+    readonly token: unknown;
+    readonly older?: unknown;
+  },
   send?: GithubRead.Send,
 ): Promise<GithubImport.View> {
-  const { repository, token } = requestOf(body);
+  const { repository, token, older } = requestOf(body);
   const full = `${repository.owner}/${repository.name}`;
-  mustBeFree(context, full);
+  mustBeFree(context, full, older);
   const asked = Date.now();
   const newest = await GithubRead.readPage(
     send ?? sendFor(context, token),
@@ -351,13 +378,13 @@ async function start(
         );
   return storage.transactionSync(() => {
     const now = Date.now();
-    const before = mustBeFree(context, full);
+    const before = mustBeFree(context, full, older);
     const [top] = newest.kind === "page" ? newest.items : [];
     if (before === undefined && top !== undefined)
       IssuesCopied.reserveThrough(sql, top.number, top.isPull, now);
     if (before?.state === "done")
-      if (before.pulls === 1) GithubImportSql.onToReleases(sql);
-      else GithubImportSql.again(sql, FIRST);
+      if (before.pulls !== 1) GithubImportSql.again(sql, FIRST);
+      else if (before.releases !== 1) GithubImportSql.onToReleases(sql);
     GithubImportSql.putRun(
       sql,
       {
@@ -371,6 +398,7 @@ async function start(
       now,
     );
     GithubCodeOps.begin(context, run, isComing, now);
+    GithubFilesOps.goOnWith(sql, run, older);
     GithubCode.queueStep(context.sql, run, now);
     AuditActs.byAct(sql, act, now, (repoId) => {
       AuditSql.entry(sql, {
@@ -400,6 +428,7 @@ function end(
   if (row !== undefined) {
     GithubCodeOps.drop(context, row, how, now);
     GithubCommitsOps.drop(context, row, now);
+    GithubFilesOps.drop(context, row, now);
   }
   ReplicationOps.retell(context);
   if (why !== "asked") tellEnded(context, why, now);
@@ -935,17 +964,24 @@ const door = (
 
 /**
  * github-import/step: the code while it's coming (GithubCodeOps.step), then the next page: may they still, and GitHub,
- * asked twice (page).
+ * asked twice (page). github-import/files: the next few files in Git LFS, which make more calls than a page.
  */
 async function step(
   access: Repo.ContextAccess,
-  message: GithubCode.StepMessage,
+  message: GithubCode.StepMessage | GithubCode.FilesMessage,
   send?: GithubRead.Send,
+  sendFiles: GithubLfsRead.Send = (url, init) => fetch(url, init),
 ): Promise<void> {
   const { context } = access;
   const row = GithubImportSql.select(context.sql);
   if (row === undefined || row.run !== message.run || row.state !== "running")
     return;
+  if (GithubFilesOps.isNext(row) !== (message.type === "github-import/files")) {
+    // Each has its own message, for the calls it makes.
+    if (message.type === "github-import/step")
+      GithubCode.queueFiles(context.sql, row.run, Date.now());
+    return;
+  }
   const stopFor = (
     why: GithubImport.Stopped,
     how?: Partial<GithubImport.Code>,
@@ -957,6 +993,17 @@ async function step(
   if (!(await mayGoOn(access, row))) return stopFor("access");
   const token = await tokenOf(context, row);
   if (row.token !== null && token === null) return stopFor("token");
+  if (message.type === "github-import/files") {
+    const repository = GithubRead.repositoryOf(row.repository);
+    if (repository === undefined) throw new Error("not a repository's name");
+    return await GithubFilesOps.step(
+      context,
+      row,
+      repository,
+      token,
+      sendFiles,
+    );
+  }
   if (GithubCodeOps.isComing(row)) {
     const over = await GithubCodeOps.step(access, row, {
       token,

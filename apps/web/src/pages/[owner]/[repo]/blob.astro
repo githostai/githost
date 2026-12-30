@@ -177,6 +177,10 @@ const ofPull = /^refs\/pull\/(\d+)\/head$/.exec(current)?.[1];
         <Blankslate icon="file" level={2} title="This file is kept in Git LFS" bare>
           githost couldn't tell just now whether its contents ({bytes(lfs.size)}) are here. Reload the page to try again.
         </Blankslate>
+      ) : lfs !== undefined && stands?.here === false && stands.coming ? (
+        <Blankslate icon="file" level={2} title="This file is still on its way from GitHub" bare>
+          It's kept in Git LFS ({bytes(lfs.size)}), and githost is bringing it now. Reload the page in a few minutes.
+        </Blankslate>
       ) : lfs !== undefined ? (
         <Blankslate icon="file" level={2} title="This file's contents aren't on githost" bare>
           {removed !== undefined

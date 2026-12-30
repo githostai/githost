@@ -56,8 +56,15 @@ type LfsAnswer = LfsAsked &
         readonly key: string;
         readonly removed?: number | undefined;
       }
-    /** `removed`: when an administrator removed it, if one did. */
-    | { readonly is: "missing"; readonly removed?: number | undefined }
+    /**
+     * `removed`: when an administrator removed it, if one did. `coming`: a copy from GitHub that's running is to
+     * bring it.
+     */
+    | {
+        readonly is: "missing";
+        readonly removed?: number | undefined;
+        readonly coming?: true | undefined;
+      }
     /** Over the most one file may be here (LfsBatched.most). */
     | { readonly is: "too-large" }
     /** Here with another size, `held`: the pointer that names this one is wrong. */
@@ -151,7 +158,11 @@ type LfsTold = LfsAsked &
         readonly to: LfsAddress;
         readonly removed?: number | undefined;
       }
-    | { readonly is: "missing"; readonly removed?: number | undefined }
+    | {
+        readonly is: "missing";
+        readonly removed?: number | undefined;
+        readonly coming?: true | undefined;
+      }
     | { readonly is: "too-large" }
     | { readonly is: "other-size"; readonly held: number }
   );

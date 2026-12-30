@@ -1,10 +1,12 @@
-// The github-import aspect's one message: github-import/step, the next page of the copy that's running.
+// The github-import aspect's messages, each the only thing that queues the next: github-import/step, the next page of the
+// copy that's running, and github-import/files, its next few files in Git LFS.
 import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
 import type * as GithubCode from "./github-code.ts";
+import * as GithubFilesOps from "./github-files-ops.ts";
 import * as GithubImportOps from "./github-import-ops.ts";
 
-type GithubImportMessage = GithubCode.StepMessage;
+type GithubImportMessage = GithubCode.StepMessage | GithubCode.FilesMessage;
 
 async function receiveGithubImportMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
@@ -32,6 +34,20 @@ const githubImportPolicies: Queue.Policies<GithubImportMessage> = {
       // A page's items, with each label its issues carry (at most 100 issues of 100 labels) or each line
       // comment its reviews were waited for by.
       each: { read: 20, written: 20, most: 10_100 },
+    },
+  },
+  "github-import/files": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "The next few files that a copied project keeps in Git LFS, and the only thing that queues the ones after and then the rest of the copy: lost, it would say it's running for good. GitHub's refusals and trouble are recorded for each file; a throw is the owner's Tenant not answering, or a bug, and is tried again from the same place.",
+    // Whether whoever began it still may (1), GitHub's word on where the files are (1), the room for them (1), and each
+    // asked for and stored (2).
+    cost: 3 + 2 * GithubFilesOps.FILES,
+    rows: {
+      read: 80,
+      written: 40,
+      // A file brought, or one of those left or asked for again together.
+      each: { read: 30, written: 20, most: 10_000 },
     },
   },
 };

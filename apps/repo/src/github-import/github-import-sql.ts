@@ -8,6 +8,7 @@ import migration0004 from "../../migrations/github-import/0004-site.sql";
 import migration0005 from "../../migrations/github-import/0005-code.sql";
 import migration0006 from "../../migrations/github-import/0006-fetch.sql";
 import migration0007 from "../../migrations/github-import/0007-commits.sql";
+import migration0008 from "../../migrations/github-import/0008-files.sql";
 import type * as GithubImport from "./github-import.ts";
 
 const githubImportMigrations: readonly Migration[] = [
@@ -18,6 +19,7 @@ const githubImportMigrations: readonly Migration[] = [
   { aspect: "github-import", version: 5, name: "code", sql: migration0005 },
   { aspect: "github-import", version: 6, name: "fetch", sql: migration0006 },
   { aspect: "github-import", version: 7, name: "commits", sql: migration0007 },
+  { aspect: "github-import", version: 8, name: "files", sql: migration0008 },
 ];
 
 type Row = {
@@ -52,13 +54,15 @@ type Row = {
   readonly fetch: string | null;
   /** GithubCommits.Kept, as JSON. */
   readonly commits: string | null;
+  /** GithubFiles.Kept, as JSON. */
+  readonly files: string | null;
 };
 
 function select(sql: SqlStorage): Row | undefined {
   return sql
     .exec<Row>(
       "SELECT run, repository, act, owner_id AS ownerId, token, state, list, next, wait_until AS waitUntil, failed, " +
-        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere, there_private AS therePrivate, site, code, only_there AS onlyThere, fetch, commits FROM github_import WHERE id = 1",
+        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere, there_private AS therePrivate, site, code, only_there AS onlyThere, fetch, commits, files FROM github_import WHERE id = 1",
     )
     .toArray()[0];
 }
@@ -186,6 +190,15 @@ function setCommits(
   );
 }
 
+/** Where the files kept in Git LFS are; null: the project has none. */
+function setFiles(sql: SqlStorage, run: string, files: object | null): void {
+  sql.exec(
+    "UPDATE github_import SET files = ? WHERE id = 1 AND run = ?",
+    files === null ? null : JSON.stringify(files),
+    run,
+  );
+}
+
 /** Tries in a row that came to nothing, over: something came. */
 function came(sql: SqlStorage, run: string): void {
   sql.exec("UPDATE github_import SET failed = 0 WHERE id = 1 AND run = ?", run);
@@ -268,6 +281,7 @@ export {
   select,
   setCode,
   setCommits,
+  setFiles,
   setPrivate,
   setSite,
   wait,

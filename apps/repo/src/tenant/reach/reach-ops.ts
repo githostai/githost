@@ -698,25 +698,6 @@ function mentioned(
 }
 
 /**
- * `GET /reach/role` for auth's wake check (auth `wake`, for an agent): only that agent's own role.
- * 403 for anyone else's.
- */
-function requireOwnRole(access: Tenant.ContextAccess, accountId: number): void {
-  const claims = access.opened?.claims;
-  if (
-    claims === undefined ||
-    claims.kind !== "service" ||
-    claims.acting.kind !== "for" ||
-    claims.acting.id !== accountId
-  )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "auth's wake check asks only its agent's own role",
-    });
-}
-
-/**
  * `POST /reach/access/:repoId`: each grant written as a direct grant, unrestricted, in one
  * transaction with one epoch bump. The repository needn't be listed here yet: its `repo/created`
  * may still be on its way, and a grant waits for it as any row keyed by its id does. Another
@@ -5364,7 +5345,6 @@ export {
   assignable,
   bulkAccess,
   giveNamed,
-  requireOwnRole,
   roles,
   rolesSeen,
   mentioned,

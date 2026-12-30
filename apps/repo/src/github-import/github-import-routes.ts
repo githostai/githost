@@ -30,7 +30,8 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     path: "/github-import",
     accepts: [principal],
     subrequests: 2,
-    rows: { read: 40, written: 15 },
+    // The room held for a step's files in Git LFS let go, a row each.
+    rows: { read: 200, written: 100 },
     summary:
       "Stop the copy (as it's begun): what came stays, its token goes, and it can go on later. 200 GithubImport.View; 404 when there's none. can (1), and the engine told to stop fetching (1).",
   },
