@@ -5856,13 +5856,20 @@ fn a_session_runs_on_the_model_and_effort_githost_chose() {
     let a = ack_of(&fake, "m4b", 60);
     assert_eq!(a["resumed"], true, "{a}");
     assert_eq!(ran_on(3), "claude-sonnet-5-5 medium");
+    // On another effort alone, the same.
+    asleep("s-mo-3");
+    let native = a["native_id"].as_str().unwrap().to_string();
+    fake.push_job(json!({ "id": "m4c", "kind": "fresh", "agent": chosen("claude-sonnet-5-5", "high"), "session": "s-mo-4", "ends": "s-mo-3", "resumes": "s-mo-3", "native_id": native, "by": "owner" }));
+    let a = ack_of(&fake, "m4c", 60);
+    assert_eq!(a["resumed"], true, "{a}");
+    assert_eq!(ran_on(4), "claude-sonnet-5-5 high");
     // Nothing chosen (an older githost): the runner's own setting.
     fake.agent("no", "x");
     fake.push_job(
         json!({ "id": "m5", "kind": "start", "agent": { "login": "no" }, "session": "s-no-1" }),
     );
     assert_eq!(ack_of(&fake, "m5", 60)["ok"], true);
-    assert_eq!(ran_on(4), "claude-haiku-5-5 low");
+    assert_eq!(ran_on(5), "claude-haiku-5-5 low");
 }
 
 /// A wake with nothing to say goes on in a copy that takes no turn and writes no file. The next
