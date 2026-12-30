@@ -2043,10 +2043,10 @@ describe("the owner's listing row", () => {
     expect(first.led.whole).toBe(true);
     // Of the one with agents of its own, whether any of those is at work: not between turns, nor with a question open.
     const team = async (
-      state: string,
+      state: Listing.RunState,
       resting: number | null,
       on: string | null,
-      machine: string | null = null,
+      machine: "Queued" | null = null,
       rests: Listing.Rests | null = null,
     ) => {
       await within((sql) => {
@@ -2060,7 +2060,25 @@ describe("the owner's listing row", () => {
           id(7),
         );
       });
-      return (await ask()).led.teams;
+      const { teams } = (await ask()).led;
+      const told = teams[0];
+      if (told === undefined) return teams;
+      // A page that has the rows says the same of each (Listing.atWork).
+      expect(
+        Listing.atWork(
+          {
+            run: {
+              state,
+              resting,
+              ...(rests === null ? {} : { rests }),
+            },
+            asks: on === null ? null : { on },
+            machine: machine === null ? null : { state: machine },
+          },
+          Date.now(),
+        ),
+      ).toBe(told.working);
+      return teams;
     };
     const works = (working: boolean) => [{ accountId: id(0), working }];
     expect(first.led.teams).toEqual(works(false));

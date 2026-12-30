@@ -6,6 +6,7 @@ import { failureLine } from "@githost/lib/failure-line";
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
 import { isAgentId } from "@githost/directory/read";
+import { passageFor } from "@githost/github-shapes/notifications";
 import * as Inbound from "@githost/lib/inbound";
 import type { Taken } from "@githost/repo/inbox";
 import type { ToolContext } from "./tool.ts";
@@ -77,10 +78,8 @@ export async function isGoalsIssue(
  * that asks and then says it's going on isn't stuck. Quoted lines, code and links' addresses don't count.
  */
 export function endsAsking(text: string): boolean {
-  const own = text
-    .replaceAll(/^(`{3,}|~{3,})[\s\S]*?^\1.*$/gmu, "")
+  const own = uncoded(text)
     .replaceAll(/^\s*>.*$/gmu, "")
-    .replaceAll(/`[^`\n]*`/gu, "x")
     .replaceAll(/\]\([^)\s]*\)|https?:\/\/\S+/gu, "]")
     .trim();
   const last = own.split(/\n\s*\n/u).at(-1) ?? "";
@@ -119,7 +118,7 @@ export async function tellAnswered(
   taken: Taken | null,
 ): Promise<void> {
   if (ctx.principal.kind !== "agent" || taken === null) return;
-  const wrote = wroteIn(taken.threads, ctx.principal.id);
+  const wrote = wroteIn(taken.threads, ctx.principal);
   const goalAt = goalIn(taken.threads);
   if (wrote.length === 0 && goalAt === null) return;
   await quietly("answered", () =>
@@ -141,7 +140,35 @@ const CLOSED = { closed: true } as const;
 
 /** Another agent wrote to it by name, so it may be asking, and hears when this one stops (githost#1198). */
 const NAMED = { named: true } as const;
-const NAMING: ReadonlySet<string> = new Set(["mention", "assign"]);
+
+type Item = NonNullable<Taken["threads"][number]["change"]>["items"][number];
+
+/** The most paragraphs that @mention somebody a comment's item keeps apart (repo's excerpt.ts PASSAGES). */
+const PASSAGES_KEPT = 3;
+
+/** `text` without what it quotes as code: a name there calls nobody. */
+const uncoded = (text: string): string =>
+  text
+    .replaceAll(/^(`{3,}|~{3,})[\s\S]*?^\1.*$/gmu, "")
+    .replaceAll(/`[^`\n]*`/gu, "x");
+
+/**
+ * Whether these words @mention `login`. The line's reason doesn't say: one of an issue assigned to it, or where
+ * somebody named it, has what everybody else wrote there too. Where they name so many that some may be missing here,
+ * and the whole isn't kept, they count: one told for nothing loses a turn, one who waits untold may lose an hour.
+ */
+function mayNameIt(c: Item & { kind: "wrote" }, login: string): boolean {
+  if (c.passages.length === 0) return false;
+  const all = c.whole ?? { text: c.words, more: c.more };
+  return (
+    (all.more && c.passages.length >= PASSAGES_KEPT) ||
+    passageFor([...c.passages, all.text].map(uncoded), login) !== undefined
+  );
+}
+
+/** Whether it was assigned this meanwhile. The line doesn't say by whom, so whoever wrote there may have. */
+const assigned = (change: Taken["threads"][number]["change"]): boolean =>
+  change?.items.some((c) => c.kind === "assigned" && c.on) === true;
 
 /** Whether a message may ask something: it answers nothing, and isn't githost's own word of another's work. */
 const asksIt = (s: Taken["threads"][number]["subject"]): boolean =>
@@ -153,7 +180,7 @@ const asksIt = (s: Taken["threads"][number]["subject"]): boolean =>
  */
 export function wroteIn(
   threads: Taken["threads"],
-  self: number,
+  self: { readonly id: number; readonly login: string },
 ): readonly Inbound.WakeWrote[] {
   return threads
     .flatMap((t): Inbound.WakeWrote[] => {
@@ -177,7 +204,7 @@ export function wroteIn(
       if (t.repo === null || number === undefined) return [];
       const on = { repoId: t.repo.repoId, number };
       const last = new Map<number, number>();
-      const naming = NAMING.has(t.reason);
+      const given = assigned(t.change);
       const named = new Set<number>();
       const says = (by: number, at: number): void => {
         if (at > (last.get(by) ?? 0)) last.set(by, at);
@@ -185,7 +212,8 @@ export function wroteIn(
       for (const c of t.change?.items ?? []) {
         if (c.kind === "wrote") {
           says(c.by, c.at);
-          if (naming && isAgentId(c.by)) named.add(c.by);
+          if (isAgentId(c.by) && (given || mayNameIt(c, self.login)))
+            named.add(c.by);
         }
         // The line names only its newest event's actor, so someone's closing it counts until another acts there.
         if (c.kind === "state" && c.to !== "open" && t.actor !== null)
@@ -204,7 +232,7 @@ export function wroteIn(
             : {}),
       }));
     })
-    .filter((w) => w.by !== self)
+    .filter((w) => w.by !== self.id)
     .toSorted((a, b) => b.at - a.at)
     .slice(0, Inbound.WAKE_WROTE);
 }
