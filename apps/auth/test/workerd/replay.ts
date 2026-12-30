@@ -222,7 +222,8 @@ async function principalSeal(
   });
   return await signClaims(key, {
     sub,
-    aud: ["auth"],
+    // As every front asks for one: to act at auth, and at repo inside auth's own.
+    aud: ["repo", "auth"],
     exp: Date.now() + 60_000,
     rid: "test",
   });

@@ -45,6 +45,7 @@ export default defineConfig({
     include: ["test/workerd/**/*.test.ts"],
     setupFiles: [
       "../../packages/lib/test/workerd/queue-forget.ts",
+      "./test/workerd/judged-setup.ts",
       // GITHOST_ROW_METER=1: each use's rows, printed for tests/system/rows-from-units.ts.
       ...(METERED ? ["../../packages/lib/test/workerd/rows-collect.ts"] : []),
     ],

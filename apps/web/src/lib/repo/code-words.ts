@@ -2,6 +2,7 @@
 // People may delete the original on the strength of these, so each says no more than the copy knows.
 import type * as GithubImport from "@githost/repo/github-import";
 import { formatBytes } from "@githost/lib/plan-config";
+import { todayMissing } from "./files-words.ts";
 import { count, type Missed } from "./github-import-words.ts";
 
 /** What only the machine that fetches the code knows, as it says it now (./github-import.ts codeNow). */
@@ -126,9 +127,16 @@ export const codeMissed = (
 export const hereTitle = (
   here: Pick<GithubImport.CodeHere, "largeFiles">,
   done: boolean,
+  files?: GithubImport.Files,
 ): string => {
   const what = done ? "The project is here" : "The code is here";
-  const without = here.largeFiles?.count ?? 0;
+  // While they come it's the panel under it that says how many are here.
+  const without =
+    files === undefined
+      ? (here.largeFiles?.count ?? 0)
+      : done
+        ? todayMissing(files)
+        : 0;
   return without === 0
     ? what
     : `${what}, without ${count(without, "of its files", "of its files")}`;

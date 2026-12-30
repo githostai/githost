@@ -62,7 +62,7 @@ const INBOX_ROUTES: readonly Route[] = [
     aspect: "inbox",
     method: "GET",
     path: "/",
-    accepts: [principal, service(["auth"], "inbox"), service(FRONTS, "inbox")],
+    accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "The entity.",
     // Its record.
@@ -597,11 +597,7 @@ const INBOX_ROUTES: readonly Route[] = [
     aspect: "involved",
     method: "GET",
     path: "/involved",
-    accepts: [
-      principal,
-      service(["auth"], "involved"),
-      service(FRONTS, "inbox"),
-    ],
+    accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Involvement search (?q=&cursor=&limit=).",
     // A page of at most PAGE matches, through the full-text index.

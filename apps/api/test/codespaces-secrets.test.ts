@@ -1,11 +1,17 @@
 // GitHub's Codespaces secrets over REST at an account's level (src/rest/codespaces-secrets-ops.ts): auth
 // decides every call, and is told the secret's name for every write that names one, its selection's
 // included; the keys object is called only on auth's claim; a user's secret applies only where selected.
-import { describe, expect, it } from "vitest";
-import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { carriedClaim, fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { call } from "./http.ts";
 
-const CLAIM = "auth-codespaces-claim";
+/** The claims auth hands back for the keys object of a person and of an organization: made for each test, as one lasts a minute. */
+let CLAIM = "";
+let ORG_CLAIM = "";
+beforeEach(async () => {
+  CLAIM = await carriedClaim("auth", "codespaces-user", 102);
+  ORG_CLAIM = await carriedClaim("auth", "codespaces", 1);
+});
 /** Who auth says asks: every write carries it on, for its entry in the audit log. */
 const ACTOR = {
   by: { kind: "user", id: 101, owner: null, chain: [] },
@@ -15,7 +21,10 @@ const ACTOR = {
 
 function account(s: Sent): Answer | undefined {
   if (s.path === "/codespaces/claim")
-    return { status: 200, body: { token: CLAIM, actor: ACTOR } };
+    return {
+      status: 200,
+      body: { token: s.name === "a102" ? CLAIM : ORG_CLAIM, actor: ACTOR },
+    };
   return undefined;
 }
 
@@ -103,7 +112,8 @@ describe("an account's codespace secrets over REST", () => {
       });
       const toKeys = w.sent.filter((s) => s.to === "keys");
       expect(toKeys.length).toBeGreaterThan(0);
-      for (const s of toKeys) expect(s.authorization).toBe("Bearer " + CLAIM);
+      for (const s of toKeys)
+        expect(s.authorization).toBe("Bearer " + ORG_CLAIM);
     }
   });
 

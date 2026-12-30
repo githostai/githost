@@ -607,7 +607,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (context.entity.kind === "codespace")
           return await this.left(context, opened, undefined, "drop");
         // Everything, its conversation too: a computer's folder is its person's own.
-        if (context.entity.kind !== "container") throw noLeft();
+        if (
+          context.entity.kind !== "container" ||
+          !this.actsForUser(opened, context.entity)
+        )
+          throw noLeft();
         storage.transactionSync(() => {
           ForgetActor.queueForget(context, now);
         });
@@ -1044,7 +1048,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const user = userOf(context);
     if (
       !RunnerQueue.isCloud(kind) ||
-      (kind === "codespace" && !this.actsForOwner(opened, context.entity)) ||
+      !this.actsForUser(opened, context.entity) ||
       user === undefined ||
       (name !== undefined && !Inbound.LEFT_NAME.test(name))
     )
@@ -1262,12 +1266,30 @@ class RunnerQueueDomain extends DurableObject<Env> {
     opened: OpenedClaims | undefined,
     row: Pick<RunnerQueue.Def, "ownerId">,
   ): boolean {
+    return this.actsFor(opened, row.ownerId);
+  }
+
+  /** Whether it's auth's acting for whoever a cloud machine is for: its one agent, or its codespace's person. */
+  actsForUser(
+    opened: OpenedClaims | undefined,
+    row: Pick<RunnerQueue.Val, "kind" | "agentId" | "ownerId">,
+  ): boolean {
+    return this.actsFor(
+      opened,
+      row.kind === "container" ? row.agentId : row.ownerId,
+    );
+  }
+
+  private actsFor(
+    opened: OpenedClaims | undefined,
+    id: number | null,
+  ): boolean {
     const c = opened?.claims;
     return (
       opened?.iss === "auth" &&
       c?.kind === "service" &&
       c.acting.kind === "for" &&
-      c.acting.id === row.ownerId
+      c.acting.id === id
     );
   }
 
