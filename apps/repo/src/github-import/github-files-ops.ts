@@ -88,6 +88,7 @@ function begin(context: Repo.Context, run: string, lfs: LfsTold | null): void {
     failed: 0,
     waited: 0,
     again: false,
+    begun: [],
   };
   GithubImportSql.setFiles(sql, run, kept);
 }
@@ -109,6 +110,7 @@ function goOnWith(sql: SqlStorage, run: string, older: boolean): void {
     failed: 0,
     waited: 0,
     again: true,
+    begun: [],
   } satisfies Kept);
 }
 
@@ -290,6 +292,19 @@ async function step(
   );
   countItems(files.length);
   if (files.length === 0) return ends(context, run);
+  const spent = files.filter((f) => f.tries >= MAX_TRIES);
+  if (spent.length > 0)
+    // Its last try ended with its alarm, and nobody was left to say so.
+    return write(
+      context,
+      run,
+      (k) =>
+        spent.reduce(
+          (at, file) => leave(context, at, file, "trouble", Date.now()),
+          k,
+        ),
+      Date.now(),
+    );
   write(context, run, (k) => ({ ...k, stepAt: Date.now() }));
   const batch = await GithubLfsRead.readBatch(
     send,
@@ -360,6 +375,12 @@ async function step(
         Date.now(),
       );
     });
+  const wanted = asked.filter((f) => answers.get(f.oid)?.is === "wanted");
+  // Counted before they begin: one that ends with its alarm, or in a deploy, was downloaded too.
+  write(context, run, (k) => {
+    for (const { oid } of wanted) GithubFilesSql.begun(sql, oid);
+    return { ...k, begun: wanted.map((f) => f.oid) };
+  });
   const from = Date.now();
   let arrived = 0;
   let bytes = 0;
@@ -385,9 +406,11 @@ async function step(
         bytes += file.bytes;
         return came(sql, k, file);
       }
-      return GithubFilesSql.tried(sql, file.oid) >= MAX_TRIES
-        ? leave(context, k, file, "trouble", Date.now())
-        : k;
+      if (file.tries + 1 >= MAX_TRIES)
+        return leave(context, k, file, "trouble", Date.now());
+      // Its room goes until it's tried again, so that none is held for a file nobody is bringing.
+      dropExpected(context, [file.oid], Date.now());
+      return k;
     });
   });
   // How long the repository's other queued work waited, for how much: what FILES and STEP_BYTES are chosen by.
@@ -421,6 +444,7 @@ async function step(
       }
       return {
         ...to,
+        begun: [],
         failed: 0,
         waited: 0,
         most: Math.min(FILES, Math.max(1, to.most * 2)),
@@ -456,16 +480,12 @@ function drop(
 ): void {
   const kept = GithubFiles.keptOf(row);
   if (kept?.state !== "coming") return;
-  const coming = GithubFilesSql.next(context.sql, kept.older.wanted, FILES);
-  countItems(coming.length);
-  dropExpected(
-    context,
-    coming.map((f) => f.oid),
-    at,
-  );
+  countItems(kept.begun.length);
+  dropExpected(context, kept.begun, at);
   GithubImportSql.setFiles(context.sql, row.run, {
     ...kept,
     stepAt: undefined,
+    begun: [],
   } satisfies Kept);
 }
 

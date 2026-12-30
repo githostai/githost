@@ -10,6 +10,8 @@ interface File {
   readonly bytes: number;
   /** The default branch shows it. */
   readonly today: boolean;
+  /** How often it was begun. */
+  readonly tries: number;
 }
 
 /** All that the code names, the first `today` of them the default branch's; `paths` is where it has as many of those. */
@@ -35,26 +37,22 @@ function putAll(
 /** Up to `limit` to ask for next: today's first, and `older` ones only where somebody asked. */
 const next = (sql: SqlStorage, older: boolean, limit: number): File[] =>
   sql
-    .exec<{ oid: string; bytes: number; today: number }>(
-      "SELECT oid, bytes, today FROM github_files WHERE why IS NULL AND today >= ? ORDER BY today DESC, tries, n LIMIT ?",
+    .exec<{ oid: string; bytes: number; today: number; tries: number }>(
+      "SELECT oid, bytes, today, tries FROM github_files WHERE why IS NULL AND today >= ? ORDER BY today DESC, tries, n LIMIT ?",
       older ? 0 : 1,
       limit,
     )
     .toArray()
-    .map((r) => ({ oid: r.oid, bytes: r.bytes, today: r.today === 1 }));
+    .map((r) => ({ ...r, today: r.today === 1 }));
 
 const remove = (sql: SqlStorage, oid: string): void => {
   sql.exec("DELETE FROM github_files WHERE oid = ?", oid);
 };
 
-/** It was begun and broke off: how often it has. */
-const tried = (sql: SqlStorage, oid: string): number =>
-  sql
-    .exec<{ tries: number }>(
-      "UPDATE github_files SET tries = tries + 1 WHERE oid = ? RETURNING tries",
-      oid,
-    )
-    .toArray()[0]?.tries ?? 0;
+/** It's begun once more. */
+const begun = (sql: SqlStorage, oid: string): void => {
+  sql.exec("UPDATE github_files SET tries = tries + 1 WHERE oid = ?", oid);
+};
 
 const leave = (
   sql: SqlStorage,
@@ -83,7 +81,7 @@ function leaveRest(
   return { today, older: rest.length - today };
 }
 
-/** Those left for one of `whys` are to be asked for again: how many. */
+/** Those left for one of `whys` are to be asked for again, and what was begun counts from nothing: how many. */
 const askAgain = (
   sql: SqlStorage,
   whys: readonly GithubImport.FilesLeft[],
@@ -97,7 +95,11 @@ const askAgain = (
           why,
         )
         .toArray().length,
-    0,
+    sql
+      .exec(
+        "UPDATE github_files SET tries = 0 WHERE tries > 0 AND why IS NULL RETURNING n",
+      )
+      .toArray().length,
   );
 
 /** Where the default branch has the first few that didn't come. */
@@ -111,4 +113,4 @@ const names = (sql: SqlStorage): string[] =>
     .map((r) => r.path);
 
 export type { File };
-export { askAgain, leave, leaveRest, names, next, putAll, remove, tried };
+export { askAgain, begun, leave, leaveRest, names, next, putAll, remove };

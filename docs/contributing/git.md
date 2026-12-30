@@ -98,6 +98,10 @@ and streams it from there to R2.
 - **A step is a few files, or one large one,** since the repository's other queued work waits for it. It has a message of its own
   (`github-import/files`), for the calls it makes.
 - **A file that doesn't come is counted, with why, and stops nothing.** Going on with the copy asks again for those that could come.
+- **A try is counted before it begins,** since each download counts against the project's owner, and an alarm that's cut off says
+  nothing. The repository's alarm begins no message after four minutes, so that a large file has the rest of Cloudflare's 15.
+- **Going back to a release that doesn't know of them means stopping the copies first.** There, one that's bringing files says it's
+  running and does nothing. What came stays. Once the newer release is back, going on brings the rest.
 
 ## Serving a clone
 

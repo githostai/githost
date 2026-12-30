@@ -167,7 +167,8 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   60 requests an hour, so give one for anything but a small repository.
 - **If it stops,** the page says why. What came stays, and it goes on from there.
 
-A copy made before githost brought pull requests or releases can go on for them from the same page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
+A copy made before githost brought pull requests or releases can go on for them from the same page. One made before it brought files
+in Git LFS can't: bring those [with git lfs, from a computer](#with-git-from-a-computer), or copy the project again. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
 a copy from one moment: what changes on GitHub afterward isn't brought over.
 
 ### If it puts a website online

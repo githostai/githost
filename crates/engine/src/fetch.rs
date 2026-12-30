@@ -949,6 +949,36 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// Ten folders that are one folder, ten deep: ten thousand million paths, and eleven folders to read.
+    #[test]
+    fn folders_that_repeat_are_walked_once() {
+        let root = scratch("repeats");
+        let src = project(&root);
+        std::fs::write(src.join("photo.jpg"), format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 7\n", "a".repeat(64))).unwrap();
+        let mut tree = {
+            let blob = git(&src, &["hash-object", "-w", "photo.jpg"]);
+            std::fs::write(root.join("tree"), format!("100644 blob {blob}\tphoto.jpg\n")).unwrap();
+            mktree(&src, &root.join("tree"))
+        };
+        for _ in 0..10 {
+            std::fs::write(root.join("tree"), (0..10).map(|n| format!("040000 tree {tree}\t{n}\n")).collect::<String>()).unwrap();
+            tree = mktree(&src, &root.join("tree"));
+        }
+        let commit = git(&src, &["commit-tree", &tree, "-m", "repeats"]);
+        git(&src, &["update-ref", "refs/heads/trunk", &commit]);
+        let (url, _) = hosts(src, |_, out| (200, out));
+        let t = try_fetch(&root, &url, json!({}), Arc::default());
+        assert_eq!(t.answer["lfs"]["today"], json!({"files": 1, "bytes": 7, "paths": ["0/0/0/0/0/0/0/0/0/0/photo.jpg"]}), "{}", t.answer);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The tree `git mktree` makes of what `listed` holds.
+    fn mktree(dir: &Path, listed: &Path) -> String {
+        let o = Command::new("git").current_dir(dir).arg("mktree").stdin(std::fs::File::open(listed).unwrap()).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap().trim().to_owned()
+    }
+
     #[test]
     fn an_empty_project_is_fetched_with_nothing_in_it() {
         let root = scratch("empty");

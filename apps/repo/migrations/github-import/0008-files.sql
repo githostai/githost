@@ -11,10 +11,12 @@ CREATE TABLE github_files (
   today INTEGER NOT NULL,
   -- Where the default branch has it, for as many as the engine gave.
   path TEXT,
-  -- How often it was begun and broke off.
+  -- How often it was begun: counted before it is, so one that its alarm ended with counts too.
   tries INTEGER NOT NULL DEFAULT 0,
   -- Why it stayed on GitHub (github-import.ts FilesLeft); NULL: still to come, or to be asked for.
   why TEXT
 ) STRICT;
 CREATE INDEX github_files_next ON github_files (today DESC, tries, n) WHERE why IS NULL;
+CREATE INDEX github_files_why ON github_files (why, n) WHERE why IS NOT NULL;
+CREATE INDEX github_files_tried ON github_files (tries) WHERE tries > 0;
 CREATE INDEX github_files_left ON github_files (n) WHERE why IS NOT NULL AND path IS NOT NULL;
