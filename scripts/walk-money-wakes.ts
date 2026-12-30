@@ -56,9 +56,7 @@ export default async function walk({
     });
     check("an agent has $1", made.status === 201, made.status);
     const token = await computer.start(NAME);
-    await call("PUT", `/users/mara%2F${NAME}/goal`, {
-      sentence: "Keep the tide tables right.",
-    });
+    // No goal: with one open, githost asks a resting agent about it a minute later, which wakes it too.
     await hear(computer.team, token);
     await turn(computer.team, token, NAME, "working");
     await tool(computer.team, token, "report_usage", {
