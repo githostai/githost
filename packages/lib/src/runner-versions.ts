@@ -39,6 +39,12 @@ interface RunnerUpdate {
 
 const MAX_FAILED = 300;
 
+/**
+ * After an update that failed, how long before a computer tries another when asked: githost-runner's own UPDATE_AGAIN,
+ * which ignores one asked sooner without a word. So its queue refuses that one, and its page doesn't offer it.
+ */
+const UPDATE_AGAIN_MS = 5 * 60_000;
+
 /** A report's `update`, or undefined for anything that isn't one. */
 function updateOf(value: unknown): RunnerUpdate | undefined {
   if (typeof value !== "object" || value === null) return undefined;
@@ -101,6 +107,7 @@ function olderThan(version: string, oldest: string): boolean {
 
 export {
   CLAUDE_CODE_OLDEST,
+  UPDATE_AGAIN_MS,
   isVersion,
   olderThan,
   versionsOf,

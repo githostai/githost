@@ -8024,7 +8024,13 @@ impl Runner {
                     .values_mut()
                     .filter(|s| s.agent.login == job.agent.login)
                 {
-                    s.agent = job.agent.clone();
+                    // Not what it runs on: that's what it was launched with until it's launched again. A restart on
+                    // another model names the new one here, while the old session is still held (githost#1185).
+                    s.agent = crate::api::Agent {
+                        model: s.agent.model.take(),
+                        effort: s.agent.effort.take(),
+                        ..job.agent.clone()
+                    };
                 }
             });
         }

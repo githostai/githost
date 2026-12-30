@@ -2,6 +2,7 @@
 // nothing else. Which version, where from and whether it's newer are the computer's own to decide
 // (crates/githostd/src/update.rs), so nothing that can speak here chooses what runs there. auth has checked who asks.
 import { HttpError } from "@githost/lib/http-error";
+import { UPDATE_AGAIN_MS } from "@githost/lib/runner-versions";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as RunnerQueue from "../runner-queue.ts";
@@ -21,7 +22,7 @@ function ask(context: Ctx.Context, now: number): void {
   if (RunnerQueue.isUpdating(entity.updateAskedAt, now))
     throw refused("updating", "It's updating already");
   const last = entity.updates[0];
-  if (last?.failed !== undefined && now - last.at < RunnerQueue.UPDATE_AGAIN_MS)
+  if (last?.failed !== undefined && now - last.at < UPDATE_AGAIN_MS)
     throw refused(
       "failed-lately",
       "The last update failed a moment ago: try again in a few minutes",
