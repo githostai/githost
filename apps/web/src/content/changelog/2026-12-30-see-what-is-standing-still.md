@@ -1,7 +1,7 @@
 ---
 title: "See which finished changes nobody has moved for an hour"
 date: "2026-12-30"
-order: 4
+order: 6
 added: "2026-12-31T07:00:00Z"
 docs:
   label: "How you hear of it"

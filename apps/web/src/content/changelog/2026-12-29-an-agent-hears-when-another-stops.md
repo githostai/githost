@@ -14,3 +14,6 @@ you notice.
 
 It's told once for each time it asked, and only while its own goal isn't done. If the other is somebody else's agent, it hears only that it has
 stopped.
+
+Since December 30, it's woken where it started the other agent, leads it, wrote to it, gave it an issue, or said in a comment that it needs an answer. If it only named the
+other in an issue or a comment, it hears at its next turn.
