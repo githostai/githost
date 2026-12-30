@@ -197,6 +197,14 @@ async function tellEngine(
   }
 }
 
+/** The engine is done with it, and its branches aren't here yet: the copy's next step looks at what came, and lands it. */
+const arrived = (): ReturnType<typeof GithubCode.progressOf> => ({
+  step: "checking",
+  objects: undefined,
+  bytes: 0,
+  heardAt: Date.now(),
+});
+
 /** How far the fetch is this moment, as the engine says: undefined when none is running, or it can't say. One call at most. */
 async function live(
   context: Repo.Context,
@@ -204,16 +212,16 @@ async function live(
   const { sql } = context;
   const row = GithubImportSql.select(sql);
   const fetch = row === undefined ? undefined : GithubCode.fetchOf(row);
-  if (
-    fetch === undefined ||
-    PacksSql.selectJob(sql, fetch.jobId)?.state !== "running"
-  )
-    return undefined;
+  if (fetch === undefined) return undefined;
+  const state = PacksSql.selectJob(sql, fetch.jobId)?.state;
+  if (state === "reported") return arrived();
+  if (state !== "running") return undefined;
   try {
-    const { progress } = await context.ports.engine.lookAtJob({
+    const { progress, ended } = await context.ports.engine.lookAtJob({
       ...(await grantFor(context, "job", null, PacksSql.select(sql))),
       job_id: fetch.jobId,
     });
+    if (ended) return arrived();
     return progress === null ? undefined : GithubCode.progressOf(progress);
   } catch (error) {
     console.warn(

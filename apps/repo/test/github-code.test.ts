@@ -50,6 +50,8 @@ interface World {
   /** The engine refuses to start. */
   down: boolean;
   progress: FetchProgress | null;
+  /** The engine is done with the fetch, and hasn't reported it. */
+  ended: boolean;
 }
 
 let nextRepo = 9_900;
@@ -93,6 +95,7 @@ async function inNew(
     busy: false,
     down: false,
     progress: null,
+    ended: false,
   };
   await runInDurableObject(stub, async (instance: RepoDomain) => {
     const context = instance.initContext(reads(env.directory));
@@ -142,6 +145,7 @@ async function inNew(
               return Promise.resolve({
                 running: world.progress !== null,
                 progress: world.progress,
+                ended: world.ended,
               });
             },
           },
@@ -803,6 +807,21 @@ describe("a project's code from GitHub", () => {
         state: "coming",
         step: "asking",
       });
+      // Done there, then reported, and the branches still to be written: all of it has arrived.
+      const checking = { state: "coming", step: "checking" };
+      world.ended = true;
+      expect((await GithubImportOps.viewNow(context))?.code).toMatchObject(
+        checking,
+      );
+      world.ended = false;
+      await report(context, world, BROUGHT);
+      expect((await GithubImportOps.viewNow(context))?.code).toMatchObject(
+        checking,
+      );
+      await step(context, world);
+      expect((await GithubImportOps.viewNow(context))?.code?.state).toBe(
+        "here",
+      );
     });
   });
 

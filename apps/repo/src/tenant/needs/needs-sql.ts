@@ -1,4 +1,4 @@
-// The needs aspect's tables (migrations/needs), and its reads of agent_listing by who has to act: two indexes
+// The needs aspect's tables (migrations/needs), and its reads of agent_listing by who has to act: three indexes
 // that hold only the agents that need somebody (migrations/listing-needs).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
@@ -81,6 +81,22 @@ function selectAsking(
       NEEDING +
         "INDEXED BY agent_listing_needs_who WHERE needs_who = ? ORDER BY account_id LIMIT ?",
       person,
+      limit,
+    )
+    .toArray();
+}
+
+/** Those `maker` made that can't go on, by id: an index's own rows, however many others of its person's need somebody. */
+function selectStuckMadeBy(
+  sql: SqlStorage,
+  maker: number,
+  limit: number,
+): readonly { readonly agentId: number }[] {
+  return sql
+    .exec<{ readonly agentId: number }>(
+      "SELECT account_id AS agentId FROM agent_listing INDEXED BY agent_listing_stuck_made " +
+        "WHERE creator_id = ? AND needs = 'stuck' ORDER BY account_id LIMIT ?",
+      maker,
       limit,
     )
     .toArray();
@@ -183,5 +199,6 @@ export {
   selectAsking,
   selectBelow,
   selectSent,
+  selectStuckMadeBy,
   selectTold,
 };

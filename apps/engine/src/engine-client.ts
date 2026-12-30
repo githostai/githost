@@ -743,6 +743,7 @@ export const engineDomain: Pick<
     return {
       running: v.running === true,
       progress: optional(v.progress, isFetchProgress) ?? null,
+      ended: v.ended === true,
     };
   },
 

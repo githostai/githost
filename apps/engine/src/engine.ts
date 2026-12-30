@@ -2052,6 +2052,8 @@ export interface JobLook {
   /** The engine has it and it hasn't ended. False says nothing of how it ended: its report does. */
   running: boolean;
   progress: FetchProgress | null;
+  /** It has ended, and its report is still to come. */
+  ended: boolean;
 }
 
 /** Where a mirror pushes: `https://<host>/<path>.git`. */

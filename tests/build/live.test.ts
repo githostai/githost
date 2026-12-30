@@ -288,6 +288,47 @@ void describe("a walk of a deployed githost", () => {
     signedOut();
   });
 
+  void it("a walk that runs out of time on a page that answers nothing still takes away what it made", async () => {
+    const { code, out } = await live(
+      `
+      await page.goto(base + "/settings/profile");
+      step("waits for a page that's stuck");
+      try {
+        await page.evaluate("for (;;);");
+      } finally {
+        await api("DELETE", "/repos/somebody/made-by-the-walk");
+      }`,
+      { LIVE_MINUTES: "0.05" },
+    );
+    assert.equal(code, 1);
+    assert.match(
+      out,
+      /FAIL the walk stopped at "waits for a page that's stuck": not done after 0\.05 minutes/,
+    );
+    assert.ok(
+      asked.includes("DELETE /api/v3/repos/somebody/made-by-the-walk"),
+      out,
+    );
+    signedOut();
+  });
+
+  void it("a picture that never comes fails by name, and says whether the page still answers", async () => {
+    const { code, out } = await live(
+      `
+      await page.goto(base + "/settings/profile");
+      await page.evaluate("setTimeout(() => { for (;;); }, 0)");
+      step("takes a picture");
+      await shot("stuck");`,
+      { LIVE_PICTURE_SECONDS: "3" },
+    );
+    assert.equal(code, 1);
+    assert.match(
+      out,
+      /FAIL the walk stopped at "takes a picture": the picture "stuck" wasn't done after 3 seconds, and the page answers nothing at all/,
+    );
+    signedOut();
+  });
+
   void it("masks what a walk prints itself, an error of route.fetch's included", async () => {
     const { out } = await live(`
       let caught;
@@ -404,8 +445,8 @@ void describe("a walk of a deployed githost", () => {
         }, how);
         if (how === "page") await page.goto(base + "/to-home").catch(() => undefined);
         else await page.click("button", { noWaitAfter: true });
-        // Chrome puts its own page in the refused one's place a moment later.
-        await page.waitForTimeout(700);
+        // Chrome puts its own page in the refused one's place a moment later: gone on from sooner, it refuses the next.
+        for (let i = 0; i < 300 && !page.url().startsWith("chrome-error:"); i++) await page.waitForTimeout(50);
         check(how, true);
       }
       await page.goto(base + "/settings/profile?after");
