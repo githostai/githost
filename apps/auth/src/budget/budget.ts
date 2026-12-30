@@ -185,6 +185,21 @@ interface BudgetTellMessage {
   readonly tries?: number | undefined;
 }
 
+/**
+ * The agent slept with its budget spent, was given more, and a start was to follow (FundBody's `starts`): while this waits,
+ * that start may go over the session it sleeps in. Its time come and the session still asleep as it was, the start never
+ * came or was refused, so the agent hears of its money after all, which wakes it.
+ */
+interface BudgetStartsMessage {
+  readonly type: "budget/starts";
+  readonly session: string;
+  /** Since when it slept. */
+  readonly since: number;
+  readonly by: number | null;
+  readonly title: string;
+  readonly at: number;
+}
+
 /** Money on its way to another budget: it left the payer's ledger in the same transaction. */
 interface BudgetLandMessage {
   readonly type: "budget/land";
@@ -635,6 +650,7 @@ export type {
   BudgetSpare as Spare,
   BudgetNextAnswer as NextAnswer,
   BudgetRaisedMessage as RaisedMessage,
+  BudgetStartsMessage as StartsMessage,
   BudgetTellMessage as TellMessage,
   BudgetToldMessage as ToldMessage,
   BudgetLandMessage as LandMessage,

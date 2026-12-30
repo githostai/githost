@@ -6783,6 +6783,84 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     const woken = (await jobs()).slice(queued);
     expect(woken).toMatchObject([{ spec: { kind: "wake", session: id } }]);
   });
+
+  /** It spent its budget and fell asleep, as most do: nothing has tried to wake it since, so nothing says why it sleeps. */
+  const spentAsleep = async (): Promise<string> => {
+    await world();
+    const id = await started({ model: "claude-opus-5-6" });
+    await move(moveOf(id, 1, "running"));
+    await inAccount(AGENT, (c) => {
+      spendAll(c);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wakeRefused: null,
+    });
+    return id;
+  };
+  const fundToStart = async (): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/budget/fund",
+      { amount: 50_000_000, starts: true },
+    );
+    expect(answer.body).toMatchObject({ resumed: true });
+  };
+  const toldOfMoney = async (): Promise<number> =>
+    (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter((s) =>
+      JSON.stringify(s.body).includes("Budget: funded"),
+    ).length;
+  /** The minute that a start is waited for is over. */
+  const minuteOver = async (): Promise<void> => {
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'budget/starts'",
+      );
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    await runDurableObjectAlarm(stubOf("agent"));
+  };
+
+  it("really spent and then funded for a start, goes on with it, though no wake was ever refused (githost#1185)", async () => {
+    const id = await spentAsleep();
+    const queued = (await jobs()).length;
+    await fundToStart();
+    const again = await start({ message: "Carry on.", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+    expect((await jobs()).slice(queued)).toMatchObject([
+      { spec: { kind: "wake", session: id } },
+    ]);
+    await move(moveOf(id, 3, "running"));
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(0);
+  });
+
+  it("the same, on another model: restarted on that, with its conversation (githost#1185)", async () => {
+    const id = await spentAsleep();
+    await fundToStart();
+    const again = await start({ model: "claude-haiku-5-5", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({
+      renews: id,
+      resumes: id,
+      model: "claude-haiku-5-5",
+    });
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(0);
+  });
+
+  it("where that start never comes, hears of its money a minute later, which wakes it (githost#1185)", async () => {
+    await spentAsleep();
+    await fundToStart();
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await toldOfMoney()).toBe(0);
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(1);
+  });
 });
 
 describe("an agent whose Claude Code kept crashing (githost#240)", () => {

@@ -19,6 +19,7 @@ type BudgetMessage =
   | Budget.RaisedMessage
   | Budget.SpendMessage
   | Budget.SpentMessage
+  | Budget.StartsMessage
   | Budget.TellMessage
   | Budget.ToldMessage;
 
@@ -73,6 +74,13 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     cost: 1,
     rows: { read: 20, written: 4 },
   },
+  "budget/starts": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Money given with a start to follow wakes nobody by itself, so where that start is refused or never comes, only this has the agent told. Queued for a minute later; the start it waits for looks for it here. Local SQL only.",
+    cost: 0,
+    rows: { read: 20, written: 4 },
+  },
   "budget/told": {
     kind: "must-not-be-lost",
     ifStuck: "money",
@@ -110,6 +118,8 @@ async function receiveBudgetMessage(
       return await BudgetSpendOps.tellRaised(context, message);
     case "budget/tell":
       return await BudgetOps.receiveTell(context, message);
+    case "budget/starts":
+      return BudgetOps.receiveStarts(context, message);
     case "budget/told":
       return await BudgetToldOps.tell(context);
     case "budget/close":

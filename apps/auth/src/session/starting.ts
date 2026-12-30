@@ -242,6 +242,8 @@ function decide<S extends Stands>(
   live: S | undefined,
   body: Session.StartBody,
   now: number,
+  /** Its budget was spent, and whoever starts it has just given it more (budget/starts). */
+  funded = false,
 ): Decision<S> | AsksComputer<S> {
   if (body.fresh) {
     // Any live session, one still starting too: one whose runner never answered is renewed, not
@@ -268,7 +270,9 @@ function decide<S extends Stands>(
   if (
     Session.waitsOnBudget(live) ||
     Session.waitsOnKey(live) ||
-    (Session.stoppedAsleep(live) &&
+    // One that spent its budget and fell asleep was stopped by that too, though no wake has been refused yet to say so.
+    ((Session.stoppedAsleep(live) ||
+      (funded && live.state === "asleep" && live.waitsUntil === null)) &&
       goneAsleep(live) === undefined &&
       (live.place !== "codespace" || startsHere(live, body.runner)))
   ) {
