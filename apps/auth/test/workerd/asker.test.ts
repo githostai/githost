@@ -476,7 +476,9 @@ describe("the one that asked", () => {
     const why = "stopped, and can't go on by itself: ran out of budget";
     await makeAsker(ACCOUNTS.stranger);
     const said = await tell(Date.now(), why);
-    expect(said).toContain("mona/scout has stopped. You wrote to it");
+    expect(said).toContain(
+      "mona/scout has stopped. You wrote to it or gave it work",
+    );
     expect(said).not.toContain("budget");
   });
 

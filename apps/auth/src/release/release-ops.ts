@@ -49,8 +49,13 @@ const FORMULA_URL =
 /** The signed list of the versions a computer may take by itself (./runner-list.ts). */
 const RUNNER_LIST_URL =
   "https://raw.githubusercontent.com/githostai/homebrew-tap/HEAD/runner-versions.txt";
-/** The key that signs it: 32 bytes in base64. Undefined, no list is read and no computer is offered any. */
-const RUNNER_LIST_KEY: string | undefined = undefined;
+/** The key that signs it: 32 bytes in base64. */
+const RUNNER_LIST_KEY = "GbSsUXuyII3dPGwyYNZp6O6/nANuKMPAM8nLvf9UCA4=";
+/**
+ * Whether administrators are told when the list can't be used. Not until a page can turn updating by itself on
+ * (githost/githost#1182): until then it would be news of something they can't have. The log says it either way.
+ */
+const RUNNER_LIST_TELLS: boolean = false;
 /** How long between reads, and before the first. */
 const READ_EVERY_MS = 24 * 3_600_000;
 /** How long between reads of the newest githost-runner: a release may be the mend somebody is waiting for. */
@@ -240,10 +245,14 @@ const keepListTold = (
   told: RunnerListTold.ListTold,
 ): Query<{ key: string }[]> => SignInD1.upsertSettingQuery(LIST_TOLD, told);
 
-/** Read the signed list, and keep what came of it, and what to tell of that. Three subrequests. */
+/**
+ * Read the signed list, and keep what came of it, and what to tell of that: `told` is what administrators have been
+ * told, undefined where they aren't. Three subrequests. Each read leaves a line in the log, a good one too, so a log
+ * without any says it isn't being read.
+ */
 async function hearRunnerList(
   signin: Reads,
-  told: RunnerListTold.ListTold,
+  told: RunnerListTold.ListTold | undefined,
   key: string,
   now: number,
 ): Promise<void> {
@@ -258,8 +267,15 @@ async function hearRunnerList(
     );
   await SignInD1.write(SignInD1.writer(signin), [
     SignInD1.keepRunnerListQuery(held, rest),
-    keepListTold(RunnerListTold.toldAfter(rest.fault, told, now)),
+    ...(told === undefined
+      ? []
+      : [keepListTold(RunnerListTold.toldAfter(rest.fault, told, now))]),
   ]);
+  // Once it's kept, so a good line never stands for a list that wasn't.
+  if (rest.fault === undefined)
+    console.log(
+      `releases: githost-runner's signed list: ${held === undefined ? "none yet" : `number ${String(held.number)}`}`,
+    );
 }
 
 /**
@@ -271,7 +287,8 @@ async function hearRunner(
   env: Bindings,
   rows: readonly SettingRow[],
   now: number,
-  key: string | undefined,
+  key: string,
+  tells: boolean,
 ): Promise<void> {
   const known = runnerKnown(rows);
   const text = await readPublic(FORMULA_URL, "text/plain");
@@ -284,12 +301,19 @@ async function hearRunner(
       newest: newest ?? known.newest,
     }),
   ]);
-  if (key === undefined) return;
   try {
-    await hearRunnerList(env.signin, listTold(rows), key, now);
+    await hearRunnerList(
+      env.signin,
+      tells ? listTold(rows) : undefined,
+      key,
+      now,
+    );
   } catch (error) {
     console.warn(
-      failureLine("releases: githost-runner's list wasn't kept", error),
+      failureLine(
+        "releases: githost-runner's signed list: it wasn't kept",
+        error,
+      ),
     );
   }
 }
@@ -414,13 +438,15 @@ async function tellOfList(
 
 /**
  * One run of the cron: at most RELEASES_COST subrequests. How many administrators it told. `own` is this
- * build's releases, and `listKey` signs the list of githost-runner's; a test gives its own.
+ * build's releases, `listKey` signs the list of githost-runner's, and `listTells` is whether administrators hear of
+ * a fault in it; a test gives its own.
  */
 async function followReleases(
   env: Bindings,
   now: number,
   own: readonly Release[] = OWN,
-  listKey: string | undefined = RUNNER_LIST_KEY,
+  listKey: string = RUNNER_LIST_KEY,
+  listTells: boolean = RUNNER_LIST_TELLS,
 ): Promise<number> {
   const rows = await query(env.signin, SignInD1.settingsQuery());
   // Nobody runs this githost yet, so nobody could have said no.
@@ -449,12 +475,12 @@ async function followReleases(
   }
   if (!isReading(rows)) return 0;
   const told = listTold(rows);
-  if (told.telling !== undefined)
+  if (listTells && told.telling !== undefined)
     return await tellOfList(env, told, told.telling);
   // One read a run, so a run costs no more than it did; the other waits for the next, two minutes on.
   if (now >= known.next) await hear(env, known, own, now);
   else if (now >= runnerKnown(rows).next)
-    await hearRunner(env, rows, now, listKey);
+    await hearRunner(env, rows, now, listKey, listTells);
   return 0;
 }
 
@@ -539,6 +565,7 @@ export {
   RETRY_MS,
   RUNNER_EVERY_MS,
   RUNNER_LIST_KEY,
+  RUNNER_LIST_TELLS,
   RUNNER_LIST_URL,
   TOLD_PAGE,
   followReleases,

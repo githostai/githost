@@ -33,11 +33,12 @@ const KEPT = 50;
 const FRESH_MS = 3 * 3_600_000;
 
 /**
- * Versions that never go out, whatever a list says, and the lowest number a list may have. When a version is taken
- * back, add it here, and raise the number to that of the list that says so.
+ * Versions that never go out, whatever a list says, and the lowest number a list may have: that of the newest list
+ * when this was last changed. When a version is taken back, add it here, and raise the number to that of the list
+ * that says so.
  */
 const WITHDRAWN: readonly string[] = [];
-const NUMBER_FLOOR = 1;
+const NUMBER_FLOOR = 3;
 
 const TARGETS = [
   "aarch64-apple-darwin.tar.gz",
@@ -434,6 +435,7 @@ export {
   KEPT,
   LIST_MAX,
   NOTHING_KEPT,
+  NUMBER_FLOOR,
   PURPOSE,
   TARGETS,
   WAIT_MS,
