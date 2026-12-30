@@ -181,7 +181,7 @@ async function whoCanGetIn(a: ToolArgs, ctx: ToolContext): Promise<ToolResult> {
     const rest = on.length - Math.min(on.length, SAID);
     const said = [
       ...on.slice(0, SAID).map((x) => x.login),
-      ...(rest > 0 ? [String(rest) + " others"] : []),
+      ...(rest > 0 ? [String(rest) + (rest === 1 ? " other" : " others")] : []),
       ...(off > 0 ? [String(off) + " that can't use it now"] : []),
       ...(more > 0 ? [String(more) + " not on this page"] : []),
     ];

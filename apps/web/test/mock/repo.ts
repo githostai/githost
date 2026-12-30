@@ -2576,6 +2576,13 @@ const ciLiveJobs = [
 ];
 /** Where a refused job says the limit is raised, as the test last said it (`__billing`): this githost's own address. */
 let ciBilling = "";
+/** Why it was refused, as repo writes it on the job and on its annotation alike. */
+const ciRefusal = () => ({
+  title: "Not started: this month's machine limit is reached",
+  summary:
+    "acceptance's cloud machines have reached their limit for the month. Billing, for acceptance: " +
+    ciBilling,
+});
 /** Run 14's one job, which the month's limit on machines kept from starting. */
 const ciRefused = () =>
   ciCheck(26, {
@@ -2585,12 +2592,9 @@ const ciRefused = () =>
     name: "publish",
     conclusion: "failure",
     output: {
-      title: "Not started: this month's machine limit is reached",
-      summary:
-        "acceptance's cloud machines have reached their limit for the month. Billing, for acceptance: " +
-        ciBilling,
+      ...ciRefusal(),
       text: null,
-      annotations: 0,
+      annotations: 1,
       annotationsDropped: 0,
     },
   });
@@ -2863,6 +2867,29 @@ function ciAnswer(url: URL): Response | undefined {
       total: 9,
       dropped: 0,
     });
+  // The refused job's: why, as repo writes it beside the job's own output.
+  if (p === "/ci/checks/26/annotations") {
+    const { title, summary } = ciRefusal();
+    return json({
+      items: [
+        {
+          ...ciLintNote,
+          checkId: 26,
+          annotationId: 1,
+          path: ".github",
+          startLine: 1,
+          endLine: 1,
+          level: "failure",
+          title,
+          message: summary,
+        },
+      ],
+      next: null,
+      headOid: CI_HEAD,
+      total: 1,
+      dropped: 0,
+    });
+  }
   const job = /^\/ci\/(jobs|checks)\/(\d+)$/.exec(p);
   if (job !== null) {
     const id = Number(job[2]);

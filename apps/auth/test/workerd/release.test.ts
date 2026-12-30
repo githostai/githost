@@ -18,6 +18,7 @@ import {
   RETRY_MS,
   RUNNER_EVERY_MS,
   RUNNER_LIST_KEY,
+  RUNNER_LIST_TELLS,
   RUNNER_LIST_URL,
   TOLD_PAGE,
   followReleases,
@@ -28,7 +29,7 @@ import {
 } from "../../src/release/release-ops.ts";
 import type { Release } from "../../src/release/release.ts";
 import {
-  NOTHING_KEPT,
+  NUMBER_FLOOR,
   offered,
   PURPOSE,
   TARGETS,
@@ -59,6 +60,8 @@ const at = (version: string, since?: string): Release => ({
   security: since === undefined ? undefined : { since },
 });
 const ONE = [at("1.0.0")];
+/** The number of a list githost takes, wherever the lowest one is. */
+const NEXT = NUMBER_FLOOR + 1;
 /** The first of a test's own administrators: Inboxes keep what they were sent across tests. */
 let first = 19_000;
 /** What GitHub answers, and every request it was sent. */
@@ -70,8 +73,10 @@ let formulaAsked = 0;
 /** What it answers for the signed list of githost-runner's versions, and how often that was asked for. */
 let list: () => Response;
 let listAsked = 0;
-/** What `list` is signed with; undefined, as on a githost with no key to check it by. */
-let listKey: string | undefined;
+/** The key it's checked with. */
+let listKey: string;
+/** Whether administrators hear of a fault in it. */
+let listTells = true;
 
 const publish = (...releases: readonly Release[]): void => {
   answer = () => Response.json({ releases });
@@ -91,6 +96,7 @@ async function run(
     now,
     own,
     listKey,
+    listTells,
   );
 }
 
@@ -105,6 +111,54 @@ async function heard(i: number): Promise<unknown[]> {
   );
 }
 
+const base64 = (bytes: ArrayBuffer): string =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes)));
+
+/** A key of the test's own, and lists signed with it, each of one version. */
+async function signer(): Promise<{
+  readonly key: string;
+  readonly signed: (number: number, version: string) => Promise<string>;
+}> {
+  const pair = await crypto.subtle.generateKey("Ed25519", true, [
+    "sign",
+    "verify",
+  ]);
+  if (!("privateKey" in pair)) throw new Error("no pair");
+  const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+  if (!(raw instanceof ArrayBuffer)) throw new Error("no bytes");
+  const signed = async (number: number, version: string): Promise<string> => {
+    const files = Object.fromEntries(
+      TARGETS.map((t) => [`githost-runner-${version}-${t}`, "0".repeat(64)]),
+    );
+    const body = `${PURPOSE}\n${JSON.stringify({
+      number,
+      versions: [
+        {
+          version,
+          commit: "c".repeat(40),
+          formula: "f".repeat(64),
+          files,
+          taken_back: false,
+        },
+      ],
+    })}`;
+    const by = await crypto.subtle.sign(
+      "Ed25519",
+      pair.privateKey,
+      new TextEncoder().encode(body),
+    );
+    return base64(by) + "\n" + body;
+  };
+  return { key: base64(raw), signed };
+}
+
+/** The lines an administrator was sent. */
+const titles = async (i: number): Promise<readonly string[]> =>
+  (await heard(i)).map((body) => {
+    const subject: unknown = Reflect.get(Object(body), "subject");
+    return String(Reflect.get(Object(subject), "title"));
+  });
+
 describe("hearing of a newer githost", () => {
   beforeEach(async () => {
     first += 100;
@@ -112,7 +166,8 @@ describe("hearing of a newer githost", () => {
     formulaAsked = 0;
     list = () => new Response("404: Not Found", { status: 404 });
     listAsked = 0;
-    listKey = undefined;
+    listKey = RUNNER_LIST_KEY;
+    listTells = true;
     formula = () => new Response('  version "0.9.12"\n');
     publish(at("1.0.0"));
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -146,6 +201,7 @@ describe("hearing of a newer githost", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("first asks a day after somebody could say no, then once a day, and says nothing of itself", async () => {
@@ -215,57 +271,112 @@ describe("hearing of a newer githost", () => {
     expect(formulaAsked).toBe(1);
   });
 
-  // Until the key its list is signed with is in this source, no computer is offered anything (githost#1182). Whoever
-  // puts it in changes this test, and means to.
-  it("with the key it has now, reads no list and has nothing to offer any computer", async () => {
-    expect(RUNNER_LIST_KEY).toBeUndefined();
+  // The key githost has, by its fingerprint. Whoever changes the key changes this too, and means to.
+  it("checks the list with the key whoever makes releases signs it with, and tells administrators nothing of it yet", async () => {
+    const bytes = Uint8Array.from(atob(RUNNER_LIST_KEY), (c) =>
+      c.charCodeAt(0),
+    );
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    expect(
+      [...new Uint8Array(digest)]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join(""),
+    ).toBe("c10caf80841f89cea42137278060a275f7ee433ecc61e15bb26f1f81031ad54b");
+    expect(RUNNER_LIST_TELLS).toBe(false);
+  });
+
+  it("while administrators aren't told, keeps and logs a list it can't use, and tells them once they are", async () => {
+    const { key, signed } = await signer();
+    const wrong = (await signed(NEXT, "0.9.14")).replace("0.9.14", "0.9.15");
+    const right = await signed(NEXT, "0.9.14");
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    const said = vi.spyOn(console, "log").mockReturnValue();
+    const lines = (spy: typeof warned | typeof said): readonly string[] =>
+      spy.mock.calls
+        .map((args) => String(args[0]))
+        .filter((line) => line.includes("signed list"));
+    let t = T0 + DAY + 120_000;
+    const hour = async (): Promise<number> => {
+      t += RUNNER_EVERY_MS;
+      await run(t);
+      let told = 0;
+      for (let n = await run(t); n > 0; n = await run(t)) told += n;
+      return told;
+    };
+    listKey = key;
+    listTells = false;
+    await run(T0);
+    await run(T0 + DAY);
+    // Every read has its line in the log, so a log without one says nobody is reading: here, there's no list yet.
+    expect(await hour()).toBe(0);
+    expect(lines(said)).toEqual([
+      "releases: githost-runner's signed list: none yet",
+    ]);
+    list = () => new Response(wrong);
+    // Longer than a fault that may pass by itself is given.
+    for (let i = 0; i < 4; i++) expect(await hour()).toBe(0);
+    expect(await titles(0)).toEqual([]);
+    expect(lines(warned)).toEqual(
+      Array(4).fill(
+        "releases: githost-runner's signed list: its signature is wrong",
+      ),
+    );
+    const kept = await keptRunnerList(reads(env.signin));
+    expect(kept).toMatchObject({ held: undefined, versions: [] });
+    expect(kept.fault?.refused).toBe("its signature is wrong");
+    list = () => new Response(right);
+    expect(await hour()).toBe(0);
+    expect(lines(said)[1]).toBe(
+      `releases: githost-runner's signed list: number ${String(NEXT)}`,
+    );
+    // Told from now on: not of the fault that's over, and once of one that was there already.
+    list = () => new Response(wrong);
+    expect(await hour()).toBe(0);
+    listTells = true;
+    expect(await hour()).toBe(ADMINS);
+    expect(await hour()).toBe(0);
+    const now = await titles(0);
+    expect(now).toHaveLength(1);
+    expect(now[0]).toContain("its signature is wrong");
+  });
+
+  // What a mended list rests on: the very same bytes again, after a fault.
+  it("takes the same list back after a wrong one, and no version starts its day's wait again", async () => {
+    const { key, signed } = await signer();
+    const right = await signed(NEXT, "0.9.14");
+    listKey = key;
+    listTells = false;
+    list = () => new Response(right);
     let t = T0 + DAY + 120_000;
     await run(T0);
     await run(T0 + DAY);
-    for (let day = 0; day < 3; day++) {
-      await run(t);
-      t += DAY;
-    }
-    expect(formulaAsked).toBeGreaterThan(0);
-    expect(listAsked).toBe(0);
+    await run(t);
+    const before = await keptRunnerList(reads(env.signin));
+    expect(before.seen).toMatchObject([{ version: "0.9.14", at: t }]);
+    list = () => new Response(right.replace("0.9.14", "0.9.15"));
+    for (let i = 0; i < 2; i++) await run((t += RUNNER_EVERY_MS));
+    list = () => new Response(right);
+    await run((t += RUNNER_EVERY_MS));
+    const after = await keptRunnerList(reads(env.signin));
+    expect(after).toEqual({ ...before, readAt: t });
+  });
+
+  it("has nothing to offer any computer from a list older than the one it was built with", async () => {
+    const { key, signed } = await signer();
+    const older = await signed(NUMBER_FLOOR - 1, "0.9.14");
+    listKey = key;
+    list = () => new Response(older);
+    await run(T0);
+    await run(T0 + DAY);
+    await run(T0 + DAY + 120_000);
+    expect(listAsked).toBe(1);
     const kept = await keptRunnerList(reads(env.signin));
-    expect(kept).toEqual(NOTHING_KEPT);
-    expect(offered("0.0.1", kept, t)).toBeUndefined();
+    expect(kept).toMatchObject({ held: undefined, versions: [] });
+    expect(offered("0.0.1", kept, T0 + DAY + 120_000)).toBeUndefined();
   });
 
   it("reads the signed list of githost-runner's versions with its formula, and an older one never takes its place", async () => {
-    const pair = await crypto.subtle.generateKey("Ed25519", true, [
-      "sign",
-      "verify",
-    ]);
-    if (!("privateKey" in pair)) throw new Error("no pair");
-    const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
-    if (!(raw instanceof ArrayBuffer)) throw new Error("no bytes");
-    const base64 = (b: ArrayBuffer) =>
-      btoa(String.fromCharCode(...new Uint8Array(b)));
-    const signed = async (number: number, version: string) => {
-      const files = Object.fromEntries(
-        TARGETS.map((t) => [`githost-runner-${version}-${t}`, "0".repeat(64)]),
-      );
-      const body = `${PURPOSE}\n${JSON.stringify({
-        number,
-        versions: [
-          {
-            version,
-            commit: "c".repeat(40),
-            formula: "f".repeat(64),
-            files,
-            taken_back: false,
-          },
-        ],
-      })}`;
-      const by = await crypto.subtle.sign(
-        "Ed25519",
-        pair.privateKey,
-        new TextEncoder().encode(body),
-      );
-      return base64(by) + "\n" + body;
-    };
+    const { key, signed } = await signer();
     const kept = async () => await keptRunnerList(reads(env.signin));
     let t = T0 + DAY + 120_000;
     const hour = async () => {
@@ -276,28 +387,28 @@ describe("hearing of a newer githost", () => {
     };
     await run(T0);
     await run(T0 + DAY);
+    listKey = key;
     await run(t);
-    // With no key there's nothing to check one by, so none is read.
-    expect(listAsked).toBe(0);
-    listKey = base64(raw);
-    await hour();
     expect(listAsked).toBe(1);
     expect(await kept()).toMatchObject({ held: undefined, fault: undefined });
-    const [two, three] = [await signed(2, "0.9.13"), await signed(3, "0.9.14")];
-    list = () => new Response(two);
+    const [older, newer] = [
+      await signed(NEXT, "0.9.13"),
+      await signed(NEXT + 1, "0.9.14"),
+    ];
+    list = () => new Response(older);
     await hour();
     expect(await kept()).toMatchObject({
-      held: { number: 2 },
+      held: { number: NEXT },
       readAt: t,
       versions: [{ version: "0.9.13" }],
     });
-    list = () => new Response(three);
+    list = () => new Response(newer);
     await hour();
     const newest = await kept();
-    expect(newest).toMatchObject({ held: { number: 3 }, readAt: t });
+    expect(newest).toMatchObject({ held: { number: NEXT + 1 }, readAt: t });
     for (const answered of [
-      () => new Response(two),
-      () => new Response(three.replace("0.9.14", "0.9.15")),
+      () => new Response(older),
+      () => new Response(newer.replace("0.9.14", "0.9.15")),
       () => new Response("no", { status: 503 }),
       () => new Response("gone", { status: 404 }),
     ]) {
@@ -314,46 +425,49 @@ describe("hearing of a newer githost", () => {
       expect(await runner()).toBe("0.9.12");
     }
     // Every administrator hears of each once, the last of them as the first.
-    const lines = async (i: number) =>
-      (await heard(i)).map((body) => {
-        const subject: unknown = Reflect.get(Object(body), "subject");
-        return String(Reflect.get(Object(subject), "title"));
-      });
-    const all = await lines(0);
+    const all = await titles(0);
     expect(all).toHaveLength(4);
     for (const [i, why] of [
-      "its number, 2, is lower than 3",
+      `its number, ${String(NEXT)}, is lower than ${String(NEXT + 1)}`,
       "its signature is wrong",
       "GitHub didn't give it",
       "it isn't there",
     ].entries())
       expect(all[i]).toContain(why);
-    expect(await lines(ADMINS - 1)).toEqual(all);
+    expect(await titles(ADMINS - 1)).toEqual(all);
     // Right again: once.
-    list = () => new Response(three);
+    list = () => new Response(newer);
     await hour();
     await hour();
-    const since = (await lines(0)).slice(4);
+    const since = (await titles(0)).slice(4);
     expect(since).toHaveLength(1);
     expect(since[0]).toContain("can use the list");
     // Two reads at once: the one that decided from an older list writes last, and changes nothing.
     await write(writer(reads(env.signin)), [
-      keepRunnerListQuery({ number: 2, digest: "0".repeat(64) }, {}),
+      keepRunnerListQuery({ number: NEXT, digest: "0".repeat(64) }, {}),
     ]);
     await write(writer(reads(env.signin)), [
-      keepRunnerListQuery({ number: 3, digest: "0".repeat(64) }, {}),
+      keepRunnerListQuery({ number: NEXT + 1, digest: "0".repeat(64) }, {}),
     ]);
     expect((await kept()).held).toEqual(newest.held);
     // The list can't be kept at all: the newest version is, and neither is read again before its hour.
     formula = () => new Response('  version "0.9.14"\n');
     await env.signin.exec("ALTER TABLE runner_list RENAME TO runner_list_away");
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    const said = vi.spyOn(console, "log").mockReturnValue();
     await hour();
+    // The log says so, and never that the list was read well.
+    expect(said).not.toHaveBeenCalled();
+    expect(warned).toHaveBeenCalledOnce();
+    expect(String(warned.mock.calls[0]?.[0])).toContain(
+      "signed list: it wasn't kept",
+    );
     expect(await runner()).toBe("0.9.14");
     const [formulas, lists] = [formulaAsked, listAsked];
     await run(t + 60_000);
     expect([formulaAsked, listAsked]).toEqual([formulas, lists]);
     await env.signin.exec("ALTER TABLE runner_list_away RENAME TO runner_list");
-    list = () => new Response(three);
+    list = () => new Response(newer);
     await hour();
     expect(await kept()).toMatchObject({
       versions: [{ version: "0.9.14" }],
