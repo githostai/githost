@@ -163,6 +163,8 @@ export interface Missed {
   readonly short?: string | undefined;
   /** githost couldn't see whether there is any. */
   readonly isUnsure?: true | undefined;
+  /** It waits for room in the owner's storage, so its page links to where that is shown. */
+  readonly needsRoom?: true | undefined;
 }
 
 const MISSED: Readonly<

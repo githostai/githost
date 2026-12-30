@@ -2,9 +2,15 @@
 // owner's Account and refused or shed before anything else, each call on to the runner's queue or
 // the agent's Account on the runner's seal, main's wire on the way back, and the input checked and
 // bounded before it crosses.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Credential from "@githost/auth/credential";
-import { fakeWorld, type Answer, type FakeWorld, type Sent } from "./fakes.ts";
+import {
+  fakeWorld,
+  runnerSeal,
+  type Answer,
+  type FakeWorld,
+  type Sent,
+} from "./fakes.ts";
 import { contentDigest } from "@githost/lib/content-digest";
 import { call, stated } from "./http.ts";
 
@@ -12,7 +18,11 @@ const OWNER = 9;
 /** Who added it: not its owner, as an organization's isn't. */
 const ADDER = 12;
 const RUNNER = "rn-1";
-const SEAL = "runner-seal";
+/** The seal auth answers its credential with: made for each test, as one lasts a minute. */
+let SEAL = "";
+beforeEach(async () => {
+  SEAL = await runnerSeal(RUNNER, OWNER);
+});
 const CREDENTIAL = Credential.mint("n", OWNER);
 const AUTH = "Bearer " + CREDENTIAL;
 const JOB = "0123456789abcdef";
