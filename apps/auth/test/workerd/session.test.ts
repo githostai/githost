@@ -6888,6 +6888,27 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     },
   );
 
+  it("while its restart never ends, is waited for half an hour and no longer (githost#1185)", async () => {
+    const id = await spentAsleep();
+    await fundToStart();
+    await start({ model: "claude-haiku-5-5", resume: true });
+    const waits = (): Promise<number> =>
+      inAccount(AGENT, (c) => QueueSql.messages(c.sql, "budget/starts").length);
+    await minuteOver();
+    expect(await waits()).toBe(1);
+    await inAccount(AGENT, (c) => {
+      expect(SessionSql.select(c.sql, { accountId: AGENT, id })?.state).toBe(
+        "stopping",
+      );
+      c.sql.exec(
+        "UPDATE actor_queue SET payload = json_set(payload, '$.at', ?) WHERE type = 'budget/starts'",
+        Date.now() - 31 * 60_000,
+      );
+    });
+    await minuteOver();
+    expect(await waits()).toBe(0);
+  });
+
   it("where that start never comes, hears of its money a minute later, which wakes it (githost#1185)", async () => {
     await spentAsleep();
     await fundToStart();
