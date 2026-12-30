@@ -651,6 +651,14 @@ const AUTH_CALLS: readonly AuthCall[] = [
   // A repository.
   {
     ...repo(personRepo),
+    route: "GET /",
+    path: "/",
+    purpose: null,
+    sealed: { bare: person },
+    status: 200,
+  },
+  {
+    ...repo(personRepo),
     route: "GET /refs/branches",
     path: "/refs/branches?name=main",
     purpose: null,
