@@ -220,6 +220,15 @@ export default async function walk(w: Walk): Promise<void> {
     await press(row(title).getByRole("link", { name: /^Look at it/ }));
     await page.waitForURL(`**/pull/${String(number)}`);
     await four(`${name}-page`);
+    if (name === "fair-band") {
+      const rows = flat(await page.locator(".station-card").innerText());
+      check(
+        "the card says the conflict, and who asked for changes",
+        rows.includes("Conflicts with main") &&
+          rows.includes("You asked for changes"),
+        rows.slice(0, 500),
+      );
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     const button = page.getByRole("button", { name: `Ask ${name} to rebase` });
     await button.scrollIntoViewIfNeeded();

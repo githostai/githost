@@ -288,6 +288,21 @@ export const merges = (): {
     can: no("Has conflicts with main."),
   },
   {
+    title: "Conflicts, and changes asked for",
+    note: "danger: the heading says the conflict, and the review's row says who asked for changes",
+    pull: pull({
+      mergeable: false,
+      mergeable_state: "dirty",
+      conflicts: ["docs/api.md"],
+      waiting_on: { kind: "author", logins: ["builder-7"] },
+    }),
+    reviews: [
+      review(sam, "CHANGES_REQUESTED"),
+      review(rhea, "CHANGES_REQUESTED"),
+    ],
+    can: no("Has conflicts with main."),
+  },
+  {
     title: "Merged",
     note: "done",
     pull: pull({
