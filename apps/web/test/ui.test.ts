@@ -33,6 +33,7 @@ import {
   TOKEN_SESSION,
   mockAuth,
 } from "./mock/auth-worker.ts";
+import { noneRefused } from "./mock/judged-worker.ts";
 import { mockRepo, seedDirectory } from "./mock/repo-worker.ts";
 import { CONNECTED, gotOut, OPEN_IN_WEBKIT, unheld } from "./page-wall.ts";
 
@@ -434,9 +435,13 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-  await server?.dispose();
-  // The Workers' persisted state (DO and R2 storage): runs left behind fill the disk.
-  rmSync(state, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    if (server !== undefined) await noneRefused(server);
+  } finally {
+    await server?.dispose();
+    // The Workers' persisted state (DO and R2 storage): runs left behind fill the disk.
+    rmSync(state, { recursive: true, force: true, maxRetries: 3 });
+  }
 });
 
 /** The status `path` answers a signed-in reader, unredirected. */

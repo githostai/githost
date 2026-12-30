@@ -11,6 +11,8 @@
 // - CODE_ONLY=1 stops the copy once the code is here: a project with thousands of pull requests would use up an hour of
 //   what GitHub gives githost.
 // - SHARE=1, for a project of a gigabyte or so, wants the page to say how much of the code has arrived, more than once.
+// - OLDER=1 then asks for the files in Git LFS that only older commits use, and wants every one of the project's here. Each
+//   download counts against what GitHub gives the project's owner, so choose a project with a few small ones.
 // - LEAVE=1 leaves the copy to go on by itself once the code is here. HERE=<that repository> looks at it later, and deletes
 //   it once all of it came.
 import { execFile } from "node:child_process";
@@ -24,6 +26,7 @@ import type { LiveWalk } from "./live.ts";
 const run = promisify(execFile);
 const FROM = process.env["FROM"] ?? "sindresorhus/yocto-queue";
 const CODE_ONLY = process.env["CODE_ONLY"] === "1";
+const OLDER = process.env["OLDER"] === "1";
 const LEAVE = process.env["LEAVE"] === "1";
 const SHARE = process.env["SHARE"] === "1";
 const WAIT = Number(process.env["WAIT"] ?? "20");
@@ -262,8 +265,11 @@ export default async function walk({
         check("a whole clone of it is complete", false);
       }
     };
-    /** The files in Git LFS that the clone's default branch points to, each asked of githost as git-lfs does. */
-    const compareFiles = async (): Promise<void> => {
+    /** The files in Git LFS that `commits` point to, each asked of githost as git-lfs does. */
+    const compareFiles = async (
+      whose: string,
+      commits: readonly string[],
+    ): Promise<void> => {
       const { stdout } = await run(
         "git",
         [
@@ -273,7 +279,7 @@ export default async function walk({
           "-h",
           "-E",
           "^(oid sha256:|size )",
-          "HEAD",
+          ...commits,
         ],
         { maxBuffer: 1 << 28 },
       ).catch(() => ({ stdout: "" }));
@@ -326,7 +332,7 @@ export default async function walk({
         if (hash.digest("hex") === at(object, "oid")) right++;
       }
       check(
-        "each file its default branch keeps in Git LFS is here, and is what its pointer says",
+        `each file ${whose} in Git LFS is here, and is what its pointer says`,
         right === asked.length,
         `${String(right)} of ${String(asked.length)}`,
       );
@@ -379,7 +385,33 @@ export default async function walk({
       );
     if (!CODE_ONLY && !LEAVE)
       check("it all came", heading === "Copied from GitHub", heading);
-    if (compared && !CODE_ONLY && !LEAVE) await compareFiles();
+    if (compared && !CODE_ONLY && !LEAVE)
+      await compareFiles("its default branch keeps", ["HEAD"]);
+    if (compared && OLDER) {
+      step("asks for the older large files");
+      await page.reload();
+      await shot("4-older-there", true);
+      const press = page.getByRole("button", { name: "Bring them too" });
+      const from = Date.now();
+      await press.click();
+      while (Date.now() - from < WAIT * 60_000) {
+        heading = await title.innerText();
+        if (heading === "Copied from GitHub" && (await press.count()) === 0)
+          break;
+        await page.waitForTimeout(1000);
+      }
+      console.log(
+        `  ${String(Math.round((Date.now() - from) / 1000))} s after the press: ${heading}`,
+      );
+      await shot("4-older-here", true);
+      const { stdout } = await run("git", [
+        "-C",
+        join(dir, "clone"),
+        "rev-list",
+        "--all",
+      ]);
+      await compareFiles("its whole history keeps", stdout.trim().split("\n"));
+    }
     // What it says of a copy that failed is what there is to learn from it, so the repository stays then.
     keep = LEAVE || !compared;
     if (!compared)

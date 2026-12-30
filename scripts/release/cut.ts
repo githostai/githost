@@ -6,6 +6,13 @@
 //   node scripts/release/cut.ts watch <run>                   waits for a run, and starts again what GitHub had no machine for
 //   node scripts/release/cut.ts check <version> <notes.md> [<run>]    everything publish asks of a draft, and nothing changed
 //   node scripts/release/cut.ts publish <version> <notes.md> [<run>]  publishes it, and tries what's published
+//   node scripts/release/cut.ts first [<old list> <its public key>]   begins a list, or a new key's from the old one's
+//   node scripts/release/cut.ts list <version>                lists a release that's out and isn't listed
+//   node scripts/release/cut.ts list                          publishes the last list signed again, where that failed
+//   node scripts/release/cut.ts take-back <version>           no computer moves to it by itself from then on
+//
+// `publish`, `list` and `take-back` change the signed list (list.ts), and take RUNNER_LIST: the folder with its key, `key`, and the last list
+// signed, `list`. What's published is a copy of that one, and never where the next one starts from.
 //
 // The last <run> is for a trial that was wrong when the archives aren't: one of release.yml's that tried the same
 // archives again (`-f tries=`), with the trial mended, and passed.
@@ -13,16 +20,41 @@
 // It works through `gh`, signed in as somebody who can write to githostai/githost and githostai/homebrew-tap.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  archiveOf,
+  TARGETS,
+  type RunnerList,
+} from "../../apps/auth/src/release/runner-list.ts";
 import { mattering } from "./formula.ts";
+import {
+  type Entry,
+  formulaSum,
+  keyIn,
+  readList,
+  takeBack,
+  withRelease,
+  writeList,
+  type ListKey,
+} from "./list.ts";
 
 const REPO = "githostai/githost";
 const TAP = "githostai/homebrew-tap";
 /** The formula people have now. */
 const TAPPED = `repos/${TAP}/contents/Formula/githost-runner.rb`;
+/** The signed list, where githost reads it. */
+const LISTED = `repos/${TAP}/contents/runner-versions.txt`;
 /** Six archives, their sums, the commit they're built from, the formula and the two install scripts. */
 const FILES = 11;
 /** GitHub's caches of the tap's formula, which the install scripts read, keep it five minutes, each its own. */
@@ -64,6 +96,142 @@ function run(
 }
 const gh = (...args: string[]): string => run("gh", args);
 const git = (...args: string[]): string => run("git", args);
+
+/** A PUT or PATCH with a body, by GitHub's API. */
+function send(method: string, path: string, body: object): string {
+  return run("gh", ["api", "-X", method, path, "--input", "-"], {
+    input: JSON.stringify(body),
+  });
+}
+
+/** GitHub's record of a build, as `gh attestation verify` gives it once it has checked its signature. */
+interface Attested {
+  readonly verificationResult?: {
+    readonly signature?: {
+      readonly certificate?: { readonly sourceRepositoryDigest?: string };
+    };
+    readonly statement?: {
+      /** The files of that one build. */
+      readonly subject?: readonly {
+        readonly name?: string;
+        readonly digest?: { readonly sha256?: string };
+      }[];
+    };
+  };
+}
+
+/**
+ * Refuses a release unless one of GitHub's signed records says that `main`'s release.yml built all of `files` (each
+ * sum, by its name) together, and what it was built from is on our own `main`. A release's own sums only say that its
+ * files agree with each other. And GitHub finds a record by a file's contents: asked file by file, an older version's
+ * archives under this one's names would each have a good one.
+ */
+function builtByUs(
+  builtFrom: string,
+  files: Readonly<Record<string, string>>,
+  commit: string,
+): void {
+  if (/github\.com/i.test(git("remote", "get-url", "origin")))
+    throw new Error("origin is GitHub's copy, and this asks our own");
+  const records = JSON.parse(
+    gh(
+      ...["attestation", "verify", builtFrom, "-R", REPO, "--format", "json"],
+      ...["--source-ref", "refs/heads/main"],
+      ...["--signer-workflow", `${REPO}/.github/workflows/release.yml`],
+    ),
+  ) as Attested[];
+  const ours = records.find(({ verificationResult }) => {
+    const built = verificationResult?.statement?.subject ?? [];
+    return Object.entries(files).every(([name, sum]) => {
+      const named = built.filter((f) => f.name === name);
+      return named.length === 1 && named[0]?.digest?.sha256 === sum;
+    });
+  });
+  if (ours === undefined)
+    throw new Error("no record says that these files were built together");
+  // The commit release.yml itself was read from.
+  const workflow =
+    ours.verificationResult?.signature?.certificate?.sourceRepositoryDigest ??
+    "";
+  git("fetch", "--quiet", "origin", "refs/heads/main");
+  const main = git("rev-parse", "FETCH_HEAD");
+  for (const each of [commit, workflow]) {
+    if (!/^[0-9a-f]{40}$/.test(each))
+      throw new Error("the record doesn't say which commit it's from");
+    const there = spawnSync("git", ["merge-base", "--is-ancestor", each, main]);
+    if (there.status !== 0) throw new Error(`${each} isn't on our own main`);
+  }
+}
+
+interface Lister {
+  readonly key: ListKey;
+  readonly last: RunnerList;
+  readonly file: string;
+}
+
+async function listFolder(): Promise<{ key: ListKey; file: string }> {
+  const folder = process.env["RUNNER_LIST"];
+  if (folder === undefined || folder === "")
+    throw new Error("RUNNER_LIST names no folder with the list's key");
+  return { key: await keyIn(join(folder, "key")), file: join(folder, "list") };
+}
+
+/** The key and the last list signed, both read before anything goes out. */
+async function lister(): Promise<Lister> {
+  const { key, file } = await listFolder();
+  // Never taken for a list that hasn't begun: beginning again would lose what was taken back.
+  if (!existsSync(file))
+    throw new Error(
+      `${file} is missing: put back the copy you keep of it, or begin a list with "first"`,
+    );
+  return { key, file, last: await readList(readFileSync(file), key.open) };
+}
+
+/** Begins a list, with nothing on it or, for a new key, with all that the old key's list says. Publishes nothing. */
+async function first(old: string, open: string): Promise<void> {
+  const { key, file } = await listFolder();
+  if (existsSync(file)) throw new Error(`${file} is there already`);
+  if (old === "" && publishedCopy() !== undefined)
+    throw new Error("a list is published: begin from it, with its public key");
+  const last = old === "" ? undefined : await readList(readFileSync(old), open);
+  writeFileSync(file, await writeList(last, last?.versions ?? [], key), {
+    flag: "wx",
+  });
+  console.log(`list number ${String((last?.number ?? 0) + 1)} is signed`);
+}
+
+/** The blob of the list people read, if there is one. */
+function publishedCopy(): string | undefined {
+  // The whole folder is asked for, so that a list that isn't there yet is told from GitHub not answering.
+  const there = JSON.parse(gh("api", `repos/${TAP}/contents/`)) as {
+    name: string;
+    sha: string;
+  }[];
+  return there.find((f) => LISTED.endsWith(`/${f.name}`))?.sha;
+}
+
+/** Signs the next list, keeps it, and publishes the copy githost reads. */
+async function putList(
+  { key, last, file }: Lister,
+  versions: readonly Entry[],
+  why: string,
+): Promise<void> {
+  const text = await writeList(last, versions, key);
+  // Kept first: a number that may have been seen is never signed again with other contents.
+  writeFileSync(`${file}.next`, text);
+  renameSync(`${file}.next`, file);
+  publishList(text, why);
+  console.log(`the list is number ${String(last.number + 1)}: ${why}`);
+}
+
+function publishList(text: string, why: string): void {
+  const sha = publishedCopy();
+  send("PUT", LISTED, {
+    message: why,
+    content: Buffer.from(text).toString("base64"),
+    ...(sha === undefined ? {} : { sha }),
+  });
+}
 
 function releaseOf(version: string): Release | undefined {
   const all = JSON.parse(
@@ -178,22 +346,13 @@ function tried(
   return gh("run", "view", again, "-R", REPO, "--log");
 }
 
-/** The draft, and its notes and formula as they go out, once everything publishing rests on has held. */
-function check(
+/** A release's formula and its entry for the list, from its own files, each held to its sum. `log`: that of `again`. */
+function filesOf(
+  release: Release,
   version: string,
-  notes: string,
-  again: string,
-): { release: Release; body: string; formula: string; sha: string } {
-  const release = releaseOf(version);
-  if (release === undefined) throw new Error(`${version} has no draft`);
-  if (!release.draft) throw new Error(`${version} is out already`);
-  const log = tried(release, version, again);
-  const written = readFileSync(notes, "utf8");
-  if (
-    !written.includes(`**New in ${version}:**`) ||
-    written.includes("TO WRITE")
-  )
-    throw new Error(`${notes} isn't finished, or is another version's`);
+  again?: string,
+  log?: string,
+): { listed: Entry; formula: string } {
   const folder = mkdtempSync(join(tmpdir(), "cut-"));
   try {
     gh(...["release", "download", release.tag_name, "-R", REPO, "-D", folder]);
@@ -205,12 +364,11 @@ function check(
       .trim()
       .split("\n");
     const from = readFileSync(join(folder, "BUILT-FROM"), "utf8").trim();
-    if (
-      from !==
-      `githost-runner ${version} was built from ${release.target_commitish}`
-    )
+    const commit = release.target_commitish;
+    if (from !== `githost-runner ${version} was built from ${commit}`)
       throw new Error(`BUILT-FROM says "${from}"`);
     if (sums.length !== 6) throw new Error("SHA256SUMS hasn't six archives");
+    const files: Record<string, string> = {};
     for (const line of sums) {
       const [want = "", name = ""] = line.split(/\s+\*?/);
       const have = createHash("sha256")
@@ -220,21 +378,64 @@ function check(
       if (name.endsWith(".tar.gz") && !formula.includes(want))
         throw new Error(`the formula hasn't ${name}'s sum`);
       if (log !== undefined && !log.includes(want))
-        throw new Error(`run ${again} doesn't say it had this ${name}`);
+        throw new Error(`run ${again ?? ""} doesn't say it had this ${name}`);
+      files[name] = have;
     }
-    const now = JSON.parse(gh("api", TAPPED)) as {
-      sha: string;
-      content: string;
-    };
-    const last = Buffer.from(now.content, "base64").toString();
+    // Exactly the six this version has, whatever SHA256SUMS lists.
+    const six = TARGETS.map((target) => archiveOf(version, target));
+    if (!six.every((name) => name in files))
+      throw new Error(`SHA256SUMS hasn't ${version}'s six archives`);
+    const builtFrom = join(folder, "BUILT-FROM");
+    const its = createHash("sha256").update(readFileSync(builtFrom));
+    builtByUs(builtFrom, { ...files, "BUILT-FROM": its.digest("hex") }, commit);
+    const sum = formulaSum(formula);
     return {
-      release,
-      ...mattering(formula, written, version, last),
-      sha: now.sha,
+      listed: { version, commit, formula: sum, files, takenBack: false },
+      formula,
     };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+/** The draft, and its notes and formula as they go out, once everything publishing rests on has held. */
+function check(
+  version: string,
+  notes: string,
+  again: string,
+): {
+  release: Release;
+  body: string;
+  formula: string;
+  sha: string;
+  listed: Entry;
+} {
+  const release = releaseOf(version);
+  if (release === undefined) throw new Error(`${version} has no draft`);
+  if (!release.draft) throw new Error(`${version} is out already`);
+  const log = tried(release, version, again);
+  const written = readFileSync(notes, "utf8");
+  if (
+    !written.includes(`**New in ${version}:**`) ||
+    written.includes("TO WRITE")
+  )
+    throw new Error(`${notes} isn't finished, or is another version's`);
+  const { listed, formula } = filesOf(
+    release,
+    version,
+    ...(log === undefined ? [] : [again, log]),
+  );
+  const now = JSON.parse(gh("api", TAPPED)) as {
+    sha: string;
+    content: string;
+  };
+  const last = Buffer.from(now.content, "base64").toString();
+  return {
+    release,
+    ...mattering(formula, written, version, last),
+    sha: now.sha,
+    listed,
+  };
 }
 
 async function publish(
@@ -242,17 +443,17 @@ async function publish(
   notes: string,
   again: string,
 ): Promise<boolean> {
-  const { release, body, formula, sha } = check(version, notes, again);
-  const api = (method: string, path: string, body: object): string =>
-    run("gh", ["api", "-X", method, path, "--input", "-"], {
-      input: JSON.stringify(body),
-    });
-  api("PATCH", `repos/${REPO}/releases/${String(release.id)}`, {
+  const list = await lister();
+  const { release, body, formula, sha, listed } = check(version, notes, again);
+  const versions = withRelease(list.last, listed);
+  send("PATCH", `repos/${REPO}/releases/${String(release.id)}`, {
     body,
     draft: false,
     make_latest: "true",
   });
-  api("PUT", TAPPED, {
+  // Before the formula, which is what githost and the install scripts go by.
+  await putList(list, versions, `${version} is listed`);
+  send("PUT", TAPPED, {
     message: `githost-runner ${version}`,
     content: Buffer.from(formula).toString("base64"),
     // The one read above: a formula somebody changed meanwhile isn't written over.
@@ -279,6 +480,30 @@ async function publish(
   }
 }
 
+/** Lists a release that's out: one from before there was a list, or where `publish` stopped before listing it. */
+async function listOne(version: string): Promise<void> {
+  const list = await lister();
+  const release = releaseOf(version);
+  if (release === undefined || release.draft)
+    throw new Error(`${version} isn't out`);
+  const { listed } = filesOf(release, version);
+  await putList(list, withRelease(list.last, listed), `${version} is listed`);
+}
+
+/** Publishes the last list signed as it is, for when GitHub didn't take it. */
+async function publishAgain(): Promise<void> {
+  const { last, file } = await lister();
+  publishList(
+    readFileSync(file, "utf8"),
+    `the list, number ${String(last.number)}`,
+  );
+}
+
+async function takeBackOne(version: string): Promise<void> {
+  const list = await lister();
+  await putList(list, takeBack(list.last, version), `${version} is taken back`);
+}
+
 const [step, a = "", b = "", c = ""] = process.argv.slice(2);
 try {
   if (step === "draft" && /^\d+\.\d+\.\d+$/.test(a) && b !== "")
@@ -294,9 +519,12 @@ try {
     );
   } else if (step === "publish" && b !== "")
     process.exitCode = (await publish(a, b, c)) ? 0 : 1;
+  else if (step === "list") await (a === "" ? publishAgain() : listOne(a));
+  else if (step === "first" && (a === "") === (b === "")) await first(a, b);
+  else if (step === "take-back" && a !== "") await takeBackOne(a);
   else {
     console.error(
-      "cut.ts draft <version> <commit> | watch <run> | check <version> <notes.md> [<run>] | publish <version> <notes.md> [<run>]",
+      "cut.ts first [<old list> <its public key>] | list [<version>] | take-back <version> | draft <version> <commit> | watch <run> | check <version> <notes.md> [<run>] | publish <version> <notes.md> [<run>]",
     );
     process.exitCode = 2;
   }
