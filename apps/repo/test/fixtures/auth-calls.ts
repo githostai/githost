@@ -7,6 +7,7 @@
 //
 // A route's `accepts` names who may call it and for what, and not whose name the seal carries: `for` an account by its
 // id, or `on` somebody's own seal. A handler that needs the one refuses the other, and only the real handler shows it.
+import { isAgentId } from "@githost/directory/read";
 import { ACCOUNTS as A, REPOS } from "./fixture.ts";
 
 /** Whose name a seal carries: an account's, by its id; somebody's own seal, inside auth's; or theirs, bare. */
@@ -15,12 +16,25 @@ type Sealed =
   | { readonly on: number }
   | { readonly bare: number };
 
+/** How a seal names somebody, and which kind of account: a handler that answers for an agent may refuse its owner. */
+const namedBy = (how: "for" | "on" | "bare", id: number): string =>
+  how + (isAgentId(id) ? " an agent" : " an account");
+
+/** The same of an entry here. */
+const namedIn = (s: Sealed): string =>
+  "for" in s
+    ? namedBy("for", s.for)
+    : "on" in s
+      ? namedBy("on", s.on)
+      : namedBy("bare", s.bare);
+
 interface AuthCall {
   /** The object it calls, or "service" for RepoService. */
   readonly to: string;
   readonly name: string;
   /** The route, as its table writes it. */
   readonly route: string;
+  /** Its path; `:last` is the job the newest call here made. */
   readonly path: string;
   /** The seal's purpose; null for somebody's own seal, bare, which has none. */
   readonly purpose: string | null;
@@ -28,7 +42,10 @@ interface AuthCall {
   readonly body?: unknown;
   /** Who a machine call says it's by (x-githost-by). */
   readonly by?: number | undefined;
-  /** What the real object answers. Never 401 or 403: those are what this list is for. */
+  /**
+   * What the real object answers. Never 401 or 403: those are what this list is for. One that isn't a success has to be
+   * an answer some wrong seal doesn't get, as a handler may turn one away with a 404 that says nothing.
+   */
   readonly status: number;
 }
 
@@ -972,11 +989,11 @@ const AUTH_CALLS: readonly AuthCall[] = [
   {
     ...queue("rn9"),
     route: "POST /jobs/:jobId/stands",
-    path: "/jobs/none/stands",
+    path: "/jobs/:last/stands",
     purpose: "session",
     sealed: { for: agent },
     body: { stands: false, why: "its issue was given to somebody else" },
-    status: 404,
+    status: 204,
   },
   {
     ...queue("rn9"),
@@ -996,38 +1013,6 @@ const AUTH_CALLS: readonly AuthCall[] = [
     by: person,
     body: "text",
     status: 409,
-  },
-  {
-    ...queue("rn9"),
-    route: "POST /machine/down",
-    path: "/machine/down",
-    purpose: "machine",
-    sealed: { for: agent },
-    status: 404,
-  },
-  {
-    ...queue("rn9"),
-    route: "GET /left/:name",
-    path: "/left/transcript",
-    purpose: "left",
-    sealed: { for: agent },
-    status: 404,
-  },
-  {
-    ...queue("rn9"),
-    route: "DELETE /left/:name",
-    path: "/left/transcript",
-    purpose: "left",
-    sealed: { for: agent },
-    status: 404,
-  },
-  {
-    ...queue("rn9"),
-    route: "DELETE /left",
-    path: "/left",
-    purpose: "left",
-    sealed: { for: agent },
-    status: 404,
   },
   {
     ...queue("rn9"),
@@ -1081,6 +1066,44 @@ const AUTH_CALLS: readonly AuthCall[] = [
     },
     status: 204,
   },
+  {
+    ...queue("c0ffee"),
+    route: "POST /jobs",
+    path: "/jobs",
+    purpose: "session",
+    sealed: { for: agent },
+    body: {
+      spec: { agent: SCOUT, kind: "start", session: "s-first", by: "mona" },
+      agentId: agent,
+      ownerId: person,
+      container: { runnerId: "c0ffee", ownerType: "User", name: "scout" },
+    },
+    status: 201,
+  },
+  // What only its own agent, or its codespace's person, may have of a machine: 404 for anybody else.
+  ...(
+    [
+      ["c0ffee", agent],
+      ["r-harbor", person],
+    ] as const
+  ).flatMap(([id, whose]): readonly AuthCall[] => {
+    const its = { ...queue(id), sealed: { for: whose }, by: person };
+    const machine = { ...its, purpose: "machine", status: 503 };
+    const left = { ...its, purpose: "left", status: 503 };
+    return [
+      { ...machine, route: "GET /machine/:op", path: "/machine/ls?path=" },
+      {
+        ...machine,
+        route: "PUT /machine/:op",
+        path: "/machine/file?path=a",
+        body: "text",
+      },
+      { ...machine, route: "POST /machine/down", path: "/machine/down" },
+      { ...left, route: "GET /left/:name", path: "/left/transcript" },
+      { ...left, route: "DELETE /left/:name", path: "/left/transcript" },
+      { ...left, route: "DELETE /left", path: "/left" },
+    ];
+  }),
   // An account's keys.
   {
     ...keys(person),
@@ -1150,4 +1173,4 @@ const AUTH_CALLS: readonly AuthCall[] = [
 ];
 
 export type { AuthCall };
-export { AUTH_CALLS, MADE };
+export { AUTH_CALLS, MADE, namedBy, namedIn };

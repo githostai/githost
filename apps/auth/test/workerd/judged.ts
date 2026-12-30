@@ -12,10 +12,15 @@ import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type { Route } from "@githost/lib/route-table";
 import { matchRoute, requireAccepted } from "../../../repo/src/route-guard.ts";
-import { AUTH_CALLS } from "../../../repo/test/fixtures/auth-calls.ts";
+import {
+  AUTH_CALLS,
+  namedBy,
+  namedIn,
+} from "../../../repo/test/fixtures/auth-calls.ts";
 import type { Env } from "../../src/cloudflare.ts";
 
 type Opened = Awaited<ReturnType<typeof getAuthClaims>>;
+type Claims = NonNullable<Opened>["claims"];
 
 /** One call as the list tells it from another: the object, the route, the purpose and whose name the seal carries. */
 const callKey = (
@@ -26,9 +31,7 @@ const callKey = (
 ): string => [to, route, purpose ?? "-", sealed].join(" ");
 
 const ANSWERED: ReadonlySet<string> = new Set(
-  AUTH_CALLS.map((c) =>
-    callKey(c.to, c.route, c.purpose, Object.keys(c.sealed)[0] ?? ""),
-  ),
+  AUTH_CALLS.map((c) => callKey(c.to, c.route, c.purpose, namedIn(c.sealed))),
 );
 
 let wrong: string[] = [];
@@ -40,13 +43,32 @@ function takeWrong(): readonly string[] {
   return said;
 }
 
-function keyOf(to: string, route: Route, opened: Opened): string {
-  const c = opened?.claims;
-  const name = route.method + " " + route.path;
-  return c?.kind === "service"
-    ? callKey(to, name, c.purpose, c.acting.kind)
-    : callKey(to, name, null, "bare");
+/** Whose name a seal carries, as the list says it. */
+function namedOn(claims: Claims | undefined): string {
+  switch (claims?.kind) {
+    case "service": {
+      const { acting } = claims;
+      if (acting.kind === "for") return namedBy("for", acting.id);
+      return acting.kind === "on" &&
+        (acting.claims.kind === "user" || acting.claims.kind === "agent")
+        ? namedBy("on", acting.claims.id)
+        : acting.kind;
+    }
+    case "user":
+    case "agent":
+      return namedBy("bare", claims.id);
+    default:
+      return claims?.kind ?? "none";
+  }
 }
+
+const keyOf = (to: string, route: Route, opened: Opened): string =>
+  callKey(
+    to,
+    route.method + " " + route.path,
+    opened?.claims.kind === "service" ? opened.claims.purpose : null,
+    namedOn(opened?.claims),
+  );
 
 /** repo's refusal of `request` at `to`, whose table is `routes`; undefined where it lets it in. */
 async function refusalOf(
