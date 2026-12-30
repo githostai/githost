@@ -80,6 +80,23 @@ interface World {
   meanwhile: (() => void) | undefined;
   /** A file that never comes. */
   hangs: Promise<never> | undefined;
+  /** The copy's messages, taken from the queue as they're written, so the repository's own alarm runs none of them. */
+  readonly due: Queued[];
+}
+
+interface Queued {
+  readonly payload: string;
+  readonly scheduled: number;
+}
+
+function take(context: Repo.Context, world: World): void {
+  world.due.push(
+    ...context.sql
+      .exec<{ payload: string; scheduled: number }>(
+        "DELETE FROM actor_queue WHERE type LIKE 'github-import/%' RETURNING payload, scheduled",
+      )
+      .toArray(),
+  );
 }
 
 const github =
@@ -162,6 +179,7 @@ async function inCopy(
     left: 1e9,
     meanwhile: undefined,
     hangs: undefined,
+    due: [],
   };
   await runInDurableObject(stub, async (instance: RepoDomain) => {
     const own = instance.initContext(reads(env.directory));
@@ -204,6 +222,7 @@ async function inCopy(
         null,
       );
       GithubFilesOps.begin(context, run, lfs);
+      take(context, world);
     });
     await fn(context, world);
   });
@@ -214,11 +233,8 @@ async function step(
   context: Repo.Context,
   world: World,
 ): Promise<number | undefined> {
-  const rows = context.sql
-    .exec<{ payload: string; scheduled: number }>(
-      "DELETE FROM actor_queue WHERE type LIKE 'github-import/%' RETURNING payload, scheduled",
-    )
-    .toArray();
+  take(context, world);
+  const rows = world.due.splice(0);
   for (const row of rows)
     await GithubImportOps.step(
       { context, claims: undefined, iss: undefined },
@@ -228,6 +244,7 @@ async function step(
       lists,
       github(world),
     );
+  take(context, world);
   return rows.at(-1)?.scheduled;
 }
 
