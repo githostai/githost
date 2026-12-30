@@ -352,7 +352,7 @@ export async function startPost(
       why:
         added === null
           ? `${joined}${to.agent} didn't start: ${why}.`
-          : `${joined}${to.agent} didn't start: ${why}. Its budget has the ${amountWords(added)} you gave it.`,
+          : `${joined}${amountWords(added)} was added to its budget. ${to.agent} didn't start: ${why}.`,
       at: "form",
     });
   try {

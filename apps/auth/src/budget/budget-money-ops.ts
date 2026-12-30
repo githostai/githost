@@ -487,7 +487,8 @@ function receive(context: Account.Context, e: Ledger.Entry, now: number): void {
  * spent from), and a session that's up even when it doesn't, since a plugin stopped on its own count,
  * with its use not yet reported, hasn't been counted spent, and only this tells it to go on. One asleep
  * with nothing spent hears nothing: a delivery would wake it to read just this, and it reads its budget
- * when it wakes. `starts`: nor does one asleep that its funder starts next, which that start wakes.
+ * when it wakes. `starts`: nor does one asleep that its funder starts next,
+ * which that start wakes, unless it never comes (noteStarts).
  */
 function fundedBy(
   context: Account.Context,
@@ -503,17 +504,17 @@ function fundedBy(
   const resumed =
     (wasSpent || stopped || BudgetOps.waitsOnBudget(context)) &&
     state.exhaustedAt === null;
-  if ((resumed && !starts) || BudgetOps.isUp(context)) {
+  if (resumed || BudgetOps.isUp(context)) {
     const left = Ledger.leftOf(books);
-    BudgetOps.noteTell(context, {
-      to: books.self,
-      news: "funded",
+    const news = {
       by: e.byId,
       title:
         "Budget: funded" +
         (left === null ? "" : ", " + Budget.usd(left) + " to spend"),
       at: now,
-    });
+    };
+    if (!starts || !BudgetOps.noteStarts(context, news))
+      BudgetOps.noteTell(context, { to: books.self, news: "funded", ...news });
   }
   return { state, resumed };
 }
