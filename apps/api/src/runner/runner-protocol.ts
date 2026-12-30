@@ -123,7 +123,7 @@ import {
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
-import { versionsOf } from "@githost/lib/runner-versions";
+import { updateOf, versionsOf } from "@githost/lib/runner-versions";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
 import { limitOn } from "@githost/lib/limits";
@@ -906,8 +906,18 @@ function machineOf(value: unknown): RunnerQueue.Report["machine"] {
   };
 }
 
+/**
+ * What `reportOf` answers: each of a report's fields, though it be undefined, so one the queue reads can't be left out
+ * here unseen, as `update` was (githost#1177). `added_by` is auth's word, and is added after.
+ */
+type WholeReport = {
+  readonly [
+    K in Exclude<keyof Required<RunnerQueue.Report>, "added_by">
+  ]: RunnerQueue.Report[K];
+};
+
 /** A report, checked as main checked it: 413 past the caps, 422 for a session or folder misshapen. */
-function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
+function reportOf(b: Record<string, unknown>): WholeReport {
   const sessions = Array.isArray(b["sessions"]) ? b["sessions"] : [];
   const folders = Array.isArray(b["folders"]) ? b["folders"] : [];
   if (
@@ -968,6 +978,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    update: updateOf(b["update"]),
     // What it is, and whether it takes workflow jobs (githost#463): what isn't one is not said, never refused.
     platform: RunnerQueueClient.platformOf(b["platform"]),
     workflows: RunnerQueueClient.reportWorkflowsOf(b["workflows"]),

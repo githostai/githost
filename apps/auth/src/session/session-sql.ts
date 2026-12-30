@@ -385,12 +385,14 @@ function selectLastRenewal(
 ):
   | {
       readonly id: string;
+      readonly startedAt: number;
       readonly stoppingAt: number | null;
       readonly neverWentOn: boolean;
     }
   | undefined {
   type Renewal = {
     id: string;
+    startedAt: number;
     stoppingAt: number | null;
     resumes: string | null;
     nativeId: string | null;
@@ -400,7 +402,7 @@ function selectLastRenewal(
     // `+startedAt`: as selectRenewedBy, found by SessionRenews.
     const next = sql
       .exec<Renewal>(
-        "SELECT id, stoppingAt, resumes, nativeId FROM Session WHERE accountId = ? AND renews = ? " +
+        "SELECT id, startedAt, stoppingAt, resumes, nativeId FROM Session WHERE accountId = ? AND renews = ? " +
           "ORDER BY +startedAt DESC LIMIT 1",
         ref.accountId,
         last?.id ?? ref.id,
@@ -411,6 +413,7 @@ function selectLastRenewal(
         ? undefined
         : {
             id: last.id,
+            startedAt: last.startedAt,
             stoppingAt: last.stoppingAt,
             neverWentOn: last.resumes === ref.id && last.nativeId === null,
           };

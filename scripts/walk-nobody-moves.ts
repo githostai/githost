@@ -3,10 +3,8 @@
 // githost stopped. Only made-up people and work, and no model.
 //
 //   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-nobody-moves.ts
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { signInByLink } from "../tests/signin/claim.ts";
+import { hourPasses } from "./hour-passes.ts";
 import type { Walk } from "./look.ts";
 import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer } from "./play-computer.ts";
@@ -15,49 +13,9 @@ export const minutes = 20;
 
 const REPO = "ines/fair";
 const PLACE = "Move the fair to the riverside meadow";
-const MINUTE = 60_000;
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const nap = (ms: number): Promise<void> =>
   new Promise((done) => setTimeout(done, ms));
-
-/** Every open pull request that has waited since a moment ago has done so for an hour and a minute more. How many. */
-function hourPasses(state: string): number {
-  let moved = 0;
-  for (const name of readdirSync(state, {
-    recursive: true,
-    encoding: "utf8",
-  })) {
-    if (!name.endsWith(".sqlite")) continue;
-    const db = new DatabaseSync(join(state, name));
-    try {
-      const holds = (table: string, column: string): boolean =>
-        db
-          .prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?")
-          .get(table, column) !== undefined;
-      // Home's own list of what waits for whom (a repository has a table by that name too, of what reviewers said).
-      if (holds("reviews", "waiting_since"))
-        moved += Number(
-          db
-            .prepare(
-              "UPDATE reviews SET waiting_since = waiting_since - ?1, updated_at = updated_at - ?1 WHERE title = ?2 AND state = 'open'",
-            )
-            .run(61 * MINUTE, PLACE).changes,
-        );
-      // The change itself, in its repository, which its page reads.
-      if (holds("issues", "title") && holds("issues", "updated_at"))
-        moved += Number(
-          db
-            .prepare(
-              "UPDATE issues SET updated_at = updated_at - ?1 WHERE title = ?2",
-            )
-            .run(61 * MINUTE, PLACE).changes,
-        );
-    } finally {
-      db.close();
-    }
-  }
-  return moved;
-}
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -205,7 +163,7 @@ export default async function walk(w: Walk): Promise<void> {
   computer.drop();
   let moved = 0;
   await w.whileDown((state) => {
-    moved = hourPasses(state);
+    moved = hourPasses(state, [PLACE]);
   });
   check(
     "an hour has passed for it, on Home and in its repository",

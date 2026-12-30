@@ -233,7 +233,7 @@ const why = (m: M) => {
   const c = pull.mergeability?.[m];
   return c?.state === "conflict" ? `conflicts${c.conflicts?.length ? ` in ${c.conflicts.join(", ")}` : ""}` : c?.state === "unavailable" ? "too many commits to replay one by one" : c?.state === "fast-forward" && m === "rebase" ? "a fast-forward: the base moves to the head" : null;
 };
-const askNote = rebaseNote(pull);
+const askNote = rebaseNote(pull, changes.length > 0);
 // The headline's tone, from the rows not yet ok.
 // Reviews hold the merge only when the base's rule asks for them (a review blocker); a protected
 // branch whose rule has no reviews needs none.

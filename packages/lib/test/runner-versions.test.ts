@@ -91,7 +91,7 @@ void describe("updateOf", () => {
       const said = { at, from, ...how };
       assert.deepEqual(updateOf({ ...said, by_itself: true }), {
         ...said,
-        byItself: true,
+        by_itself: true,
       });
       assert.deepEqual(updateOf({ ...said, by_itself: "yes" }), said);
     }

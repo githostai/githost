@@ -2610,7 +2610,7 @@ async function startSession(
   // Woken for that already, as by a button pressed twice, it isn't woken and told the same words once more.
   const stopped =
     live !== undefined &&
-    Session.stoppedAsleep(live) &&
+    (Session.stoppedAsleep(live) || BudgetOps.startsNext(context, live)) &&
     (live.wokenAt === null || live.wokenAt < live.since);
   const again = stopped ? undefined : startedAgain(access, key, live);
   if (again !== undefined) return again;
@@ -2837,7 +2837,12 @@ async function startAs(
   let stays = was.asleep === true;
   // Asleep in a codespace, and the start names where it goes: it leaves if its person stopped that one.
   let inCodespace: Session.Val | undefined;
-  const found = Starting.decide(live, body, now);
+  const found = Starting.decide(
+    live,
+    body,
+    now,
+    live !== undefined && BudgetOps.startsNext(context, live),
+  );
   const decided =
     found.does !== "asks-computer"
       ? found

@@ -312,6 +312,9 @@ interface ListingStill extends ListingUnasked {
   readonly waits: "review" | "author" | "merge";
   /** Whose review, by account id: none where nobody was asked. */
   readonly on: readonly number[];
+  /** With `author`: it conflicts with its base, and it was asked for changes. Absent where not. */
+  readonly inConflict?: true | undefined;
+  readonly sentBack?: true | undefined;
 }
 
 /** An agent's pull request that's approved and waits to be merged; `accountId` opened it. */
