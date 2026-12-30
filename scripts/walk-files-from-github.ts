@@ -262,7 +262,9 @@ export default async function walk(w: Walk): Promise<void> {
       missing.includes("The project is here, without 7 of its files") &&
         missing.includes("photos/chia-seeds.jpg") &&
         missing.includes("GitHub no longer has them") &&
-        missing.includes("Try again"),
+        missing.includes("Try again") &&
+        missing.includes("5 large files it uses now") &&
+        missing.includes("See your storage"),
       missing,
     );
     await page.setViewportSize({ width: 390, height: 844 });

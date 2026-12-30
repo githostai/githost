@@ -16,20 +16,15 @@ interface Props {
   why?: string | undefined;
   /** The token it had isn't accepted anymore. */
   another: boolean;
-  /** For the older files in Git LFS as well (githost#1193). */
-  older?: boolean | undefined;
+  /** Only for its files in Git LFS, today's or the older ones as well (githost#1193): it stands in their card, as its foot. */
+  files?: "today" | "older" | undefined;
   /** The project needs no token: the press alone, until one is refused. */
   isPublic?: boolean | undefined;
 }
-const { action, open, why, another, older = false, isPublic = false } = Astro.props;
-// The press alone needs no panel of its own: it stands under the list it's about.
-const alone = isPublic && why === undefined;
+const { action, open, why, another, files, isPublic = false } = Astro.props;
 ---
-<form method="post" action={action} class={alone ? "go-alone" : "set-sheet"} aria-label={older ? "Bring the older files" : "Go on"}>
-  {older && <input type="hidden" name="older" value="1" />}
-  {!alone && <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>}
-  {alone ? <Button type="submit" variant={older ? "default" : "primary"} name="action" value="start"><slot /></Button> : <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start"><slot /></Button></div>}
+<form method="post" action={action} class={files === undefined ? "set-sheet" : undefined} aria-label={files === undefined ? "Go on" : "Bring the large files"}>
+  {files === "older" && <input type="hidden" name="older" value="1" />}
+  {(!isPublic || why !== undefined) && <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>}
+  <div class="set-foot"><Button type="submit" size={files === undefined ? "md" : "sm"} variant={files === undefined ? "primary" : "default"} name="action" value="start"><slot /></Button></div>
 </form>
-<style>
-  .go-alone { display: flex; justify-content: flex-end; }
-</style>

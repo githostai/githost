@@ -86,9 +86,10 @@ void test("what didn't come is said by reason, with names, and only what could c
   assert.equal(todayMissing(gone), 2);
   assert.deepEqual(filesLeft(gone), [
     {
-      what: "2 large files the project shows today",
+      what: "2 large files it uses now",
       short: undefined,
       why: "GitHub no longer has them, so they were missing there too. They're photos/chia-seeds.jpg and photos/oats.jpg.",
+      needsRoom: undefined,
     },
   ]);
   assert.equal(mayBring(gone), undefined);
@@ -104,6 +105,8 @@ void test("what didn't come is said by reason, with names, and only what could c
     /^There's no storage left .* Among those that didn't come: a\.mov, b\.mov, and c\.mov\.$/,
   );
   assert.doesNotMatch(second?.why ?? "", /\.mov/);
+  // Its page then says where the storage is shown.
+  assert.deepEqual([first?.needsRoom, second?.needsRoom], [true, undefined]);
   assert.equal(mayBring(both), "today");
 });
 

@@ -83,8 +83,13 @@ const more = copied === undefined ? 0 : moreElsewhere({ missed: copied.missed, e
 // Its code isn't here until all of it is: what hangs on it comes after.
 const noCode = code !== undefined && code.state !== "here";
 const far = await codeNow(s, found, copied);
-const only = copied === undefined ? [] : [...(files === undefined ? codeMissed(code?.here) : []), ...lostFiles.filter((m) => m.short !== undefined), ...(older === undefined ? [] : [older]), ...(copied.state === "running" ? [] : [...left.there, ...commitsLeft(copied.commits)]), ...onlyThereWords(copied.onlyThere)];
+// The large files have a part of their own, with the way to bring them.
+const onlyFiles = [...lostFiles.filter((m) => m.short !== undefined), ...(older === undefined ? [] : [older])];
+const onlyRest = copied === undefined ? [] : [...(files === undefined ? codeMissed(code?.here) : []), ...(copied.state === "running" ? [] : [...left.there, ...commitsLeft(copied.commits)]), ...onlyThereWords(copied.onlyThere)];
+const only = [...onlyFiles, ...onlyRest];
 const leftShort = leftInShort(only);
+/** Where whoever pays for this repository sees its storage. */
+const storageAt = repo.ownerIsOrg === true ? `/orgs/${name.split("/")[0] ?? ""}/settings/billing` : "/settings/billing";
 const take = commitsTake(copied?.commits);
 const resolved = copied === undefined ? undefined : resolvedWords(copied.came);
 const has = (found.view.openIssues ?? 0) > 0;
@@ -138,14 +143,13 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                   <p class="gi-p gi-n">{hereWords(code.here)}, each at the commit it had on GitHub <Time at={code.here.listedAt} />.{code.here.workflows === true && " Its workflows came too, and none runs until something changes here."}</p>
                   {copied.state === "done" && leftShort !== undefined && <p class="gi-p gi-n gi-left">{leftShort} <a href="#gi-only">What that is</a></p>}
                   {copied.state === "done" && <p class="gi-p">What changes on GitHub from now on doesn't come here. <a href="#gi-two">Why</a></p>}
-                  <p class="gi-p">{copied.state === "running" ? "You can use it now, and put an agent to work on it. The rest is still coming." : <a href={repoPath(name)}>Open {name}</a>}</p>
+                  <p class="gi-p">{copied.state === "running" ? comingFiles !== undefined ? "You can use it now, and put an agent to work on it: it begins without the large files that aren't here yet. To clone it to your own computer, wait until they're all here." : "You can use it now, and put an agent to work on it. The rest is still coming." : <a href={repoPath(name)}>Open {name}</a>}</p>
                 </div>
               </section>
             )}
             {give.length > 0 && (
               <section aria-labelledby="gi-give">
                 <h2 id="gi-give">Put an agent on an issue</h2>
-                {comingFiles !== undefined && <p class="gi-p gi-lead sec-sub">Its large files are still coming. An agent that starts now may find some of them missing.</p>}
                 <ul class="set-sheet gi-list gi-open">
                   {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}><TitleText text={i.title} /> <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
                   <li><a href={repoIssuesPath(name)}>All its issues</a></li>
@@ -205,10 +209,19 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {!noCode && only.length > 0 && (
               <section aria-labelledby="gi-only">
                 <h2 id="gi-only">Only on GitHub</h2>
-                <dl class="set-sheet gi-list">
-                  {only.map((m) => <div><dt>{m.what}</dt><dd>{m.why}</dd></div>)}
-                </dl>
-                {bring !== undefined && <div class="gi-bring"><CopyGoOn action={here} open={copied.private === true} why={why} another={false} older={bring === "older"} isPublic={copied.private !== true}>{bring === "older" && files?.older.wanted === false ? "Bring them too" : "Try again"}</CopyGoOn></div>}
+                {onlyFiles.length > 0 && (
+                  <div class="set-sheet">
+                    <dl class="gi-list">
+                      {onlyFiles.map((m) => <div><dt>{m.what}</dt><dd>{m.why}{m.needsRoom === true && admin && <>{" "}<a href={storageAt}>See your storage</a></>}</dd></div>)}
+                    </dl>
+                    {bring !== undefined && <CopyGoOn action={here} open={copied.private === true} why={why} another={false} files={bring} isPublic={copied.private !== true}>{bring === "older" && files?.older.wanted === false ? "Bring them too" : "Try again"}</CopyGoOn>}
+                  </div>
+                )}
+                {onlyRest.length > 0 && (
+                  <dl class="set-sheet gi-list">
+                    {onlyRest.map((m) => <div><dt>{m.what}</dt><dd>{m.why}</dd></div>)}
+                  </dl>
+                )}
               </section>
             )}
             {copied.state !== "running" && !noCode && missed.length > 0 && (
@@ -272,7 +285,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
   .gi-n { font-variant-numeric: tabular-nums; }
   .gi-list { margin: 0; }
   .gi-lead { margin: 0 0 var(--space-inline); }
-  .gi-bring { margin-top: var(--space-inline); }
+  .gi-list + .gi-list, .set-sheet + .gi-list { margin-top: var(--space-inline); }
   .gi-bar { appearance: none; display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); } /* spacing: a drawn mark's corner, smaller than any control's */
   .gi-bar::-webkit-progress-bar { background: var(--bg-neutral); }
   .gi-bar::-webkit-progress-value { background: var(--bg-accent-emphasis); }

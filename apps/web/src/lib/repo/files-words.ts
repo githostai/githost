@@ -91,7 +91,7 @@ export const filesLeft = (
     const n = count(missing(files.today), "large file");
     return [
       {
-        what: `${n} the project shows today`,
+        what: `${n} it uses now`,
         short: n,
         why: "The copy stopped before they came. Going on brings them.",
       },
@@ -105,7 +105,7 @@ export const filesLeft = (
   const all = whys.reduce((sum, { n }) => sum + n, 0);
   const named = files.names.slice(0, 3);
   return whys.map(({ n, said, why }, i) => {
-    const what = `${count(n, "large file")} the project shows today`;
+    const what = `${count(n, "large file")} it uses now`;
     // The names aren't told apart by reason, so they're said once, of all of them.
     const names =
       i > 0 || named.length === 0
@@ -117,6 +117,7 @@ export const filesLeft = (
       what,
       short: why === "gone" ? undefined : count(n, "large file"),
       why: `${said}${names}`,
+      needsRoom: why === "no-room" ? true : undefined,
     };
   });
 };
@@ -137,6 +138,7 @@ export const olderLeft = (files: Files | undefined): Missed | undefined => {
       files.older.wanted && main !== undefined
         ? `Only earlier commits or other branches use them. ${main[1]}`
         : "Only earlier commits or other branches use them. Bring them before you delete the project there. They count toward your storage here, and toward the project owner's monthly allowance at GitHub.",
+    needsRoom: files.older.wanted && main?.[0] === "no-room" ? true : undefined,
   };
 };
 
