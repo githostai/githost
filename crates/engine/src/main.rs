@@ -8277,7 +8277,8 @@ mod fill_tests {
         let keys = vec!["r/p0.pack".to_owned()];
         let mut cold = Vec::new();
         for (id, hl) in [(&first, false), (&edits, true), (&renamed, false), (&mode, false), (&swapped, true), (&many, false)] {
-            let o = serde_json::json!({"oid": id, "hl": hl});
+            // The most a response waits for its colors: on a slow machine one answer would lack what the other has.
+            let o = serde_json::json!({"oid": id, "hl": hl, "hlWait": 5_000});
             let Some(api::Out::Json(200, v)) = by_range::read(&cfg, "r", "commit", &o, &keys).unwrap() else { panic!("{id} not answered by range") };
             cold.push((o, v));
         }

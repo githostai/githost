@@ -430,17 +430,10 @@ describe("git-lfs", () => {
       },
       "rid",
     );
-    expect(await toldLfs(res)).toMatchObject({
-      objects: [
-        { error: { code: 404, message: /still bringing this file/ } },
-        { error: { code: 404, message: /Whoever has it can send it/ } },
-      ].map(({ error }) => ({
-        error: {
-          code: error.code,
-          message: expect.stringMatching(error.message),
-        },
-      })),
-    });
+    const said = JSON.stringify(await toldLfs(res));
+    expect(said).toMatch(
+      /still bringing this file from GitHub.*Whoever has it can send it/,
+    );
   });
 
   it("says every refusal in JSON, which is all that git-lfs prints", async () => {

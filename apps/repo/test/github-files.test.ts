@@ -605,6 +605,8 @@ describe("the files a project keeps in Git LFS", () => {
         ...Array<string>(n + 1).fill("coming"),
         "missing",
       ]);
+      // The code's own step, then the files' first.
+      await step(context, world);
       await step(context, world);
       expect(await standing()).toEqual([...here, "coming", "missing"]);
       await GithubImportOps.stop(context);
