@@ -1048,8 +1048,14 @@ export const teamsCounted = (n: number): string[] =>
   n === 0 ? [] : [n === 1 ? "a team" : `${String(n)} teams`];
 
 /** The comment "Ask … to rebase" posts. */
-export const rebaseNote = (p: Pull) =>
-  askToRebase(p.user.login, p.head.sha, p.base.ref, p.conflicts ?? []);
+export const rebaseNote = (p: Pull, sentBack: boolean) =>
+  askToRebase(
+    p.user.login,
+    p.head.sha,
+    p.base.ref,
+    p.conflicts ?? [],
+    sentBack,
+  );
 
 /** The viewer's latest request to rebase the head as it stands; null when they haven't asked since its last push. */
 export function askedToRebase(

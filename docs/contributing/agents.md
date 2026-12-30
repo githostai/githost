@@ -340,7 +340,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   open pull request that waits for another agent, or that nobody was asked to look at, while nobody whose move it is is at work. Two agents that each wait for the
   other otherwise look like a quiet evening. `Standing.atWork` says who's at work: one that waits for somebody's word isn't. It's the reader's to look
   at and nobody asked them, so it's a part of its own after what waits for them, three by name and the rest counted (`MAX_STILL`), and it goes
-  once anything happens on it, or after a week (`STILL_FOR_MS`). One that waits for a person who was asked isn't there: that's on their own Home.
+  once anything happens on it, or after a week (`STILL_FOR_MS`). One in conflict is there too where nobody was asked to review it, or where it was sent
+  back, since its agent isn't woken for that; one that was handed over is with what's ready to merge (`HANDED_OVER_IN_CONFLICT` in reviews-sql.ts decides, for both).
+  Home says that it was sent back, and so does the comment that asks for the rebase: a rebase alone isn't all it needs. One that waits for a person who was asked isn't there: that's on their own Home.
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only

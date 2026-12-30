@@ -3008,7 +3008,9 @@ describe("the owner's listing row", () => {
       const it = (await ask()).still?.pulls.find((p) => p.number === 4);
       return it === undefined
         ? undefined
-        : `${it.waits} ${it.on.map((id) => id - AGENT).join()}`;
+        : `${it.waits} ${it.on.map((id) => id - AGENT).join()}` +
+            (it.inConflict === true ? "in conflict" : "") +
+            (it.sentBack === true ? ", sent back" : "");
     };
     const by = (...accounts: number[]) => ({ kind: "reviewers", accounts });
     expect(await stands4(by(theirs[1]))).toBe("review 902");
@@ -3027,6 +3029,28 @@ describe("the owner's listing row", () => {
       [by(theirs[1]), {}, now - 60_000],
     ] as const)
       expect(await stands4(waitingOn, over, updated)).toBeUndefined();
+    // In conflict it's among those to merge, as the owner was asked to review it; sent back, or with nobody asked, it
+    // stands still like any other: its agent sleeps on.
+    const inConflict4 = (reviewState: string, mergeable = "conflicting") =>
+      stands4(
+        { kind: "author", accounts: [theirs[0]] },
+        { mergeable, reviewState },
+      );
+    expect(await inConflict4("approved")).toBeUndefined();
+    expect(await inConflict4("changes_requested")).toBe(
+      "author in conflict, sent back",
+    );
+    expect(await inConflict4("changes_requested", "clean")).toBe(
+      "author , sent back",
+    );
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM review_people WHERE repo_id = ? AND number = 4",
+        REPO,
+      );
+    });
+    expect(await inConflict4("none")).toBe("author in conflict");
+    expect(await waiting()).not.toContain(4);
     await stands(own[1], "ended");
     expect(await stands4(by(own[1]))).toBe("review 2");
     await stands(own[1], "running");

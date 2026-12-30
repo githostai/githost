@@ -1115,22 +1115,30 @@ function stillOf(
       owner,
       now - Listing.STILL_FOR_MS,
       now - Listing.STILL_MS,
-    ).flatMap(({ kind, accounts, ...p }): Listing.Still[] => {
-      const on = JSON.parse(accounts) as number[];
-      if (on.some((id) => !isAgentId(id) || works(id))) return [];
-      return [
-        {
-          ...p,
-          waits:
-            kind === "reviewers"
-              ? "review"
-              : kind === "author"
-                ? "author"
-                : "merge",
-          on: kind === "reviewers" ? on : [],
-        },
-      ];
-    }),
+    ).flatMap(
+      ({ kind, accounts, inConflict, sentBack, ...p }): Listing.Still[] => {
+        const on = JSON.parse(accounts) as number[];
+        if (on.some((id) => !isAgentId(id) || works(id))) return [];
+        return [
+          {
+            ...p,
+            waits:
+              kind === "reviewers"
+                ? "review"
+                : kind === "author"
+                  ? "author"
+                  : "merge",
+            on: kind === "reviewers" ? on : [],
+            ...(kind === "author" && inConflict === 1
+              ? { inConflict: true as const }
+              : {}),
+            ...(kind === "author" && sentBack === 1
+              ? { sentBack: true as const }
+              : {}),
+          },
+        ];
+      },
+    ),
   );
   return {
     pulls: all.slice(0, Listing.MAX_STILL),
