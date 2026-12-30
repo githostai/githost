@@ -475,7 +475,7 @@ function noteStarts(
 
 /**
  * Whether `live` still sleeps with its budget spent, as it did when `message`'s money came: in that very sleep, or put back
- * to it by a restart that didn't start.
+ * to it by a restart since that didn't start.
  */
 const sleepsAsFunded = (
   { sql }: Account.Context,
@@ -485,7 +485,7 @@ const sleepsAsFunded = (
   live.state === "asleep" &&
   live.id === message.session &&
   (live.since === message.since ||
-    SessionSql.selectLastRenewal(sql, live) !== undefined);
+    (SessionSql.selectLastRenewal(sql, live)?.startedAt ?? 0) >= message.at);
 
 /** Whether `live` sleeps with its budget spent and was just given more, by whoever starts it next. */
 const startsNext = (context: Account.Context, live: Session.Val): boolean =>

@@ -6888,6 +6888,37 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     },
   );
 
+  it("nor is one that an earlier restart had put back to sleep, long before the money (githost#1185)", async () => {
+    await world();
+    const id = await started({ model: "claude-opus-5-6" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "failed: refused", cause: "budget" }),
+    );
+    const old = await start({ model: "claude-haiku-5-5", resume: true });
+    expect(old.status, JSON.stringify(old.body)).toBe(202);
+    const failed = text(old.body, "id");
+    await move(moveOf(failed, 1, "ended", { why: "failed: no room here" }));
+    await move(moveOf(id, 3, "asleep", { why: Inbound.NOT_RENEWED }));
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE Session SET startedAt = startedAt - 3600000 WHERE id = ?",
+        failed,
+      );
+      spendAll(c);
+    });
+    await move(moveOf(id, 4, "running"));
+    await move(moveOf(id, 5, "asleep"));
+    await fundToStart();
+    expect((await start({ message: "Carry on.", resume: true })).status).toBe(
+      202,
+    );
+    await move(moveOf(id, 6, "running"));
+    await move(moveOf(id, 7, "asleep"));
+    const again = await start({ message: "And now?", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+  });
+
   it("while its restart never ends, is waited for half an hour and no longer (githost#1185)", async () => {
     const id = await spentAsleep();
     await fundToStart();
