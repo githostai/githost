@@ -44,6 +44,7 @@ import {
   imageSuites,
   importersOf,
   pagesReached,
+  poolsOn,
   rowsReached,
   unrun,
 } from "./bearing.ts";
@@ -82,6 +83,8 @@ const imagesLeft = (files: readonly string[], ran: boolean): string[] =>
     });
 const cargoHome = process.env.CARGO_HOME ?? "";
 const away = join(cargoHome, "..", "away.ts");
+/** How many machines share a Workers pool's tests, when a change reaches them all. */
+const POOL_PARTS = 3;
 // The types alone stay here: a landing looks at them again each time main moves, and a machine there takes minutes to start.
 if (
   !["--here", "--list", "--types", "--quick"].some((f) => args.includes(f)) &&
@@ -121,7 +124,7 @@ if (
   );
   // That machine is told which files changed and has no base to read the change itself against.
   const quoted = quoting(root, base);
-  const there = `GATE_QUOTED='${quoted.join(",")}' node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
+  const there = `GATE_POOLS=beside GATE_QUOTED='${quoted.join(",")}' node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
   const its = changedFiles(root, base) ?? [];
   const image =
     !args.includes("--no-tests") && imageSuites(its).includes("job-image");
@@ -134,7 +137,20 @@ if (
     console.log(
       "check: this reaches a Worker that keeps rows, so what its requests read and write is held to its ceilings too, on another machine: 7 to 11 minutes.",
     );
+  // auth's pool takes 24 minutes on one machine and repo's 22 (2026-12-29).
+  const pools = args.includes("--no-tests") ? [] : poolsOn(root, its);
+  if (pools.length > 0)
+    console.log(
+      `check: every test in the Workers pool of ${pools.join(" and ")} runs on what this changes, so they all run, on ${String(pools.length * POOL_PARTS)} more machines.`,
+    );
   const beside = [
+    ...pools.flatMap((dir) =>
+      Array.from(
+        { length: POOL_PARTS },
+        (_, i) =>
+          `pnpm --filter ./${dir} exec vitest run --shard=${String(i + 1)}/${String(POOL_PARTS)}`,
+      ),
+    ),
     ...(image ? ["node scripts/gate.ts --only job-image"] : []),
     ...(rows ? ["node scripts/gate.ts --only rows-quick"] : []),
   ];
@@ -422,7 +438,7 @@ if (
   chosen.add("apps/web/test/ui.test.ts");
 // Another Worker's client, called by routes these two answer: all their tests, which reach it over HTTP alone (callersOf).
 // Of 200 changes up to 2026-12-23, one in eight brought api's this way, some three minutes on a machine the check has
-// already; any file api reaches would have been one in four. auth's take nearly five minutes, so it's only named.
+// already; any file api reaches would have been one in four. auth's take 24 (2026-12-29), so it's only named.
 const ALL_FOR_A_CLIENT = ["apps/api", "apps/mcp"];
 const callers = noTests ? new Map<string, string[]>() : callersOf(root, files);
 for (const app of ALL_FOR_A_CLIENT)
@@ -451,6 +467,11 @@ const inWorkerd = (dir: string, file: string): boolean => {
   if (!script.includes("vitest")) return false;
   return !script.includes("node --test") || file.startsWith("test/workerd/");
 };
+// What every test of a Workers pool runs on, which none of them imports. GATE_POOLS=beside: other machines have them.
+if (!noTests && process.env.GATE_POOLS !== "beside")
+  for (const dir of poolsOn(root, changed))
+    for (const t of globSync(`${dir}/test/**/*.test.ts`, { cwd: root }))
+      if (inWorkerd(dir, t.slice(dir.length + 1))) chosen.add(t);
 /**
  * The tests that only read source files: nothing built, a few seconds together. They're a step of their own, so
  * `--quick` runs them on the author's machine. Five checks in a day were refused by one of these, some for a single
