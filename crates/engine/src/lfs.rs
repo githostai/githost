@@ -79,6 +79,10 @@ pub fn shown(db: &(impl Find + FindHeader), commit: &gix::oid) -> super::Res<Vec
     // The last is taken next, so each folder's names go on it backward.
     let mut left = vec![(root, String::new(), true)];
     while let Some((id, path, is_folder)) = left.pop() {
+        // Once each, folders too: one that lists another ten times, ten deep, has more paths than anybody could walk.
+        if !looked.insert(id) {
+            continue;
+        }
         if is_folder {
             let tree = db.find_tree(&id, &mut buf)?;
             let start = left.len();
@@ -87,8 +91,7 @@ pub fn shown(db: &(impl Find + FindHeader), commit: &gix::oid) -> super::Res<Vec
                 left.push((e.oid.to_owned(), if path.is_empty() { name } else { format!("{path}/{name}") }, e.mode.is_tree()));
             }
             left[start..].reverse();
-        } else if looked.insert(id)
-            && db.try_header(&id)?.is_some_and(|h| h.kind == Kind::Blob && h.size < MAX_POINTER as u64)
+        } else if db.try_header(&id)?.is_some_and(|h| h.kind == Kind::Blob && h.size < MAX_POINTER as u64)
             && let Some(blob) = db.try_find(&id, &mut small)?
             && let Some((oid, size)) = pointer(blob.data)
             && seen.insert(oid.to_owned())

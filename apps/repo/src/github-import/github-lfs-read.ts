@@ -100,18 +100,37 @@ function foundOf(object: unknown): GithubLfsFound {
     : { why: "refused" };
 }
 
-const waitOf = (
+/** A header that's a whole number; undefined for any other. */
+function numberIn(res: JsonBody, name: string): number | undefined {
+  const text = res.headers.get(name) ?? "";
+  return /^\d+$/.test(text) ? Number(text) : undefined;
+}
+
+/** When to ask again, where GitHub says it was asked too much: in how long, or at what time. Undefined: it doesn't say that. */
+function waitOf(
   res: JsonBody & { readonly status: number },
   now: number,
-): GithubLfsBatch => {
-  const after = res.headers.get("retry-after") ?? "";
-  const ms = /^\d+$/.test(after) ? Number(after) * 1000 : PAUSE_MS;
+): GithubLfsBatch | undefined {
+  const after = numberIn(res, "retry-after");
+  const isUsedUp = numberIn(res, "x-ratelimit-remaining") === 0;
+  if (
+    res.status !== 429 &&
+    (res.status !== 403 || (after === undefined && !isUsedUp))
+  )
+    return undefined;
+  const reset = numberIn(res, "x-ratelimit-reset");
+  const ms =
+    after !== undefined
+      ? after * 1000
+      : isUsedUp && reset !== undefined
+        ? reset * 1000 + 1000 - now
+        : PAUSE_MS;
   return {
     kind: "wait",
     at: now + Math.min(MAX_WAIT_MS, Math.max(1000, ms)),
     limited: true,
   };
-};
+}
 
 /** Where GitHub has each of `files` for now. One call. */
 async function readBatch(
@@ -151,12 +170,10 @@ async function readBatch(
       },
     );
     ({ status } = res);
-    if (
-      status === 429 ||
-      (status === 403 && res.headers.get("retry-after") !== null)
-    ) {
+    const wait = waitOf(res, now);
+    if (wait !== undefined) {
       await res.body?.cancel();
-      return waitOf(res, now);
+      return wait;
     }
     text =
       (await textWithin(res, MAX_ANSWER_BYTES, {

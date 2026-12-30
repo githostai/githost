@@ -12,6 +12,8 @@ interface GithubFilesKept extends GithubImport.Files {
   readonly waited: number;
   /** The next step first has those that could come now asked for again: up to 10,000 rows, which no request writes. */
   readonly again: boolean;
+  /** The files of the step under way, which room is held for. */
+  readonly begun: readonly string[];
 }
 
 /** Those that asking again could bring. */
@@ -39,8 +41,12 @@ function shownOf(
   return { state, today, older, stepAt, left, names: mayRead ? names : [] };
 }
 
-/** Whether going on could bring more of them: some that didn't come might now, or `older` ones nobody asked for yet. */
+/**
+ * Whether going on could bring more of them. "coming" in a copy that's done: a release from before they came finished it,
+ * with these still to come. Else some that didn't come might now, or `older` ones nobody asked for yet.
+ */
 const canGoOn = (kept: GithubFilesKept, older: boolean): boolean =>
+  kept.state === "coming" ||
   RETRIED.some((why) => kept.left[why] !== undefined) ||
   (older && !kept.older.wanted && kept.older.files > 0);
 

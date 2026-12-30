@@ -77,6 +77,8 @@ interface World {
   left: number;
   /** Run while a file is on its way. */
   meanwhile: (() => void) | undefined;
+  /** A file that never comes. */
+  hangs: Promise<never> | undefined;
 }
 
 const github =
@@ -107,7 +109,7 @@ const github =
     const at = new URL(url);
     if (at.origin !== HOST) throw new Error("asked " + at.origin);
     world.meanwhile?.();
-    await Promise.resolve();
+    await world.hangs;
     const oid = at.pathname.slice(1);
     return world.file?.(oid) ?? new Response(world.there.get(oid));
   };
@@ -158,6 +160,7 @@ async function inCopy(
     file: undefined,
     left: 1e9,
     meanwhile: undefined,
+    hangs: undefined,
   };
   await runInDurableObject(stub, async (instance: RepoDomain) => {
     const own = instance.initContext(reads(env.directory));
@@ -491,6 +494,68 @@ describe("the files a project keeps in Git LFS", () => {
     });
   });
 
+  it("wait too where GitHub says it in the way of its API: a 403 with nothing left, and when it starts over", async () => {
+    const today = await files(2);
+    await inCopy(told(today), today, async (context, world) => {
+      await step(context, world);
+      const reset = Math.ceil(Date.now() / 1000) + 300;
+      world.batch = () =>
+        new Response(null, {
+          status: 403,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": String(reset),
+          },
+        });
+      await step(context, world);
+      world.batch = undefined;
+      expect(await step(context, world)).toBeGreaterThanOrEqual(reset * 1000);
+      expect(filesOf(context).today.came).toBe(2);
+    });
+  });
+
+  it("count a try as it begins, so one whose alarm ends each time is left after three", async () => {
+    const today = await files(1);
+    await inCopy(told(today), today, async (context, world) => {
+      await step(context, world);
+      const row = GithubImportSql.select(context.sql);
+      if (row === undefined) throw new Error("no copy");
+      const access = { context, claims: undefined, iss: undefined };
+      const next = (): Promise<void> =>
+        GithubImportOps.step(
+          access,
+          { type: "github-import/files", run: row.run },
+          lists,
+          github(world),
+        );
+      // The file never comes, and nothing after it runs: what an alarm that's ended leaves.
+      world.hangs = new Promise<never>(() => undefined);
+      for (let n = 1; n <= 3; n++) {
+        void next();
+        while (world.asked.length < 2 * n) await scheduler.wait(1);
+      }
+      expect(filesOf(context).left).toEqual({});
+      await next();
+      expect(world.asked).toHaveLength(6);
+      expect(filesOf(context).left).toEqual({
+        trouble: { today: 1, older: 0 },
+      });
+      expect(expected(context)).toBe(0);
+    });
+  });
+
+  it("hold no room between tries", async () => {
+    const today = await files(1);
+    await inCopy(told(today), today, async (context, world) => {
+      world.file = () => new Response(null, { status: 500 });
+      await step(context, world);
+      await step(context, world);
+      expect(world.asked).toHaveLength(2);
+      expect(filesOf(context).state).toBe("coming");
+      expect(expected(context)).toBe(0);
+    });
+  });
+
   it("that don't fit are left, and smaller ones still come", async () => {
     const video = await fileOf("a video ".repeat(100));
     const today = [video, ...(await files(6))];
@@ -537,6 +602,27 @@ describe("the files a project keeps in Git LFS", () => {
       expect(filesOf(context)).toMatchObject({
         state: "here",
         today: { files: 8, came: 8, cameBytes: bytesOf(today) },
+      });
+    });
+  });
+
+  it("can still be brought where a release that doesn't know of them finished the copy", async () => {
+    const today = await files(2);
+    await inCopy(told(today), today, async (context, world) => {
+      const run = GithubImportSql.select(context.sql)?.run ?? "";
+      context.sql.exec("UPDATE github_import SET pulls = 1, releases = 1");
+      GithubImportSql.end(context.sql, run, null, Date.now());
+      await GithubImportOps.start(
+        context,
+        actOf(OWNER),
+        { repository: "mona/hello", token: undefined },
+        lists,
+      );
+      await finish(context, world);
+      expect(viewOf(context).state).toBe("done");
+      expect(filesOf(context)).toMatchObject({
+        state: "here",
+        today: { came: 2 },
       });
     });
   });

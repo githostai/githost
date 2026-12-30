@@ -556,6 +556,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // in the issues' own tables, each with its author on GitHub.
   github_import:
     "a copy from GitHub under way holds its starter's token, sealed here: a restore must not go on with it",
+  github_files:
+    "which files in Git LFS a copy from GitHub is still to bring: a restore doesn't go on with it",
 };
 
 /** Columns holding JSON that names ids (account/repo/network) inside it: restore must rewrite them. */
