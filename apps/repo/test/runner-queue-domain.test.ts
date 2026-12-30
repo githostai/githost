@@ -484,6 +484,11 @@ const session = (purpose: string): Caller => ({
   purpose,
   for: null,
 });
+/** auth's seal for one account, by its id. */
+const acting = (purpose: string, id: number): Sealed => ({
+  kind: "claims",
+  claims: { kind: "service", purpose, for: id },
+});
 const RN1 = "rrn1";
 
 const agent: RunnerQueue.JobAgent = {
@@ -5458,10 +5463,6 @@ describe("a person's own codespace", () => {
     size: "standard-2",
   };
 
-  const acting = (purpose: string, id: number): Sealed => ({
-    kind: "claims",
-    claims: { kind: "service", purpose, for: id },
-  });
   const put = (body: Partial<RunnerQueue.CodespaceBody> = {}) =>
     call(CS, "PUT", "/codespace", acting("codespace", A.person), {
       ...BODY,
@@ -9921,10 +9922,13 @@ describe("a container runner", () => {
     expect((await call(CN, "DELETE", "/left", session("session"))).status).toBe(
       401,
     );
+    const others = acting("left", 902);
+    expect((await call(CN, "DELETE", "/left", others)).status).toBe(404);
+    await later(0);
+    expect(f.forgets).toEqual([]);
+    const its = acting("left", 901);
     for (let i = 0; i < 2; i++)
-      expect((await call(CN, "DELETE", "/left", session("left"))).status).toBe(
-        202,
-      );
+      expect((await call(CN, "DELETE", "/left", its)).status).toBe(202);
     await later(0);
     expect(f.forgets).toHaveLength(1);
   });
@@ -9932,18 +9936,21 @@ describe("a container runner", () => {
   it("reads and deletes a retired agent's download by its name, for the agent's account alone", async () => {
     const f = await retired(false);
     const path = "/left/left-0.zip";
-    const read = await call(CN, "GET", path, session("left"));
+    const its = acting("left", 901);
+    for (const other of [acting("left", 902), acting("left", A.person)])
+      for (const method of ["GET", "DELETE"])
+        expect((await call(CN, method, path, other)).status).toBe(404);
+    expect(f.lefts).toEqual([]);
+    const read = await call(CN, "GET", path, its);
     expect([read.status, await read.text()]).toEqual([200, "the zip"]);
-    expect((await call(CN, "DELETE", path, session("left"))).status).toBe(204);
+    expect((await call(CN, "DELETE", path, its)).status).toBe(204);
     expect(f.lefts).toEqual([
       ["read", "c0ffee", "left-0.zip"],
       ["drop", "c0ffee", "left-0.zip"],
     ]);
     // Nothing else of its folder can be named.
     for (const name of ["manifest", "left-0.zip%2F..%2Fmanifest", "LEFT.zip"])
-      expect(
-        (await call(CN, "GET", "/left/" + name, session("left"))).status,
-      ).toBe(404);
+      expect((await call(CN, "GET", "/left/" + name, its)).status).toBe(404);
     for (const other of [session("session"), seal, person])
       expect((await call(CN, "GET", path, other)).status).toBe(401);
     expect(f.lefts).toHaveLength(2);
