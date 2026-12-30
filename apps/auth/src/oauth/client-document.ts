@@ -170,7 +170,16 @@ async function capped(
   response: Response,
   max: number,
 ): Promise<string | undefined> {
-  if (response.body === null) return "";
+  const all = await cappedBytes(response, max);
+  return all === undefined ? undefined : new TextDecoder().decode(all);
+}
+
+/** The body's bytes, or undefined once there are more than `max`. */
+async function cappedBytes(
+  response: Response,
+  max: number,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  if (response.body === null) return new Uint8Array(0);
   // A fetched body's chunks are bytes; the Workers types leave them untyped.
   const reader: ReadableStreamDefaultReader<Uint8Array> =
     response.body.getReader();
@@ -193,7 +202,7 @@ async function capped(
     all.set(chunk, at);
     at += chunk.byteLength;
   }
-  return new TextDecoder().decode(all);
+  return all;
 }
 
 /** The client a metadata document describes (one fetch, cached per isolate), or why it can't be used. */
@@ -259,6 +268,7 @@ async function clientOf(
 export type { OAuthClient };
 export {
   capped,
+  cappedBytes,
   clientOf,
   displayName,
   publicRefusal,

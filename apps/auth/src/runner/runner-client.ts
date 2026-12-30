@@ -55,8 +55,13 @@ async function getRunner(
     "/runners/" + segment(id),
     null,
   );
-  const runner = await response.json<Older<Runner.Detail, "version">>();
-  return { ...runner, version: runner.version ?? null };
+  const runner =
+    await response.json<Older<Runner.Detail, "version" | "keepUpdated">>();
+  return {
+    ...runner,
+    version: runner.version ?? null,
+    keepUpdated: runner.keepUpdated ?? null,
+  };
 }
 
 /**
@@ -116,6 +121,22 @@ async function updateRunner(
     "POST",
     "/runners/" + segment(id) + "/update",
     null,
+  );
+}
+
+/** `PUT /runners/:id/keep-updated`: whether a computer keeps its githost-runner up to date by itself. */
+async function keepUpdated(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  id: string,
+  on: boolean,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "PUT",
+    "/runners/" + segment(id) + "/keep-updated",
+    { json: { on } },
   );
 }
 
@@ -208,6 +229,27 @@ async function leaveRunner(
   await Client.callAccount(access, ref, "POST", "/runner/leave", null);
 }
 
+/**
+ * `POST /runner/next-version`: the githost-runner the computer whose credential this is (`access.token`) may update to
+ * by itself; undefined where there's none. `asks` is as the computer sent it, for auth to refuse.
+ */
+async function nextVersion(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  asks: Readonly<Record<string, unknown>>,
+): Promise<Runner.Offer | undefined> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/runner/next-version",
+    { json: asks },
+  );
+  return response.status === 204
+    ? undefined
+    : await response.json<Runner.Offer>();
+}
+
 /** `POST /runner/link`: a computer's socket opened or closed (auth `runner-queue/moved`). */
 async function linkRunner(
   access: Client.AccountAccess,
@@ -283,10 +325,12 @@ export {
   removeRunner,
   renameRunner,
   updateRunner,
+  keepUpdated,
   linkRunner,
   runnerSaid,
   verifyRunner,
   leaveRunner,
+  nextVersion,
   verifyContainer,
   startSecrets,
   pickRunner,

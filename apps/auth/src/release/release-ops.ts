@@ -20,7 +20,7 @@ import { siteAdminsBetween } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import { RELEASES_TOLD_PAGE } from "../routes.ts";
-import { capped } from "../oauth/client-document.ts";
+import { capped, cappedBytes } from "../oauth/client-document.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
@@ -37,6 +37,8 @@ import {
   storedRunnerRelease,
   type RunnerRelease,
 } from "./runner-release.ts";
+import * as RunnerListTold from "./runner-list-told.ts";
+import * as RunnerList from "./runner-list.ts";
 
 /** The public list: `releases.json` in githost's mirror on GitHub. */
 const LIST_URL =
@@ -44,6 +46,11 @@ const LIST_URL =
 /** What both install scripts take the newest githost-runner's version from. */
 const FORMULA_URL =
   "https://raw.githubusercontent.com/githostai/homebrew-tap/HEAD/Formula/githost-runner.rb";
+/** The signed list of the versions a computer may take by itself (./runner-list.ts). */
+const RUNNER_LIST_URL =
+  "https://raw.githubusercontent.com/githostai/homebrew-tap/HEAD/runner-versions.txt";
+/** The key that signs it: 32 bytes in base64. Undefined, no list is read and no computer is offered any. */
+const RUNNER_LIST_KEY: string | undefined = undefined;
 /** How long between reads, and before the first. */
 const READ_EVERY_MS = 24 * 3_600_000;
 /** How long between reads of the newest githost-runner: a release may be the mend somebody is waiting for. */
@@ -60,6 +67,7 @@ const TOLD_PAGE = RELEASES_TOLD_PAGE;
 const READING = "releasesRead";
 const KNOWN = "releasesKnown";
 const RUNNER = "runnerNewest";
+const LIST_TOLD = "runnerListTold";
 
 /** What was last read, and who was told of what. */
 interface Known {
@@ -186,12 +194,86 @@ async function readList(): Promise<readonly Release[] | undefined> {
   }
 }
 
-/** Read the newest githost-runner, keeping what was known where it can't be. Two subrequests. */
-async function hearRunner(
-  env: Bindings,
-  known: RunnerKnown,
+/** The list GitHub didn't give: one fault, however GitHub failed, so a bad night is told of once. */
+function unread(how: string): RunnerList.Refused {
+  console.warn(`releases: ${RUNNER_LIST_URL} ${how}`);
+  return RunnerList.refuse("GitHub didn't give it");
+}
+
+/** The list, why it isn't taken, or that there's none; a file GitHub didn't give is one that isn't taken. One subrequest. */
+async function readRunnerVersions(
+  key: string,
+): Promise<RunnerList.RunnerList | RunnerList.Refused | "missing"> {
+  try {
+    const response = await fetch(RUNNER_LIST_URL, {
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      headers: { Accept: "text/plain", "User-Agent": "githost" },
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return response.status === 404
+        ? "missing"
+        : unread(`answered ${String(response.status)}`);
+    }
+    const file = await cappedBytes(response, RunnerList.LIST_MAX);
+    return file === undefined
+      ? RunnerList.refuse("it's too large")
+      : await RunnerList.readRunnerList(file, key);
+  } catch (error) {
+    return unread(failureLine("couldn't be read", error));
+  }
+}
+
+/** What's kept of the list. One subrequest. */
+async function keptRunnerList(signin: Reads): Promise<RunnerList.KeptList> {
+  const [row] = await query(signin, SignInD1.runnerListQuery());
+  return row === undefined
+    ? RunnerList.NOTHING_KEPT
+    : await RunnerList.storedList(row);
+}
+
+/** What the administrators have been told of the list. */
+const listTold = (rows: readonly SettingRow[]): RunnerListTold.ListTold =>
+  RunnerListTold.storedTold(stored(rows, LIST_TOLD));
+
+const keepListTold = (
+  told: RunnerListTold.ListTold,
+): Query<{ key: string }[]> => SignInD1.upsertSettingQuery(LIST_TOLD, told);
+
+/** Read the signed list, and keep what came of it, and what to tell of that. Three subrequests. */
+async function hearRunnerList(
+  signin: Reads,
+  told: RunnerListTold.ListTold,
+  key: string,
   now: number,
 ): Promise<void> {
+  const [kept, read] = await Promise.all([
+    keptRunnerList(signin),
+    readRunnerVersions(key),
+  ]);
+  const { held, ...rest } = RunnerList.keptFrom(read, kept, now);
+  if (rest.fault !== undefined)
+    console.warn(
+      `releases: githost-runner's signed list: ${rest.fault.refused}`,
+    );
+  await SignInD1.write(SignInD1.writer(signin), [
+    SignInD1.keepRunnerListQuery(held, rest),
+    keepListTold(RunnerListTold.toldAfter(rest.fault, told, now)),
+  ]);
+}
+
+/**
+ * Read the newest githost-runner, keeping what was known where it can't be, then the signed list. Five subrequests.
+ * The list fails by itself: whatever is wrong with it, a page still says there's a newer version, and the next read
+ * of both is in an hour, not in the next minute.
+ */
+async function hearRunner(
+  env: Bindings,
+  rows: readonly SettingRow[],
+  now: number,
+  key: string | undefined,
+): Promise<void> {
+  const known = runnerKnown(rows);
   const text = await readPublic(FORMULA_URL, "text/plain");
   const newest = text === undefined ? undefined : parseFormula(text);
   if (text !== undefined && newest === undefined)
@@ -202,6 +284,14 @@ async function hearRunner(
       newest: newest ?? known.newest,
     }),
   ]);
+  if (key === undefined) return;
+  try {
+    await hearRunnerList(env.signin, listTold(rows), key, now);
+  } catch (error) {
+    console.warn(
+      failureLine("releases: githost-runner's list wasn't kept", error),
+    );
+  }
 }
 
 /** Read the list, trying again in an hour if it can't be. Three subrequests. */
@@ -226,18 +316,24 @@ async function hear(
   ]);
 }
 
-/** Tell the next page of administrators of an urgent release: a page, a delivery each, and how far it got. */
-async function tell(
+/** A line for the administrators, on their settings page of githost's version. */
+interface Notice {
+  readonly event: string;
+  readonly id: string;
+  readonly title: string;
+  readonly at: number;
+}
+
+/**
+ * Tell the next page of administrators after `after`: a page, and a delivery each. How many, and the last where there
+ * may be more.
+ */
+async function tellAdmins(
   env: Bindings,
-  known: Known,
-  told: { version: string; at: number; after: string },
-): Promise<number> {
-  const admins = await siteAdminsBetween(
-    env.directory,
-    told.after,
-    null,
-    TOLD_PAGE,
-  );
+  after: string,
+  { event, id: subject, title, at }: Notice,
+): Promise<{ readonly told: number; readonly last: string | undefined }> {
+  const admins = await siteAdminsBetween(env.directory, after, null, TOLD_PAGE);
   for (const { id } of admins)
     await InboxClient.deliver(
       {
@@ -252,15 +348,12 @@ async function tell(
       },
       { accountId: id },
       {
-        event: "release:" + told.version,
+        event,
         repo: null,
         subject: {
           type: "AccountNotice",
-          id: "release",
-          title:
-            "githost " +
-            told.version +
-            " fixes a security fault in the version you run. Update as soon as you can.",
+          id: subject,
+          title,
           url: "/settings/instance/version",
         },
         reason: "account",
@@ -271,24 +364,63 @@ async function tell(
         state: null,
         look: false,
         admin: false,
-        at: told.at,
+        at,
       },
     );
-  const last = admins.length < TOLD_PAGE ? undefined : admins.at(-1);
+  return {
+    told: admins.length,
+    last: admins.length < TOLD_PAGE ? undefined : admins.at(-1)?.login,
+  };
+}
+
+/** Tell the next page of administrators of an urgent release, and keep how far it got. */
+async function tell(
+  env: Bindings,
+  known: Known,
+  told: { version: string; at: number; after: string },
+): Promise<number> {
+  const page = await tellAdmins(env, told.after, {
+    event: "release:" + told.version,
+    id: "release",
+    title:
+      "githost " +
+      told.version +
+      " fixes a security fault in the version you run. Update as soon as you can.",
+    at: told.at,
+  });
   await SignInD1.write(SignInD1.writer(env.signin), [
-    keep({ ...known, told: { ...told, after: last?.login ?? null } }),
+    keep({ ...known, told: { ...told, after: page.last ?? null } }),
   ]);
-  return admins.length;
+  return page.told;
+}
+
+/** The same, of githost-runner's list: that it can't be used, or can again. */
+async function tellOfList(
+  env: Bindings,
+  told: RunnerListTold.ListTold,
+  telling: RunnerListTold.Telling,
+): Promise<number> {
+  const page = await tellAdmins(env, telling.after, {
+    event: "runner-list:" + String(telling.at),
+    id: "runner-list",
+    title: telling.title,
+    at: telling.at,
+  });
+  await SignInD1.write(SignInD1.writer(env.signin), [
+    keepListTold(RunnerListTold.toldUpTo(told, page.last)),
+  ]);
+  return page.told;
 }
 
 /**
  * One run of the cron: at most RELEASES_COST subrequests. How many administrators it told. `own` is this
- * build's releases; a test gives its own.
+ * build's releases, and `listKey` signs the list of githost-runner's; a test gives its own.
  */
 async function followReleases(
   env: Bindings,
   now: number,
   own: readonly Release[] = OWN,
+  listKey: string | undefined = RUNNER_LIST_KEY,
 ): Promise<number> {
   const rows = await query(env.signin, SignInD1.settingsQuery());
   // Nobody runs this githost yet, so nobody could have said no.
@@ -316,12 +448,13 @@ async function followReleases(
       return await tell(env, known, { ...told, after: told.after });
   }
   if (!isReading(rows)) return 0;
+  const told = listTold(rows);
+  if (told.telling !== undefined)
+    return await tellOfList(env, told, told.telling);
   // One read a run, so a run costs no more than it did; the other waits for the next, two minutes on.
   if (now >= known.next) await hear(env, known, own, now);
-  else {
-    const runner = runnerKnown(rows);
-    if (now >= runner.next) await hearRunner(env, runner, now);
-  }
+  else if (now >= runnerKnown(rows).next)
+    await hearRunner(env, rows, now, listKey);
   return 0;
 }
 
@@ -405,8 +538,11 @@ export {
   READ_EVERY_MS,
   RETRY_MS,
   RUNNER_EVERY_MS,
+  RUNNER_LIST_KEY,
+  RUNNER_LIST_URL,
   TOLD_PAGE,
   followReleases,
+  keptRunnerList,
   newestRunner,
   parseReading,
   readStanding,

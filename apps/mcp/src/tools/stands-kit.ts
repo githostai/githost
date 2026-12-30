@@ -134,6 +134,10 @@ function standsView(
   }
 }
 
+/** Said in place of a summary, to a token that isn't told what it's made from: any count could be wrong for want of that. */
+const UNTOLD =
+  "Your token doesn't read what agents say or were asked, so how each one stands, what it last said and its goal are left out. One that asked you something says so in `waiting_for`; another may wait for you to check its goal or put something right. A token that reads issues and pull requests is told.";
+
 /** The most of those that need the caller named in one line: the rest say so on their rows. */
 const NAMED = 8;
 
@@ -251,5 +255,5 @@ const COUNTED: Readonly<Record<Told["is"], string>> = {
   unavailable: "not available",
 };
 
-export { standsView, teamWords };
+export { UNTOLD, standsView, teamWords };
 export type { Row, StandsView, Told };

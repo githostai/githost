@@ -23,6 +23,7 @@ import { keysNewIn, refusalOf } from "@githost/lib/keys-written";
 import { countItems } from "@githost/lib/row-meter-part";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import * as WordsAbout from "@githost/lib/words-about";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as SaidClient from "../../said/said-client.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -322,19 +323,12 @@ function readsAll(access: Tenant.ContextAccess): boolean {
   return TenantAuth.isOwner(access, p);
 }
 
-/** What an agent's words may be about, by GitHub's names: a token reads them only with both. */
-const WORDS_ABOUT = ["issues", "pull_requests"] as const;
-
-/** Those of WORDS_ABOUT the caller's token doesn't read; none for a full credential. */
-function lacksForWords(access: Tenant.ContextAccess): readonly string[] {
-  const { token } = TenantAuth.principalOf(access);
-  return token === null
-    ? []
-    : WORDS_ABOUT.filter((p) => token.scopes[p] === undefined);
-}
+/** What the caller's token doesn't read of what an agent's words may be about; none for a full credential. */
+const lacksForWords = (access: Tenant.ContextAccess): readonly string[] =>
+  WordsAbout.lacksForWords(TenantAuth.principalOf(access).token);
 
 /**
- * Who may read an agent's words at its home needs both of WORDS_ABOUT, beside answering for the agent:
+ * Who may read an agent's words at its home needs both of what they may be about (lib's words-about.ts), beside answering for the agent:
  * 403, asked first, so it says nothing of the agent. What else is kept of an agent (its runs, what it
  * spent) asks for neither.
  */

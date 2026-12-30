@@ -141,7 +141,8 @@ function runnerWorld(): FakeWorld {
                         status: 200,
                         body: { token: null, why: "not-allowed", by: 9 },
                       }
-                    : s.path.startsWith("/codespaces/keep/k-")
+                    : s.path.startsWith("/codespaces/keep/k-") ||
+                        s.path === "/runner/next-version"
                       ? { status: 204, body: null }
                       : undefined,
     runnerQueue: (s) =>
@@ -227,6 +228,14 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/s-1/state",
     { state: "asleep" },
     true,
+  ],
+  // Its worst is a credential that ends between its two calls: 1 more, the limiter's (runner.test.ts).
+  [
+    "POST",
+    "/api/runner/next-version",
+    "/api/runner/next-version",
+    { version: "0.9.13", target: "aarch64-apple-darwin.tar.gz" },
+    false,
   ],
   ["POST", "/api/runner/report", "/api/runner/report", {}, true],
   ["POST", "/api/runner/credential", "/api/runner/credential", undefined, true],
@@ -7114,6 +7123,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/ran": 2,
       "POST /api/runner/unsaved": 2,
       "POST /api/runner/limited": 3,
+      "POST /api/runner/next-version": 3,
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,

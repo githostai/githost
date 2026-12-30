@@ -114,7 +114,7 @@ function madeOf({ status, body }: Answer): Agent {
 /** The seal an agent acts on. */
 async function sealOf({ id, token }: Agent): Promise<string> {
   const { body } = await send(id, token, "POST", "/verify", {
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     rid: "t",
     meter: null,
   });

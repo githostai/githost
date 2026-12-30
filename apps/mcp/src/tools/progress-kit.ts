@@ -21,8 +21,8 @@ type Status = TenantClient.Status.Val;
 type Listed = ReadsClient.ReviewsAnswer["reviews"][number];
 
 interface Progress {
-  /** Null when it has said nothing, or the caller may not read what it says. */
-  readonly said: Status | null;
+  /** Null when it has said nothing; undefined when that wasn't read: the caller may not, or its home didn't answer. */
+  readonly said: Status | null | undefined;
   /** Newest updated first; null when they couldn't be read just now. */
   readonly pulls: readonly Listed[] | null;
 }
@@ -81,7 +81,10 @@ async function progressOf(
     ),
   ]);
   return {
-    said: page?.statuses.find((s) => s.removed === null) ?? null,
+    said:
+      page === null
+        ? undefined
+        : (page.statuses.find((s) => s.removed === null) ?? null),
     pulls: found?.reviews ?? null,
   };
 }
@@ -146,7 +149,13 @@ function progressView(
   named: NamedWithRepos,
 ): Record<string, unknown> {
   return {
-    said: p.said === null ? null : { at: iso(p.said.at), text: p.said.text },
+    // Left out where it wasn't read: null says that it has said nothing.
+    ...(p.said === undefined
+      ? {}
+      : {
+          said:
+            p.said === null ? null : { at: iso(p.said.at), text: p.said.text },
+        }),
     ...(p.pulls === null
       ? {}
       : {
@@ -209,7 +218,7 @@ function progressWords(
   const merged = pulls.find((x) => x.entry.state === "merged");
   const text = p.said?.text.replace(/\s+/g, " ").trim() ?? "";
   return [
-    ...(p.said === null || text === ""
+    ...(p.said === null || p.said === undefined || text === ""
       ? []
       : [
           `It last said, ${agoWords(p.said.at)}: "${text.length > SAID_WORDS ? text.slice(0, SAID_WORDS - 1).trimEnd() + "…" : text}"`,

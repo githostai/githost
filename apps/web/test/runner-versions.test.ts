@@ -166,13 +166,26 @@ void test("the last update asked for says why it failed, until another goes thro
   assert.deepEqual(failedUpdate([failed, made]), {
     at: 2,
     why: "It couldn't be downloaded.",
+    byItself: false,
   });
+  assert.equal(failedUpdate([{ ...failed, byItself: true }])?.byItself, true);
   assert.equal(failedUpdate([made, failed]), null);
   assert.equal(failedUpdate([]), null);
   // One that found the newest there already changed nothing.
   assert.deepEqual(
-    madeUpdates([{ at: 3, from: "1", to: "1" }, failed, made], "0.9.12"),
-    [made],
+    madeUpdates(
+      [
+        { at: 3, from: "1", to: "1" },
+        failed,
+        { ...made, byItself: true },
+        made,
+      ],
+      "0.9.12",
+    ),
+    [
+      { ...made, byItself: true },
+      { ...made, byItself: false },
+    ],
   );
 });
 
@@ -180,9 +193,13 @@ void test("an update counts once its version runs: installed and not heard from,
   const update = { at: 1, from: "0.9.12", to: "0.9.13" };
   assert.deepEqual(madeUpdates([update], "0.9.12"), []);
   assert.deepEqual(madeUpdates([update], null), []);
-  assert.deepEqual(madeUpdates([update], "0.9.13"), [update]);
+  assert.deepEqual(madeUpdates([update], "0.9.13"), [
+    { ...update, byItself: false },
+  ]);
   // A later one, however it came there, has been through it.
-  assert.deepEqual(madeUpdates([update], "0.9.14"), [update]);
+  assert.deepEqual(madeUpdates([update], "0.9.14"), [
+    { ...update, byItself: false },
+  ]);
   const v = {
     ...none,
     runnerVersion: "0.9.12",
