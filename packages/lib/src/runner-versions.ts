@@ -23,7 +23,10 @@ interface RunnerVersions {
   readonly updates?: boolean | undefined;
 }
 
-/** How a computer's update went, asked for on its page or made by itself (githost#1182): `to` a version, or `failed` with why. */
+/**
+ * How a computer's update went, asked for on its page or made by itself (githost#1182): `to` a version, or `failed`
+ * with why. Named as the computer says it: api reads it, then its queue, then its queue's row, all with `updateOf`.
+ */
 interface RunnerUpdate {
   /** When it ended, ms, by the clock of whoever says it. */
   readonly at: number;
@@ -31,7 +34,7 @@ interface RunnerUpdate {
   readonly to?: string | undefined;
   readonly failed?: string | undefined;
   /** Nobody pressed anything: its page has it keep itself up to date. Absent, its person asked. */
-  readonly byItself?: true | undefined;
+  readonly by_itself?: true | undefined;
 }
 
 const MAX_FAILED = 300;
@@ -45,7 +48,8 @@ function updateOf(value: unknown): RunnerUpdate | undefined {
   );
   if (typeof at !== "number" || !Number.isSafeInteger(at) || !isVersion(from))
     return undefined;
-  const how = said.get("by_itself") === true ? { byItself: true as const } : {};
+  const how =
+    said.get("by_itself") === true ? { by_itself: true as const } : {};
   if (isVersion(to)) return { at, from, to, ...how };
   return typeof failed === "string" && failed !== ""
     ? { at, from, failed: failed.slice(0, MAX_FAILED), ...how }

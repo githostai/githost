@@ -4,11 +4,11 @@
 // does and adds acceptance/atlas, the stand-in's one repository, grace, who writes to ada's Inbox,
 // and the acceptance org's people (ada, its owner; grace; hopper, invited; the agent
 // acceptance/scout).
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import type { Miniflare } from "miniflare";
 import { applyD1Migrations } from "../../../../scripts/d1-migrations.ts";
+import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../../repo/src/routes.ts";
+import { judgedManifest, read } from "./judged-worker.ts";
 import type { startWorkers } from "../../../../scripts/workers.ts";
 
 type WorkerOptions = Exclude<
@@ -20,6 +20,14 @@ const DO = { type: "durable-object", storage: "sqlite" } as const;
 
 /** The stand-in repo Worker. */
 export function mockRepo(): WorkerOptions {
+  const objects = {
+    RepoDomain: OBJECT_ROUTES.RepoDomain ?? [],
+    TenantDomain: OBJECT_ROUTES.TenantDomain ?? [],
+    InboxDomain: OBJECT_ROUTES.InboxDomain ?? [],
+    RunnerQueueDomain: OBJECT_ROUTES.RunnerQueueDomain ?? [],
+    ProjectDomain: OBJECT_ROUTES.ProjectDomain ?? [],
+    KeysDomain: OBJECT_ROUTES.KeysDomain ?? [],
+  };
   return {
     config: {
       name: "githost-repo",
@@ -33,20 +41,11 @@ export function mockRepo(): WorkerOptions {
         ProjectDomain: DO,
         KeysDomain: DO,
       },
-      manifest: {
-        mainModule: "repo.ts",
-        modules: Object.fromEntries(
-          ["repo.ts", "breakout-page.ts"].map((name) => [
-            name,
-            {
-              type: "esm" as const,
-              contents: stripTypeScriptTypes(
-                readFileSync(join(import.meta.dirname, name), "utf8"),
-              ),
-            },
-          ]),
-        ),
-      },
+      manifest: judgedManifest(
+        "repo.ts",
+        { ...objects, service: SERVICE_ROUTES },
+        { "breakout-page.ts": read("breakout-page.ts") },
+      ),
     },
   };
 }

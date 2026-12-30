@@ -17,6 +17,8 @@ import type * as Agents from "@githost/auth/agents";
 import type * as Runner from "@githost/auth/runner";
 import type * as Account from "@githost/auth/account";
 import type * as Service from "@githost/auth/service";
+import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "@githost/auth/routes";
+import { judgedManifest } from "./judged-worker.ts";
 import type { startWorkers } from "../../../../scripts/workers.ts";
 
 /** One Worker as scripts/workers.ts takes it. */
@@ -805,34 +807,18 @@ export function mockAuth(
         AccountDomain: { type: "durable-object", storage: "sqlite" },
         LimitDomain: { type: "durable-object", storage: "sqlite" },
       },
-      manifest: {
-        mainModule: "index.ts",
-        modules: {
-          // The stand-in (`export *` leaves out its default, the fetch handler, so that's named too), and
-          // auth's own limits by address beside it.
-          "index.ts": {
-            type: "esm",
-            contents:
-              'export * from "./auth.ts";\nexport { default } from "./auth.ts";\nexport { LimitDomain } from "./limit-domain.ts";\n',
-          },
-          "auth.ts": {
-            type: "esm",
-            contents: stripTypeScriptTypes(
-              readFileSync(join(import.meta.dirname, "auth.ts"), "utf8"),
-            ),
-          },
-          "limit-domain.ts": {
-            type: "esm",
-            contents: stripTypeScriptTypes(
-              readFileSync(LIMIT_DOMAIN, "utf8"),
-            ).replace('"@githost/lib/limits"', '"./limits.ts"'),
-          },
-          "limits.ts": {
-            type: "esm",
-            contents: stripTypeScriptTypes(readFileSync(LIMITS, "utf8")),
-          },
+      manifest: judgedManifest(
+        "auth.ts",
+        { AccountDomain: ACCOUNT_ROUTES, service: SERVICE_ROUTES },
+        // auth's own limits by address, beside the stand-in.
+        {
+          "limit-domain.ts": stripTypeScriptTypes(
+            readFileSync(LIMIT_DOMAIN, "utf8"),
+          ).replace('"@githost/lib/limits"', '"./limits.ts"'),
+          "limits.ts": stripTypeScriptTypes(readFileSync(LIMITS, "utf8")),
         },
-      },
+        'export { LimitDomain } from "./limit-domain.ts";',
+      ),
     },
   };
 }

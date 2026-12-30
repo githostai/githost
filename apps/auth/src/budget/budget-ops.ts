@@ -450,6 +450,74 @@ function noteTell(
   );
 }
 
+/** How long the start that follows a funding is waited for. It's asked at once, by the same press. */
+const STARTS_WITHIN_MS = 60_000;
+/** And how long, from the money, a restart that isn't over is: one still not over then, as on a computer that's gone, is let go. */
+const RESTARTS_WITHIN_MS = 30 * 60_000;
+
+/** Its funder starts it next: asleep, it's told of the money only if that start doesn't come. False: it isn't asleep. */
+function noteStarts(
+  context: Account.Context,
+  news: Pick<Budget.StartsMessage, "by" | "title" | "at">,
+): boolean {
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  if (live?.state !== "asleep") return false;
+  QueueSql.enqueue<Budget.StartsMessage>(
+    context.sql,
+    { type: "budget/starts", session: live.id, since: live.since, ...news },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: news.at + STARTS_WITHIN_MS,
+    },
+  );
+  return true;
+}
+
+/**
+ * Whether `live` still sleeps with its budget spent, as it did when `message`'s money came: in that very sleep, or put back
+ * to it by a restart since that didn't start.
+ */
+const sleepsAsFunded = (
+  { sql }: Account.Context,
+  live: Pick<Session.Val, "accountId" | "id" | "state" | "since">,
+  message: Budget.StartsMessage,
+): boolean =>
+  live.state === "asleep" &&
+  live.id === message.session &&
+  (live.since === message.since ||
+    (SessionSql.selectLastRenewal(sql, live)?.startedAt ?? 0) >= message.at);
+
+/** Whether `live` sleeps with its budget spent and was just given more, by whoever starts it next. */
+const startsNext = (context: Account.Context, live: Session.Val): boolean =>
+  QueueSql.messages<Budget.StartsMessage>(context.sql, "budget/starts").some(
+    (m) => sleepsAsFunded(context, live, m),
+  );
+
+/**
+ * The budget/starts message: asleep as it was, no start came, so it hears of its money. A restart that isn't over yet
+ * may still fail and put it back to sleep, so that's waited for, a minute at a time and half an hour in all.
+ */
+function receiveStarts(
+  context: Account.Context,
+  message: Budget.StartsMessage,
+): void {
+  const { sql, entity } = context;
+  const { by, title, at } = message;
+  const to = entity.accountId;
+  const live = SessionSql.selectLive(sql, to);
+  if (live !== undefined && sleepsAsFunded(context, live, message))
+    noteTell(context, { to, news: "funded", by, title, at });
+  else if (
+    Date.now() < at + RESTARTS_WITHIN_MS &&
+    SessionSql.select(sql, { accountId: to, id: message.session })?.state ===
+      "stopping"
+  )
+    QueueSql.enqueue<Budget.StartsMessage>(sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + STARTS_WITHIN_MS,
+    });
+}
+
 /** The budget/tell message: tell its Inbox (1 call); unanswered, it queues its own successor until it is; refused, it's over. */
 async function receiveTell(
   context: Account.Context,
@@ -727,10 +795,13 @@ export {
   isAmount,
   isHalted,
   isUp,
+  noteStarts,
   noteTell,
   ownBooks,
   readerOf,
   readersOf,
+  receiveStarts,
+  startsNext,
   receiveTell,
   requireAgentFunder,
   requireBudgetOf,

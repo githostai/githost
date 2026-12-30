@@ -6783,6 +6783,171 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     const woken = (await jobs()).slice(queued);
     expect(woken).toMatchObject([{ spec: { kind: "wake", session: id } }]);
   });
+
+  /** It spent its budget and fell asleep, as most do: nothing has tried to wake it since, so nothing says why it sleeps. */
+  const spentAsleep = async (): Promise<string> => {
+    await world();
+    const id = await started({ model: "claude-opus-5-6" });
+    await move(moveOf(id, 1, "running"));
+    await inAccount(AGENT, (c) => {
+      spendAll(c);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      wakeRefused: null,
+    });
+    return id;
+  };
+  const fundToStart = async (): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/budget/fund",
+      { amount: 50_000_000, starts: true },
+    );
+    expect(answer.body).toMatchObject({ resumed: true });
+  };
+  const toldOfMoney = async (): Promise<number> =>
+    (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter((s) =>
+      JSON.stringify(s.body).includes("Budget: funded"),
+    ).length;
+  /** The minute that a start is waited for is over. */
+  const minuteOver = async (): Promise<void> => {
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'budget/starts'",
+      );
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    await runDurableObjectAlarm(stubOf("agent"));
+  };
+
+  it("really spent and then funded for a start, goes on with it, though no wake was ever refused (githost#1185)", async () => {
+    const id = await spentAsleep();
+    const queued = (await jobs()).length;
+    await fundToStart();
+    const again = await start({ message: "Carry on.", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+    expect((await jobs()).slice(queued)).toMatchObject([
+      { spec: { kind: "wake", session: id } },
+    ]);
+    await move(moveOf(id, 3, "running"));
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(0);
+  });
+
+  it("the same, on another model: restarted on that, with its conversation (githost#1185)", async () => {
+    const id = await spentAsleep();
+    await fundToStart();
+    const again = await start({ model: "claude-haiku-5-5", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({
+      renews: id,
+      resumes: id,
+      model: "claude-haiku-5-5",
+    });
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(0);
+  });
+
+  it("asleep again within that minute, isn't taken for one that spent its budget (githost#1185)", async () => {
+    const id = await spentAsleep();
+    await fundToStart();
+    expect((await start({ message: "Carry on.", resume: true })).status).toBe(
+      202,
+    );
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    const again = await start({ message: "And now?", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(0);
+  });
+
+  it.each(["within the minute", "after it"])(
+    "restarted on another model, and that fails %s: asleep as it was, it hears of its money (githost#1185)",
+    async (when) => {
+      const id = await spentAsleep();
+      await fundToStart();
+      const again = await start({ model: "claude-haiku-5-5", resume: true });
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      if (when === "after it") await minuteOver();
+      expect(await toldOfMoney()).toBe(0);
+      await move(
+        moveOf(text(again.body, "id"), 1, "ended", {
+          why: "failed: no room here",
+        }),
+      );
+      await move(moveOf(id, 3, "asleep", { why: Inbound.NOT_RENEWED }));
+      expect(await newest()).toMatchObject({ id, state: "asleep" });
+      await minuteOver();
+      expect(await toldOfMoney()).toBe(1);
+    },
+  );
+
+  it("nor is one that an earlier restart had put back to sleep, long before the money (githost#1185)", async () => {
+    await world();
+    const id = await started({ model: "claude-opus-5-6" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "failed: refused", cause: "budget" }),
+    );
+    const old = await start({ model: "claude-haiku-5-5", resume: true });
+    expect(old.status, JSON.stringify(old.body)).toBe(202);
+    const failed = text(old.body, "id");
+    await move(moveOf(failed, 1, "ended", { why: "failed: no room here" }));
+    await move(moveOf(id, 3, "asleep", { why: Inbound.NOT_RENEWED }));
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE Session SET startedAt = startedAt - 3600000 WHERE id = ?",
+        failed,
+      );
+      spendAll(c);
+    });
+    await move(moveOf(id, 4, "running"));
+    await move(moveOf(id, 5, "asleep"));
+    await fundToStart();
+    expect((await start({ message: "Carry on.", resume: true })).status).toBe(
+      202,
+    );
+    await move(moveOf(id, 6, "running"));
+    await move(moveOf(id, 7, "asleep"));
+    const again = await start({ message: "And now?", resume: true });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+  });
+
+  it("while its restart never ends, is waited for half an hour and no longer (githost#1185)", async () => {
+    const id = await spentAsleep();
+    await fundToStart();
+    await start({ model: "claude-haiku-5-5", resume: true });
+    const waits = (): Promise<number> =>
+      inAccount(AGENT, (c) => QueueSql.messages(c.sql, "budget/starts").length);
+    await minuteOver();
+    expect(await waits()).toBe(1);
+    await inAccount(AGENT, (c) => {
+      expect(SessionSql.select(c.sql, { accountId: AGENT, id })?.state).toBe(
+        "stopping",
+      );
+      c.sql.exec(
+        "UPDATE actor_queue SET payload = json_set(payload, '$.at', ?) WHERE type = 'budget/starts'",
+        Date.now() - 31 * 60_000,
+      );
+    });
+    await minuteOver();
+    expect(await waits()).toBe(0);
+  });
+
+  it("where that start never comes, hears of its money a minute later, which wakes it (githost#1185)", async () => {
+    await spentAsleep();
+    await fundToStart();
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await toldOfMoney()).toBe(0);
+    await minuteOver();
+    expect(await toldOfMoney()).toBe(1);
+  });
 });
 
 describe("an agent whose Claude Code kept crashing (githost#240)", () => {
