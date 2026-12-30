@@ -16,5 +16,7 @@ export const askToRebase = (
   head: string,
   base: string,
   files: readonly string[] = [],
+  /** Somebody asked for changes, which may not be made yet: a rebase alone would then not be all it needs (githost#1197). */
+  sentBack = false,
 ): string =>
-  `${conflictAt(author, head, base)}${files.length > 0 ? ` in ${files.join(", ")}` : ""}. Please rebase onto \`${base}\` and push.`;
+  `${conflictAt(author, head, base)}${files.length > 0 ? ` in ${files.join(", ")}` : ""}. Please rebase onto \`${base}\` and push.${sentBack ? " If the changes you were asked for aren't in it yet, please make those too." : ""}`;
