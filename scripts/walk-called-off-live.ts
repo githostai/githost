@@ -1,6 +1,7 @@
-// Two starts wait for a computer that's off. One is called off from Home, and the other's issue is closed before the computer is
-// back: Home and each agent's page say that it was called off before it began, and never that it stopped, left something undone or
-// may still start (githost/githost#1156).
+// Starts that wait for a computer that's off. One is called off from Home while nothing else waits for the reader, then one of
+// two, and the last one's issue is closed before the computer is back. The page they land on after pressing, Home later and each
+// agent's page say that it was called off before it began, and never that it waits, stopped, left something undone or may still
+// start (githost/githost#1156).
 //
 //   node scripts/live-here.ts scripts/walk-called-off-live.ts
 //   GITHOST_WALK_TOKEN=… node scripts/live.ts --webkit --stand-in <login> scripts/walk-called-off-live.ts
@@ -14,6 +15,7 @@ export const minutes = 25;
 const RUN = Date.now().toString(36);
 const CAKES = `moth-cakes-${RUN}`;
 const PRICES = `moth-prices-${RUN}`;
+const HOURS = `moth-hours-${RUN}`;
 const SITE = `moth-site-${RUN}`;
 /** What each of these said to somebody who had just called it off, or whose issue was closed. */
 const WRONG =
@@ -101,10 +103,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const { id } = computer;
     computer.drop();
     await page.waitForTimeout(3_000);
-    for (const [name, goal] of [
-      [CAKES, { text: "Give every cake on the cakes page a picture." }],
-      [PRICES, { repo: `${me}/${SITE}`, number }],
-    ] as const) {
+    const ask = async (name: string, goal: object): Promise<void> => {
       await must("POST", "/user/agents", {
         name,
         budget_usd: 5,
@@ -117,7 +116,53 @@ export default async function walk(w: LiveWalk): Promise<void> {
         runner: id,
         goal,
       });
-    }
+    };
+    /** Presses Call it off on Home, on a phone, and reads all the page says of `agent` where they land. */
+    const callOff = async (agent: string, shots: string): Promise<void> => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const off = page.getByRole("button", {
+        name: new RegExp(`Call it off ?: ${agent}`),
+      });
+      await press(off.first());
+      await page.waitForURL(/closed_at/);
+      const note = page.locator(".flash", { hasText: "You called it off" });
+      await note.waitFor();
+      await page.waitForTimeout(700);
+      const box = await note.boundingBox();
+      check(
+        `${shots}: a phone lands on the note`,
+        box !== null && box.y >= 0 && box.y + box.height <= 844,
+        box,
+      );
+      await shot(`off-${shots}-lands-390`);
+      const read = async (when: string): Promise<void> => {
+        const rows = flat(
+          (
+            await page.locator("main li", { hasText: agent }).allInnerTexts()
+          ).join(" | "),
+        );
+        check(
+          `${shots}: ${when}, each place that names it says so`,
+          rows.split(" | ").every((r) => r.includes("Called off before it")) &&
+            !/Waiting|being worked on/.test(rows) &&
+            !WRONG.test(rows),
+          rows,
+        );
+        const top = (await main()).slice(0, 260);
+        check(
+          `${shots}: ${when}, the first lines don't count it as waiting, at work or stopped`,
+          !/stopped just now|stopped \d+ (?:seconds|minutes?) ago|being worked on/.test(
+            top,
+          ),
+          top,
+        );
+      };
+      await read("at once");
+      await four(shots);
+      await page.waitForTimeout(15_000);
+      await read("on the page left open");
+    };
+    await ask(CAKES, { text: "Give every cake on the cakes page a picture." });
     const waits = await home(CAKES, "open a terminal there", 12);
     check(
       "Home says what to do on the computer, and that the agent is told when it was asked",
@@ -127,6 +172,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     await four("waits");
 
+    step("calls off the only one that waits");
+    await callOff(CAKES, "alone");
+
+    step("asks two more, and opens the computer's page");
+    await ask(HOURS, { text: "Put the new hours on the front page." });
+    await ask(PRICES, { repo: `${me}/${SITE}`, number });
+    const both = await home(HOURS, "open a terminal there", 3);
+    check("Home says that it waits", both.includes("Waiting for you"), both);
     await press(page.getByRole("link", { name: "Open moth-laptop" }).first());
     await page.waitForURL(/settings\/runners\//);
     const laptop = await main();
@@ -150,25 +203,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await four("laptop");
     await page.goto(`${base}/`);
 
-    step("calls one off from Home");
-    const off = page.getByRole("button", {
-      name: new RegExp(`Call it off ?: ${CAKES}`),
-    });
-    await press(off.first());
-    await page.waitForURL(/closed_at/);
-    const pressed = await main();
-    check(
-      "it says so, and the first line no longer counts it",
-      pressed.includes("You called it off") &&
-        !/\b2 of your agents are waiting|Both of your agents are waiting/.test(
-          pressed,
-        ),
-      pressed.slice(0, 400),
-    );
-    const wt = page.locator("section.wt");
-    const row = (await wt.count()) === 0 ? "" : flat(await wt.innerText());
-    check("nothing there says otherwise", !WRONG.test(row), row);
-    await four("pressed");
+    step("calls one of the two off from Home");
+    await home(HOURS, "open a terminal there", 3);
+    await callOff(HOURS, "pressed");
     const cakes = await home(CAKES, "Called off before it began");
     check(
       "later, Home says the same wherever it names it",
