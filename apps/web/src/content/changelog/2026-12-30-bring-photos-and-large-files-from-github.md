@@ -14,5 +14,5 @@ your storage here.
 They're the ones the default branch uses today. Older versions stay on GitHub until you ask for them on the copy's page, since GitHub counts each download against the
 project's owner. If a file doesn't come, the page says which and why.
 
-Until they're all here, `git clone` on your own computer stops at the first that's missing. The guide has the way around it. A copy made earlier doesn't get them: copy the project again, or bring them with
+Until they're all here, `git clone` on a computer with git-lfs set up stops at the first that's missing. The guide has the way around it. A copy made earlier doesn't get them: copy the project again, or bring them with
 git-lfs from a computer.
