@@ -140,12 +140,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         text.slice(0, 900),
       );
       await page.setViewportSize({ width: 390, height: 844 });
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme });
-        await page.waitForTimeout(400);
-        await shot(`${picture}-390-${colorScheme}`);
-      }
-      await page.emulateMedia({ colorScheme: "light" });
+      await shot(`${picture}-390`);
       await page.setViewportSize({ width: 1440, height: 844 });
     }
 
@@ -167,6 +162,30 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     await row.scrollIntoViewIfNeeded();
     await shot("rows");
+
+    step("Home");
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Home hears of a rest once it has lasted 45 seconds.
+    let home = "";
+    const all = (): boolean =>
+      agents.every((name) => home.includes(`Answer ${name}`));
+    for (let i = 0; i < 20 && !all(); i++) {
+      if (i > 0) await page.waitForTimeout(5_000);
+      await page.goto(`${base}/`);
+      home = await main();
+    }
+    check(
+      "it has all three under Waiting for you: what was asked, that each stopped with it open, and what it said",
+      all() &&
+        home.includes("Waiting for you") &&
+        home.includes("It stopped with that still open") &&
+        home.includes(GOAL) &&
+        home.includes(WORDS) &&
+        !NEVER.test(home),
+      home.slice(0, 1_200),
+    );
+    await shot("home-390");
+    await page.setViewportSize({ width: 1440, height: 844 });
 
     step("Not yet, to the one that said nothing");
     await page.goto(`${base}/agents/${me}/${QUIET}`);
