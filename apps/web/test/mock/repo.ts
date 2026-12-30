@@ -2590,7 +2590,7 @@ const ciRefused = () =>
         "acceptance's cloud machines have reached their limit for the month. Billing, for acceptance: " +
         ciBilling,
       text: null,
-      annotations: 0,
+      annotations: 1,
       annotationsDropped: 0,
     },
   });
@@ -2863,6 +2863,29 @@ function ciAnswer(url: URL): Response | undefined {
       total: 9,
       dropped: 0,
     });
+  // The refused job's: why, as repo writes it beside the job's own output.
+  if (p === "/ci/checks/26/annotations") {
+    const { title, summary } = ciRefused().output;
+    return json({
+      items: [
+        {
+          ...ciLintNote,
+          checkId: 26,
+          annotationId: 1,
+          path: ".github",
+          startLine: 1,
+          endLine: 1,
+          level: "failure",
+          title,
+          message: summary,
+        },
+      ],
+      next: null,
+      headOid: CI_HEAD,
+      total: 1,
+      dropped: 0,
+    });
+  }
   const job = /^\/ci\/(jobs|checks)\/(\d+)$/.exec(p);
   if (job !== null) {
     const id = Number(job[2]);

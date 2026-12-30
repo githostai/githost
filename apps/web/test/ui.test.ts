@@ -4586,6 +4586,12 @@ void describe("server rendering", () => {
         ),
         path,
       );
+    // Why it ended is said once, though it's among the job's annotations too.
+    const refused = await (
+      await get("/acceptance/atlas/actions/jobs/26")
+    ).text();
+    assert.equal(refused.split("Billing, for acceptance").length - 1, 1);
+    assert.doesNotMatch(refused, /aria-label="Annotations"/);
     const approve = await post(13, "approve");
     assert.match(approve.headers.get("location") ?? "", /done=Approved/);
     const notHeld = await post(11, "approve");
