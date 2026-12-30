@@ -92,7 +92,7 @@ end
 }
 
 /** What a release changed for somebody who has an older one: the version that did, and a sentence saying what. */
-const MATTERS = /^ {2}# (mends|needed) (\d+\.\d+\.\d+): (\S.{0,199})$/;
+export const MATTERS = /^ {2}# (mends|needed) (\d+\.\d+\.\d+): (\S.{0,199})$/;
 /** The answer in a release's notes that leaves the last version's line standing. */
 const SAME = { mends: "nothing", needed: "no" } as const;
 
