@@ -114,8 +114,31 @@ interface RunnerKeyFound {
   readonly kept: boolean;
 }
 
+/** A computer that keeps its githost-runner up to date by itself: who turned that on, and when (githost#1182). */
+interface RunnerKeepUpdated {
+  readonly by: number;
+  readonly at: number;
+}
+
+/**
+ * What a computer asks with (POST /runner/next-version): the githost-runner it runs, and which of a version's archives
+ * it uses (RunnerList.TARGETS). Nothing says which computer: its credential does.
+ */
+interface RunnerAsks {
+  readonly version: string;
+  readonly target: string;
+}
+
+/** The version a computer may update to by itself, and the SHA-256 of its archive there, from the signed list. */
+interface RunnerOffer {
+  readonly version: string;
+  readonly sum: string;
+}
+
 /** GET /runners/:id: one runner; and to an owner, who can end it, where its credential was found. */
 interface RunnerDetail extends RunnerView {
+  /** Null: it's updated only when somebody says so. */
+  readonly keepUpdated: RunnerKeepUpdated | null;
   readonly keyFound: RunnerKeyFound | null;
 }
 
@@ -755,6 +778,9 @@ export type {
   RunnerKind as Kind,
   RunnerView as View,
   RunnerKeyFound as KeyFound,
+  RunnerKeepUpdated as KeepUpdated,
+  RunnerAsks as Asks,
+  RunnerOffer as Offer,
   RunnerDetail as Detail,
   RunnerList as List,
   RunnerCodespace as CodespaceEntry,

@@ -1339,6 +1339,25 @@ struct LastUpdate {
     to: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failed: Option<String>,
+    /// Nobody pressed anything: its page has it keep itself up to date (`Runner::keep_up`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_itself: bool,
+}
+
+/// How often a computer asks which version it may update to by itself, and how long after an update that failed it
+/// asks again.
+const ASK_EVERY: Duration = Duration::from_secs(3600);
+const KEEP_UP_AGAIN_MS: i64 = 24 * 3_600_000;
+
+/// When it asks first: at a time of its own within the hour, so computers that start together don't ask together.
+fn first_ask() -> Duration {
+    let n = u64::from(u16::from_le_bytes(crate::util::rand_bytes::<2>()));
+    Duration::from_secs(60 + n % ASK_EVERY.as_secs())
+}
+
+/// Whether an update by itself waits, since the last one failed less than a day ago.
+fn waits_after(last: Option<&LastUpdate>, now_ms: i64) -> bool {
+    last.is_some_and(|l| l.failed.is_some() && (0..KEEP_UP_AGAIN_MS).contains(&(now_ms - l.at)))
 }
 
 /// Whether an update asked for now is tried: one at a time, and not soon after one that failed.
@@ -7373,11 +7392,57 @@ impl Runner {
             })
             .map_err(|e: String| homeless(&e));
         lock().end(done.is_err(), Instant::now());
+        self.updated(from, done, false);
+    }
+
+    /// Ask githost which version this computer may update to by itself, and put it in place as `update` does. Only over
+    /// HTTPS, only where an install script put this one, never a build between two releases, and not for a day after
+    /// an update that failed. githost answers nothing unless its page has it keep itself up to date.
+    fn keep_up(&self) {
+        let lock = || self.updating.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = program_version(&self.exe).unwrap_or_else(|| Versions::running().running);
+        if self.cfg.container.is_some()
+            || !self.cfg.host().starts_with("https://")
+            || !crate::update::asks(&from)
+            || waits_after(self.last_update().as_ref(), now() * 1000)
+        {
+            return;
+        }
+        let Some(at) = crate::update::ours(&self.exe, &person_home()) else {
+            return;
+        };
+        let ask = || {
+            self.api.next_version(&from).unwrap_or_else(|e| {
+                record(&self.home, json!({ "warning": e }));
+                None
+            })
+        };
+        let Some(offer) = ask() else { return };
+        if !lock().begin(Instant::now()) {
+            return;
+        }
+        let github = crate::update::GitHub::new();
+        let done = crate::update::take(&github, &at, &from, &offer, ask, program_version)
+            .map_err(|e| homeless(&e));
+        lock().end(done.is_err(), Instant::now());
+        match done.transpose() {
+            Some(done) => self.updated(from, done, true),
+            // Nothing changed here, and nothing failed: it asks again in an hour.
+            None => record(
+                &self.home,
+                json!({ "update": { "from": from, "not_offered_any_more": offer.version() } }),
+            ),
+        }
+    }
+
+    /// Say how an update went, here and on the computer's page, and switch to what's there now.
+    fn updated(&self, from: String, done: Result<String, String>, by_itself: bool) {
         let last = LastUpdate {
             at: now() * 1000,
             from,
             to: done.as_ref().ok().cloned(),
             failed: done.err(),
+            by_itself,
         };
         record(&self.home, json!({ "update": last }));
         if let Err(e) = crate::util::write_private(
@@ -14310,6 +14375,7 @@ impl Runner {
         let mut connects = channel.as_ref().map_or(0, |ch| ch.connects());
         let mut out = OutOfReach::default();
         let _ = self.way.asked.set(Instant::now());
+        let mut asks_at = Instant::now() + first_ask();
         while !self.stopping.load(Ordering::Relaxed) {
             // After the few seconds the socket is given above: a githost that took the report but
             // whose socket doesn't open still has this computer, and polls for its jobs.
@@ -14343,6 +14409,11 @@ impl Runner {
                 let me = self.clone();
                 // Not one of the jobs: a stop doesn't wait for a download, and until its last step nothing has changed.
                 std::thread::spawn(move || me.update());
+            }
+            if self.cfg.container.is_none() && Instant::now() >= asks_at {
+                asks_at = Instant::now() + ASK_EVERY;
+                let me = self.clone();
+                std::thread::spawn(move || me.keep_up());
             }
             jobs.retain(|j| !j.is_finished());
             // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
@@ -15173,6 +15244,30 @@ mod tests {
         assert!(u.begin(at + UPDATE_AGAIN));
         u.end(false, at + UPDATE_AGAIN);
         assert!(u.begin(at + UPDATE_AGAIN));
+    }
+
+    #[test]
+    fn it_doesnt_update_by_itself_for_a_day_after_one_that_failed() {
+        let last = |failed: Option<&str>| LastUpdate {
+            at: 1_000,
+            from: "0.9.13".into(),
+            to: None,
+            failed: failed.map(Into::into),
+            by_itself: true,
+        };
+        let failed = last(Some("no room"));
+        assert!(waits_after(Some(&failed), 1_000 + KEEP_UP_AGAIN_MS - 1));
+        assert!(!waits_after(Some(&failed), 1_000 + KEEP_UP_AGAIN_MS));
+        // A clock set back doesn't hold it for longer.
+        assert!(!waits_after(Some(&failed), 0));
+        assert!(!waits_after(Some(&last(None)), 1_001));
+        assert!(!waits_after(None, 1_001));
+        for _ in 0..100 {
+            let first = first_ask();
+            assert!(
+                first >= Duration::from_secs(60) && first < ASK_EVERY + Duration::from_secs(60)
+            );
+        }
     }
 
     #[test]

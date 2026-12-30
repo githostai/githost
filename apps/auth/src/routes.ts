@@ -1168,6 +1168,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "PUT",
+    path: "/runners/:id/keep-updated",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{on}: whether a computer keeps its githost-runner up to date by itself. On: only the person who added it, as for POST /runners/:id/update. Off: them or an owner of the organization (whichMembers, 1). Never an agent or a fine-grained token. In its owner's audit log where it changes anything. 204.",
+    rows: { read: 230, written: 25 },
+  },
+  {
+    aspect: "runner",
     method: "DELETE",
     path: "/runners/:id",
     accepts: [principal],
@@ -1266,6 +1276,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // verify's reads; the runner's row with the two indexes its removal moves it between, and the
     // queued close of its RunnerQueue (runner/removed).
     rows: { read: 20, written: 19 },
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/runner/next-version",
+    accepts: [raw],
+    subrequests: 1,
+    summary:
+      "{version, target} and nothing else (422): a computer, on its runner credential (the bearer) alone, asks which githost-runner it may update to by itself. {version, sum}, from the signed list (D1, 1), or 204 for none, and with nothing read where its page doesn't have it keep itself up to date. The first time each version is offered to it is in its owner's audit log. The one 401 as for /runner/verify.",
+    rows: { read: 230, written: 25 },
   },
   {
     aspect: "runner",
@@ -4205,10 +4225,11 @@ export {
 /** The site administrators one run of the cron tells of a security fix (src/release/release-ops.ts). */
 export const RELEASES_TOLD_PAGE = 8;
 /**
- * A run's subrequests at most for releases: the settings, then either the list with a write either side of it, or a
- * page of administrators, a delivery to each and how far it got.
+ * A run's subrequests at most for releases: the settings, then the list with a write either side of it, or
+ * githost-runner's formula, its signed list and what's kept of that, with a write for each, or a page of
+ * administrators, a delivery to each and how far it got.
  */
-export const RELEASES_COST = 1 + Math.max(3, 2 + RELEASES_TOLD_PAGE);
+export const RELEASES_COST = 1 + Math.max(3, 5, 2 + RELEASES_TOLD_PAGE);
 
 /** The site administrators one run of the cron tells of what's stuck (src/stuck/stuck-ops.ts). */
 export const STUCK_TOLD_PAGE = 8;
