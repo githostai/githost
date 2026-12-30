@@ -217,18 +217,8 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
         F.theMergeSignsASourceItDoesntHold.body,
       ),
   },
-  authWakeAsksItsAgentsRole: {
-    f: F.authWakeAsksItsAgentsRole,
-    call: (a) =>
-      TenantClient.role(a, org, {
-        repoId: REPOS.orgRepo,
-        accountId: ACCOUNTS.member,
-        chain: [],
-        homeId: null,
-      }),
-  },
-  authWakeIsRefusedAnothersRole: {
-    f: F.authWakeIsRefusedAnothersRole,
+  repoAsksAMembersRole: {
+    f: F.repoAsksAMembersRole,
     call: (a) =>
       TenantClient.role(a, org, {
         repoId: REPOS.orgRepo,

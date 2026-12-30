@@ -88,7 +88,7 @@ async function ofOrg(name: string, dollars: number): Promise<Agent> {
   if (typeof id !== "number" || typeof token !== "string")
     throw new Error("no agent");
   const verified = await send(id, token, "POST", "/verify", {
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     rid: "t",
     meter: null,
   });

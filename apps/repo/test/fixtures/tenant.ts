@@ -587,8 +587,8 @@ const TENANT_FIXTURES = {
     },
     match: ["role"],
   } satisfies Fixture<null, Reach.RoleAnswer>,
-  authWakeAsksItsAgentsRole: {
-    name: "auth's wake check asks its agent's own role",
+  repoAsksAMembersRole: {
+    name: "repo asks a member's role, which is the organization's base role",
     method: "GET",
     route: "/reach/role",
     path:
@@ -598,7 +598,12 @@ const TENANT_FIXTURES = {
       String(ACCOUNTS.member) +
       "&chain=",
     object: tenant("org"),
-    caller: { kind: "service", iss: "auth", purpose: "wake", for: "member" },
+    caller: {
+      kind: "service",
+      iss: "repo",
+      purpose: "authorize",
+      for: "member",
+    },
     body: null,
     status: 200,
     answer: {
@@ -619,26 +624,6 @@ const TENANT_FIXTURES = {
       org: false,
     },
     match: ["role"],
-  } satisfies Fixture<null, Reach.RoleAnswer>,
-  authWakeIsRefusedAnothersRole: {
-    name: "auth's wake check for one agent may not ask another's role",
-    method: "GET",
-    route: "/reach/role",
-    path:
-      "/reach/role?repoId=" +
-      String(REPOS.orgRepo) +
-      "&accountId=" +
-      String(ACCOUNTS.member) +
-      "&chain=",
-    object: tenant("org"),
-    caller: { kind: "service", iss: "auth", purpose: "wake", for: "stranger" },
-    body: null,
-    status: 403,
-    answer: {
-      type: "forbidden",
-      message: "auth's wake check asks only its agent's own role",
-    },
-    match: ["type"],
   } satisfies Fixture<null, Reach.RoleAnswer>,
   aStrangerReachesNothingPrivate: {
     name: "a stranger reaches nothing private",
