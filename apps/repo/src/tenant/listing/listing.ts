@@ -1075,8 +1075,40 @@ function isHeld(
   );
 }
 
+/**
+ * Whether an agent is at work, to whoever it answers to: starting, and not held on a machine or waiting for a place; in a
+ * turn, and not on a question in its own session; or for LEFT_RUNNING_MS after a turn with a command or helper of its own
+ * still running. For a page that has the rows already: ListingSql.teamOf asks the same of a team in SQL, and
+ * listing.test.ts holds the two together (githost#1130).
+ */
+function atWork(
+  a: {
+    readonly run: Pick<ListingRun, "state" | "resting" | "rests">;
+    readonly asks: Pick<ListingAsks, "on"> | null;
+    readonly machine: Pick<ListingMachine, "state"> | null;
+  },
+  now: number,
+): boolean {
+  const { state, resting, rests } = a.run;
+  const on = a.asks?.on ?? null;
+  if (state === "starting")
+    return (
+      on !== "codespace" && on !== "computer" && a.machine?.state !== "Queued"
+    );
+  if (state !== "running" || on === "session") return false;
+  if (resting === null) return true;
+  const started = rests?.started ?? null;
+  return (
+    resting > now - LEFT_RUNNING_MS &&
+    started !== null &&
+    started.count > 0 &&
+    started.kind !== "watch"
+  );
+}
+
 export {
   asksHeardBy,
+  atWork,
   stopUnsaid,
   windowHeardBy,
   offlineHeardBy,
