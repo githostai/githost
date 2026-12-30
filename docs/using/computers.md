@@ -328,9 +328,8 @@ agent can reach. [What's changed](https://github.com/githostai/githost/blob/main
 else to do.
 
 **If the computer shows as offline after an update,** run `githost-runner` on it, in the project's folder if it's for one
-project. For now that's needed when the one that was running is still the one `githost-runner join` started: with a
-newer version installed, by the button or by a command, it ends instead of going on. Your agents there don't hear from
-githost until you run it.
+project. Your agents there don't hear from githost until you do. Updating to 0.9.13 or older could cause this, where the
+one that was running was started by `githost-runner join`. Updating to 0.9.14 or newer keeps the computer online.
 
 ## Take a computer off githost
 

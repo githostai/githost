@@ -598,7 +598,8 @@ fn missing(away: &[&Listed], failed: Option<&str>) -> String {
     let mut said = format!(
         "{} kept in Git LFS didn't come.\n{POINTER_THERE}\n\
          Try again with: git lfs pull. Once they're here, delete this note.\n\
-         One that isn't on githost has to be sent by somebody who has it, from their clone: git lfs push --all <address>\n\n",
+         If git-lfs says one is still coming from GitHub, githost is bringing it: try again in a few minutes.\n\
+         Any other that isn't on githost has to be sent by somebody who has it, from their clone: git lfs push --all <address>\n\n",
         count(away.len())
     );
     let names: BTreeSet<&str> = away.iter().map(|f| f.name.as_str()).collect();

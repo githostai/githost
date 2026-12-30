@@ -90,7 +90,7 @@ async function createTenant(
   return (await callTenant(access, body, "POST", "/", body)).json<Tenant.Val>();
 }
 
-/** `GET /` (a principal, or auth or repo `tenant`): the entity, and an org's base role. */
+/** `GET /` (a principal, or repo `tenant`): the entity, and an org's base role. */
 async function getTenant(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,

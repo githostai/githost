@@ -93,11 +93,18 @@ function over(context: Account.Context, now: number): void {
   const setBy =
     goal !== undefined && Goal.isHeld(goal.state) ? goal.setBy : undefined;
   context.storage.transactionSync(() => {
-    for (const { by, at } of AskerSql.take(sql, entity.accountId))
+    for (const { by, at, waits } of AskerSql.take(sql, entity.accountId))
       if (by !== setBy)
         QueueSql.enqueue<GoalActor.GoalOverTell>(
           sql,
-          { type: "goal/over-tell", to: by, asked: at, at: now, how },
+          {
+            type: "goal/over-tell",
+            to: by,
+            asked: at,
+            at: now,
+            how,
+            ...(waits ? { waits: true as const } : {}),
+          },
           { priority: Queue.PRIORITY_BACKGROUND },
         );
   });
@@ -225,6 +232,8 @@ async function tell(
           at,
           text: `${agent.login} ${ours ? how : "has stopped"}. You wrote to it, so githost tells you, this once. What it did is where you asked, or in what it changed: look before you go on, and write to it again if there's more for it to do.`,
           said,
+          // One that leads it needs to hear, however it asked.
+          ...(message.waits === true && !above ? { waits: true as const } : {}),
         },
         Inbound.overMessageId(agent.accountId, at),
       );

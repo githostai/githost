@@ -63,7 +63,7 @@ async function sealOf(as: As): Promise<string> {
   });
   return await signClaims(key, {
     sub,
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     exp: Date.now() + 60_000,
     rid: "test",
   });

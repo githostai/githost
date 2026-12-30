@@ -254,12 +254,29 @@ function parsePullBody(body: unknown): Goal.PullBody {
   return { what, by, repoId, repo, number, at };
 }
 
+const isAskedOf = (v: unknown): v is readonly Goal.AskedOf[] =>
+  Array.isArray(v) &&
+  v.length <= Inbound.WAKE_WROTE &&
+  v.every(
+    (a) =>
+      isRecord(a) &&
+      Number.isSafeInteger(a["by"]) &&
+      Number.isSafeInteger(a["at"]) &&
+      (a["waits"] === undefined || a["waits"] === true),
+  );
+
 /** POST /goal/answered's body. */
 function parseAnsweredBody(body: unknown): Goal.AnsweredBody {
-  const { wrote, goalAt } = isRecord(body) ? body : {};
+  const { wrote, asked, goalAt } = isRecord(body) ? body : {};
   if (!Inbound.isWakeWrote(wrote))
     throw invalid("wrote: at most 20 of {by, at, on}");
-  return { wrote, goalAt: parseTime(goalAt, "goalAt: when, in ms") };
+  const askers: unknown = asked ?? [];
+  if (!isAskedOf(askers)) throw invalid("asked: at most 20 of {by, at}");
+  return {
+    wrote,
+    asked: askers,
+    goalAt: parseTime(goalAt, "goalAt: when, in ms"),
+  };
 }
 
 function parseWhat(what: unknown): Session.RestOn[] {
@@ -1228,7 +1245,7 @@ function answered(
   const { context } = access;
   const { accountId } = context.entity;
   SessionOps.takeAnswers(context, body.wrote);
-  context.storage.transactionSync(() => AskerOps.note(context, body.wrote));
+  context.storage.transactionSync(() => AskerOps.note(context, body.asked));
   if (body.goalAt === null) return;
   const { goalAt } = body;
   context.storage.transactionSync(() => {
@@ -1596,6 +1613,7 @@ async function tellMessage(
         look: false,
         admin: false,
         at: message.at,
+        ...(message.waits === true ? { reach: "send" as const } : {}),
       },
     );
   } catch (error) {
