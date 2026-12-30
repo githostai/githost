@@ -76,9 +76,13 @@ export default async function walk({
         },
       ],
     });
+    // It hears that its budget is spent before it sleeps, so that no wake for that is left to be tried again.
+    await page.waitForTimeout(8_000);
+    await hear(computer.team, token);
     await turn(computer.team, token, NAME, "over");
     await computer.sleep(NAME);
-    await page.waitForTimeout(5_000);
+    await page.waitForTimeout(70_000);
+    check("nothing has tried to wake it", computer.told(NAME).length === 1);
     const agent = await call("GET", `/users/mara%2F${NAME}/budget`);
     const before = await newest();
     check(
