@@ -41,14 +41,32 @@ const service = (purpose: string): Promise<string> =>
     sub: { kind: "service", purpose, anonymous: true },
   });
 
-const seal = (id: number): Promise<string> => {
+const seal = (
+  id: number,
+  /** With a token limited to these repositories and permissions; null: none, so all that's theirs. */
+  limits: {
+    readonly repos: "all" | readonly number[];
+    readonly scopes: Readonly<Record<string, "read">>;
+  } | null = null,
+): Promise<string> => {
   const sub: Principal = {
     kind: "user",
     id,
     login: "u" + String(id),
     owner: null,
     chain: [],
-    token: null,
+    token:
+      limits === null
+        ? null
+        : {
+            id: "t1",
+            repos: limits.repos,
+            scopes: limits.scopes,
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
     credential: { kind: "signed-in" },
     session: null,
     grantVersion: null,
@@ -463,6 +481,68 @@ describe("how a person's agents stand", () => {
       state: "merged",
     });
     expect(await told(ADA)).toEqual({ standings: [] });
+  });
+
+  it("says to a limited token only of what it may read (githost#1207)", async () => {
+    await made(ORG, WORKER, ADA);
+    await made(ORG, LEAD, ADA);
+    await repoWith({ [ADA]: "write" });
+    const now = Date.now();
+    await pulls(
+      1,
+      WORKER,
+      { kind: "merger", accounts: [LEAD] },
+      now - 11 * MINUTE,
+      { reviewState: "approved" },
+    );
+    for (const number of [2, 3, 4, 5])
+      await pulls(
+        number,
+        WORKER,
+        { kind: "reviewers", accounts: [LEAD] },
+        now - Listing.STILL_MS - number * MINUTE,
+      );
+    await say(
+      ORG,
+      WORKER,
+      run({
+        asks: ADA,
+        asksAt: 5,
+        asksOn: "mention",
+        asksRepo: REPO,
+        asksThing: "issue/9",
+      }),
+    );
+    const whole = (await told(ADA)).standings[0];
+    expect(whole?.changes?.toMerge.map((c) => c.number)).toEqual([1]);
+    expect(whole?.changes?.still).toHaveLength(3);
+    expect(whole?.changes?.stillMore).toBe(1);
+    expect(whole?.agents[0]?.on).toEqual({ repoId: REPO, thing: "issue/9" });
+    const both = { issues: "read", pull_requests: "read" } as const;
+    const limited = async (
+      repos: "all" | readonly number[],
+      scopes: Readonly<Record<string, "read">>,
+    ) =>
+      (
+        (await call(
+          ADA,
+          "GET",
+          "/views/needs",
+          await seal(ADA, { repos, scopes }),
+        )) as Needs.Answer
+      ).standings[0];
+    // This repository's, and all that it needs: which more there are isn't known, so none is said.
+    const here = await limited([REPO], both);
+    expect(here?.changes).toEqual({ ...whole?.changes, stillMore: 0 });
+    expect(here?.agents).toEqual(whole?.agents);
+    // Another repository's, and one that may not read pull requests: that the agent asks is still theirs to hear.
+    for (const less of [
+      await limited([REPO + 1], both),
+      await limited("all", { issues: "read" }),
+    ]) {
+      expect(less?.changes).toBeUndefined();
+      expect(less?.agents).toEqual([{ ...whole?.agents[0], on: null }]);
+    }
   });
 
   it("tells of an organization's change that nobody has moved for an hour, while whoever it waits for isn't at work (githost#1207)", async () => {

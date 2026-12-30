@@ -2025,35 +2025,45 @@ function openByAgents(sql: SqlStorage): readonly {
     .toArray();
 }
 
+/** Each of them once: told apart here, since DISTINCT would sort them in SQL. */
+const distinct = (
+  rows: readonly { readonly head: number }[],
+): ReadonlySet<number> => new Set(rows.map((r) => r.head));
+
 /** The people whose agents have a pull request open in a repository. */
-const headsIn = (sql: SqlStorage, repoId: number): readonly number[] =>
-  sql
-    .exec<{ readonly head: number }>(
-      "SELECT DISTINCT author_head AS head FROM reviews INDEXED BY reviews_repo_updated " +
-        "WHERE repo_id = ? AND kind = 'pull' AND state = 'open' AND author_head IS NOT NULL",
-      repoId,
-    )
-    .toArray()
-    .map((r) => r.head);
+const headsIn = (sql: SqlStorage, repoId: number): ReadonlySet<number> =>
+  distinct(
+    sql
+      .exec<{ readonly head: number }>(
+        "SELECT author_head AS head FROM reviews INDEXED BY reviews_repo_updated " +
+          "WHERE repo_id = ? AND kind = 'pull' AND state = 'open' AND author_head IS NOT NULL",
+        repoId,
+      )
+      .toArray(),
+  );
 
 /** The most open pull requests of one agent's looked at for whom they answer to, and of those it was asked about. */
 const RESTS_LOOK = 20;
 
 /** The people told of a change that `agentId` opened, or was asked about or wrote on: whether it's at work decides whether theirs waits. */
-const headsRestingOn = (sql: SqlStorage, agentId: number): readonly number[] =>
-  sql
-    .exec<{ readonly head: number }>(
-      "SELECT DISTINCT head FROM (SELECT * FROM (SELECT author_head AS head FROM reviews INDEXED BY reviews_author_open " +
-        "WHERE author_id = ?1 AND kind = 'pull' AND state = 'open' ORDER BY updated_at DESC LIMIT ?2) " +
-        "UNION ALL SELECT * FROM (SELECT r.author_head AS head FROM review_people AS p INDEXED BY review_people_waiting " +
-        "CROSS JOIN reviews AS r ON r.repo_id = p.repo_id AND r.number = p.number " +
-        "WHERE p.account_id = ?1 AND p.waiting_since IS NOT NULL ORDER BY p.waiting_since DESC LIMIT ?2)) " +
-        "WHERE head IS NOT NULL",
-      agentId,
-      RESTS_LOOK,
-    )
-    .toArray()
-    .map((r) => r.head);
+const headsRestingOn = (
+  sql: SqlStorage,
+  agentId: number,
+): ReadonlySet<number> =>
+  distinct(
+    sql
+      .exec<{ readonly head: number }>(
+        "SELECT head FROM (SELECT * FROM (SELECT author_head AS head FROM reviews INDEXED BY reviews_author_open " +
+          "WHERE author_id = ?1 AND kind = 'pull' AND state = 'open' ORDER BY updated_at DESC LIMIT ?2) " +
+          "UNION ALL SELECT * FROM (SELECT r.author_head AS head FROM review_people AS p INDEXED BY review_people_waiting " +
+          "CROSS JOIN reviews AS r ON r.repo_id = p.repo_id AND r.number = p.number " +
+          "WHERE p.account_id = ?1 AND p.waiting_since IS NOT NULL ORDER BY p.waiting_since DESC LIMIT ?2)) " +
+          "WHERE head IS NOT NULL",
+        agentId,
+        RESTS_LOOK,
+      )
+      .toArray(),
+  );
 
 /** When the next of `head`'s began waiting after `after`; null: none did. */
 const nextWaiting = (

@@ -7,6 +7,12 @@ import { causeRow, isCause } from "@githost/lib/causes";
 import { goalMessageId } from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { LEFT_MS, UNHEARD_LATE_MS } from "@githost/lib/unheard";
+import {
+  missing,
+  type ReadPermission,
+} from "../../events/event-permissions.ts";
+import type * as Directory from "../directory/directory.ts";
+import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
@@ -499,15 +505,57 @@ function withoutAnswered(
       };
 }
 
-/** The last word of each Tenant about `accountId`'s agents, at that person's own. */
-function told(sql: SqlStorage, accountId: number): Needs.Answer {
+/**
+ * What a word says to `reader`: with a token limited to some repositories or permissions, only of what it may read there. How many
+ * more changes there are is left out then, since the word doesn't say which those are.
+ */
+function readable(
+  stands: Needs.Standing,
+  reader: Directory.Reader,
+): Needs.Standing {
+  if (reader.kind !== "account") return stands;
+  const { tokenRepos } = reader;
+  const lacks = missing(reader);
+  if (tokenRepos === null && lacks.size === 0) return stands;
+  const reads = (
+    { repoId }: { readonly repoId: number },
+    ...asks: readonly ReadPermission[]
+  ): boolean =>
+    (tokenRepos === null || tokenRepos.includes(repoId)) &&
+    !asks.some((p) => lacks.has(p));
+  const { changes, ...rest } = stands;
+  const pull = (c: Needs.Change): boolean => reads(c, "pull_requests");
+  const toMerge = changes?.toMerge.filter(pull) ?? [];
+  const still = changes?.still.filter(pull) ?? [];
+  return {
+    ...rest,
+    // An issue or a pull request: the word doesn't say which, so it asks for both.
+    agents: rest.agents.map((a) =>
+      a.on === null || reads(a.on, "issues", "pull_requests")
+        ? a
+        : { ...a, on: null },
+    ),
+    ...(toMerge.length + still.length === 0
+      ? {}
+      : { changes: { toMerge, still, stillMore: 0 } }),
+  };
+}
+
+/** The last word of each Tenant about the reader's agents, at that person's own. */
+function told(access: Tenant.ContextAccess): Needs.Answer {
+  const { sql } = access.context;
+  const accountId = TenantAuth.principalOf(access).id;
+  const reader = TenantAuth.readerOf(access);
   return {
     standings: NeedsSql.selectTold(sql, accountId).map((r) => {
       const stands = Needs.standingOf(JSON.parse(r.body));
       if (stands === null) throw new Error("needs_told: a body that isn't one");
       return {
         sourceId: r.sourceId,
-        ...(r.sourceId === accountId ? withoutAnswered(sql, stands) : stands),
+        ...readable(
+          r.sourceId === accountId ? withoutAnswered(sql, stands) : stands,
+          reader,
+        ),
       };
     }),
   };

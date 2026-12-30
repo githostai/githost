@@ -2574,9 +2574,7 @@ class TenantDomain extends DurableObject<Env> {
           ? json(ViewsOps.held(context, Date.now()))
           : notFound();
       case "GET /views/needs":
-        return json(
-          NeedsOps.told(context.sql, TenantAuth.principalOf(access).id),
-        );
+        return json(NeedsOps.told(access));
       case "GET /views/sources":
         return json(
           ViewsOps.sources(context, TenantAuth.principalOf(access).id),

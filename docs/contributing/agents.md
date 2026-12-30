@@ -352,6 +352,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **A word about an organization's change can outlive its reason, so it's never enough to show a row.** Somebody else merges, the person loses their
   role, or the repository is renamed. The word has ids alone, and Home shows a change only as its repository answers: still open, by the title it has now,
   and theirs to merge (`mayMerge`, beside `mergeState`). For the same reason somebody who only reads there is told too: given the role later, they see it at once.
+  A token limited to some repositories or permissions gets only the changes it may read (`readable` in `needs-ops.ts`), without the count of more.
   Where an agent's person isn't known, or has no role there, nobody hears. As another person takes the agent over, its open changes go with it (`chained`).
   The change's page and the lists of pull requests say "You can merge" by one rule (`alsoTheirsToMerge` in `apps/web/src/lib/pull-row.ts`), so nobody goes from Home
   to a list that leaves it to an agent.
