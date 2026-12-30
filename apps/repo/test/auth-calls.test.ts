@@ -8,6 +8,7 @@ import { addAccount, applyDirectory, placeRepo } from "./directory.ts";
 import {
   AUTH_CALLS,
   MADE,
+  OVER,
   namedIn,
   type AuthCall,
 } from "./fixtures/auth-calls.ts";
@@ -151,12 +152,13 @@ const events = (
 
 beforeAll(async () => {
   await applyDirectory(env.directory);
-  for (const id of [A.person, A.stranger, A.org, MADE.user])
+  for (const id of [A.person, A.stranger, A.org, MADE.user, MADE.org])
     await addAccount(env.directory, { id, login: "u" + String(id) });
   for (const [tenantId, kind, firstOwner] of [
     [A.person, "User", null],
     [A.stranger, "User", null],
     [A.org, "Organization", A.person],
+    [MADE.org, "Organization", A.person],
   ] as const) {
     const name = "t" + String(tenantId);
     await made("auth", "construct", "TenantDomain", name, "/", {
@@ -176,6 +178,25 @@ beforeAll(async () => {
       },
     );
   }
+  await made(
+    "auth",
+    "replication",
+    "TenantDomain",
+    "t" + String(MADE.org),
+    "/replication/deliver",
+    {
+      stream: { kind: "account", id: MADE.org },
+      events: [
+        {
+          type: "account/deletion",
+          seq: 2,
+          at: 1,
+          accountId: MADE.org,
+          deletion: { ...OVER, by: A.person },
+        },
+      ],
+    },
+  );
   for (const id of [A.agent, MADE.agent]) {
     await env.directory
       .prepare(

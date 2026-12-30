@@ -60,7 +60,9 @@ const cause = {
   through: { kind: "signed-in", id: null, session: null },
 };
 /** Accounts made for calls that change or end one for good. */
-const MADE = { user: 191, agent: 2 ** 40 + 191, repo: 591 } as const;
+const MADE = { user: 191, org: 192, agent: 2 ** 40 + 191, repo: 591 } as const;
+/** When `MADE.org` was deleted, and until when it could be restored: over, so what tells of its removal is taken. */
+const OVER = { at: 1_000, until: 2_000 } as const;
 
 const SCOUT = {
   login: "mona/scout",
@@ -255,6 +257,15 @@ const AUTH_CALLS: readonly AuthCall[] = [
   },
   {
     ...tenant(person),
+    route: "POST /replication/deliver",
+    path: "/replication/deliver",
+    purpose: "replication",
+    sealed: { for: agent },
+    body: { stream: { kind: "account", id: agent }, events: [] },
+    status: 200,
+  },
+  {
+    ...tenant(person),
     route: "POST /audit/copies",
     path: "/audit/copies",
     purpose: "audit",
@@ -264,10 +275,27 @@ const AUTH_CALLS: readonly AuthCall[] = [
   },
   {
     ...tenant(person),
+    route: "POST /audit/copies",
+    path: "/audit/copies",
+    purpose: "audit",
+    sealed: { for: agent },
+    body: { origin: "a" + String(agent), copies: [] },
+    status: 204,
+  },
+  {
+    ...tenant(person),
     route: "GET /directory/repos",
     path: "/directory/repos?sort=created&direction=asc&limit=7",
     purpose: "list",
     sealed: { for: person },
+    status: 200,
+  },
+  {
+    ...tenant(person),
+    route: "GET /directory/repos",
+    path: `/directory/repos?ownerId=${String(agent)}&sort=created&direction=asc&limit=7`,
+    purpose: "list",
+    sealed: { for: agent },
     status: 200,
   },
   {
@@ -284,6 +312,15 @@ const AUTH_CALLS: readonly AuthCall[] = [
     path: "/reach/members/which",
     purpose: "members",
     sealed: { for: person },
+    body: { ids: [person] },
+    status: 200,
+  },
+  {
+    ...tenant(org),
+    route: "POST /reach/members/which",
+    path: "/reach/members/which",
+    purpose: "members",
+    sealed: { for: agent },
     body: { ids: [person] },
     status: 200,
   },
@@ -491,15 +528,6 @@ const AUTH_CALLS: readonly AuthCall[] = [
     status: 200,
   },
   {
-    ...tenant(org),
-    route: "POST /org-removed",
-    path: "/org-removed",
-    purpose: "org-removed",
-    sealed: { for: org },
-    body: { org, at: 1_000 },
-    status: 409,
-  },
-  {
     ...tenant(MADE.user),
     route: "DELETE /",
     path: "/",
@@ -665,6 +693,59 @@ const AUTH_CALLS: readonly AuthCall[] = [
     sealed: { for: MADE.agent },
     status: 204,
   },
+  // The same for a person.
+  {
+    ...inbox(MADE.user),
+    route: "POST /",
+    path: "/",
+    purpose: "construct",
+    sealed: { for: MADE.user },
+    body: { accountId: MADE.user },
+    status: 201,
+  },
+  {
+    ...inbox(MADE.user),
+    route: "POST /deliver",
+    path: "/deliver",
+    purpose: "deliver",
+    sealed: { for: MADE.user },
+    body: {
+      event: "retired:1:1",
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        title: "mona/one was retired",
+        url: "/agents/mona/one",
+      },
+      reason: "state_change",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      admin: false,
+      at: AT,
+    },
+    status: 204,
+  },
+  {
+    ...inbox(MADE.user),
+    route: "POST /subjects/judged",
+    path: "/subjects/judged",
+    purpose: "deliver",
+    sealed: { for: MADE.user },
+    body: { repoId: null, number: null, from: agent, at: AT, done: false },
+    status: 204,
+  },
+  {
+    ...inbox(MADE.user),
+    route: "DELETE /",
+    path: "/",
+    purpose: "delete",
+    sealed: { for: MADE.user },
+    status: 204,
+  },
   // A repository.
   {
     ...repo(personRepo),
@@ -704,6 +785,14 @@ const AUTH_CALLS: readonly AuthCall[] = [
     path: `/starts/guide?role=lead&owner=${String(person)}&chain=${String(person)}`,
     purpose: "session",
     sealed: { for: agent },
+    status: 422,
+  },
+  {
+    ...repo(personRepo),
+    route: "GET /starts/guide",
+    path: "/starts/guide?role=lead",
+    purpose: "session",
+    sealed: { for: person },
     status: 422,
   },
   {
@@ -909,7 +998,7 @@ const AUTH_CALLS: readonly AuthCall[] = [
     route: "POST /transfer",
     path: "/transfer",
     purpose: "retire",
-    sealed: { for: MADE.agent },
+    sealed: { for: person },
     body: { from: MADE.agent, to: person, toTenant: person, reason: "retire" },
     status: 200,
   },
@@ -1080,7 +1169,8 @@ const AUTH_CALLS: readonly AuthCall[] = [
     },
     status: 201,
   },
-  // What only its own agent, or its codespace's person, may have of a machine: 404 for anybody else.
+  // What only its own agent, or its codespace's person, may have of a machine: 404 for anybody else. Past that it's the
+  // engine's to answer, and there's none here (500).
   ...(
     [
       ["c0ffee", agent],
@@ -1088,8 +1178,8 @@ const AUTH_CALLS: readonly AuthCall[] = [
     ] as const
   ).flatMap(([id, whose]): readonly AuthCall[] => {
     const its = { ...queue(id), sealed: { for: whose }, by: person };
-    const machine = { ...its, purpose: "machine", status: 503 };
-    const left = { ...its, purpose: "left", status: 503 };
+    const machine = { ...its, purpose: "machine", status: 500 };
+    const left = { ...its, purpose: "left", status: 500 };
     return [
       { ...machine, route: "GET /machine/:op", path: "/machine/ls?path=" },
       {
@@ -1099,9 +1189,14 @@ const AUTH_CALLS: readonly AuthCall[] = [
         body: "text",
       },
       { ...machine, route: "POST /machine/down", path: "/machine/down" },
-      { ...left, route: "GET /left/:name", path: "/left/transcript" },
-      { ...left, route: "DELETE /left/:name", path: "/left/transcript" },
-      { ...left, route: "DELETE /left", path: "/left" },
+      { ...left, route: "GET /left/:name", path: "/left/left-1.zip" },
+      { ...left, route: "DELETE /left/:name", path: "/left/left-1.zip" },
+      {
+        ...left,
+        route: "DELETE /left",
+        path: "/left",
+        status: whose === agent ? 202 : 500,
+      },
     ];
   }),
   // An account's keys.
@@ -1142,13 +1237,13 @@ const AUTH_CALLS: readonly AuthCall[] = [
     status: 200,
   },
   {
-    ...keys(org),
+    ...keys(MADE.org),
     route: "POST /org-removed",
     path: "/org-removed",
     purpose: "org-removed",
-    sealed: { for: org },
-    body: { org, at: 1_000 },
-    status: 409,
+    sealed: { for: MADE.org },
+    body: { org: MADE.org, at: OVER.at },
+    status: 200,
   },
   {
     ...repo(personRepo),
@@ -1165,12 +1260,22 @@ const AUTH_CALLS: readonly AuthCall[] = [
     route: "POST /org-removed",
     path: "/org-removed",
     purpose: "org-removed",
-    sealed: { for: org },
-    body: { id: 1, org, at: 1_000 },
-    status: 409,
+    sealed: { for: MADE.org },
+    body: { id: 1, org: MADE.org, at: OVER.at },
+    status: 200,
   },
   ...KEYS_CALLS,
+  // Last, as the others ask it whether the organization is over.
+  {
+    ...tenant(MADE.org),
+    route: "POST /org-removed",
+    path: "/org-removed",
+    purpose: "org-removed",
+    sealed: { for: MADE.org },
+    body: { org: MADE.org, at: OVER.at },
+    status: 200,
+  },
 ];
 
 export type { AuthCall };
-export { AUTH_CALLS, MADE, namedBy, namedIn };
+export { AUTH_CALLS, MADE, OVER, namedBy, namedIn };
