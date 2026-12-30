@@ -3111,6 +3111,29 @@ async function fakeTenant(
               },
             ],
             more: false,
+            changes: {
+              toMerge: [
+                {
+                  agentId: AGENT.id,
+                  repoId: 90,
+                  number: 4,
+                  since: 1_700_000_000_000,
+                  approvers: [AGENT.id],
+                },
+              ],
+              still: [
+                {
+                  agentId: AGENT.id,
+                  repoId: 90,
+                  number: 5,
+                  // Longer ago than anybody is told of.
+                  since: 1_700_000_000_000,
+                  waits: "review",
+                  on: [],
+                },
+              ],
+              stillMore: 0,
+            },
           },
           {
             sourceId: 3,

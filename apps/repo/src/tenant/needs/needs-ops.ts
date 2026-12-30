@@ -5,12 +5,18 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
 import { goalMessageId } from "@githost/lib/inbound";
+import type { Migration } from "@githost/lib/migrate";
 import { LEFT_MS, UNHEARD_LATE_MS } from "@githost/lib/unheard";
 import type * as Tenant from "../tenant.ts";
+import * as TenantSql from "../tenant-sql.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
+import { headOf as headOfAuthor } from "../reviews/author-head.ts";
+import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as NeedsSql from "./needs-sql.ts";
+import * as ChangesOps from "../listing/changes-ops.ts";
 import * as Listing from "../listing/listing.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as Needs from "./needs.ts";
@@ -201,15 +207,134 @@ function leftUntil(
 }
 
 /**
+ * `person`'s agents' changes in an organization's repositories that nobody else will move (githost#1207), and when that's next to
+ * be worked out though nothing happens. Only where the person has a role: one who only reads there is told too, and the
+ * repository says as it's shown that the Merge isn't theirs, so that a role given or taken needs no telling.
+ */
+function changesFor(
+  sql: SqlStorage,
+  entity: Tenant.Context["entity"],
+  person: number,
+  now: number,
+): {
+  readonly changes: Needs.Changes | undefined;
+  readonly later: number | null;
+  /** How many of them are in repositories where the person may not merge, so nobody hears of those. */
+  readonly unheard: number;
+} {
+  // A person's own Tenant answers them itself, about everybody's agents there (listing-ops.ts said).
+  if (entity.kind !== "Organization")
+    return { changes: undefined, later: null, unheard: 0 };
+  const ranks = new Map<number, number>();
+  const hasRole = ({ repoId }: { readonly repoId: number }): boolean => {
+    const rank =
+      ranks.get(repoId) ??
+      ReachSql.rankOn(sql, repoId, person, { public: false, direct: true });
+    ranks.set(repoId, rank);
+    return rank > 0;
+  };
+  const few = (ids: readonly number[]): readonly number[] =>
+    ids.slice(0, Needs.MAX_CHANGE_ACCOUNTS);
+  const toMerge = ChangesOps.toMerge(sql, person, now, "head")
+    .filter(hasRole)
+    .slice(0, Needs.MAX_TO_MERGE)
+    .map(({ accountId, title: _, approvers, ...c }) => ({
+      agentId: accountId,
+      ...c,
+      approvers: few(approvers),
+    }));
+  const still = ChangesOps.named(
+    ChangesOps.still(sql, person, now, "head").filter(hasRole),
+  );
+  return {
+    changes:
+      toMerge.length + still.pulls.length === 0
+        ? undefined
+        : {
+            toMerge,
+            still: still.pulls.map(({ accountId, title: _, on, ...c }) => ({
+              agentId: accountId,
+              ...c,
+              on: few(on),
+            })),
+            stillMore: still.more,
+          },
+    later: ChangesOps.nextDue(sql, person, now),
+    unheard: [...toMerge, ...still.pulls].filter(
+      ({ repoId }) => (ranks.get(repoId) ?? 0) < ReachSql.rankOf("write"),
+    ).length,
+  };
+}
+
+/** The person a pull request's author answers to, kept with it from the first time that's known; undefined where nobody is to be told. */
+function headed(
+  context: Tenant.Context,
+  repoId: number,
+  number: number,
+): number | undefined {
+  const { sql, entity } = context;
+  if (entity.kind !== "Organization") return undefined;
+  const held = ReviewsSql.selectOpenHead(sql, repoId, number);
+  if (held === undefined || !isAgentId(held.authorId)) return undefined;
+  if (held.head !== null) return held.head;
+  const head = headOfAuthor(sql, entity.tenantId, repoId, held.authorId);
+  if (head !== undefined) ReviewsSql.setHead(sql, repoId, number, head);
+  return head;
+}
+
+/**
+ * `change` writes or removes a pull request here, in the caller's transaction: whoever its author answers to is told how
+ * theirs stand, whether it was theirs to hear of before or is now.
+ */
+function changing(
+  context: Tenant.Context,
+  repoId: number,
+  number: number,
+  change: () => void,
+): void {
+  const before = headed(context, repoId, number);
+  change();
+  const after = headed(context, repoId, number);
+  const now = Date.now();
+  for (const person of new Set([before, after]))
+    if (person !== undefined) ListingSql.tellPerson(context.sql, person, now);
+}
+
+/** A repository and all in it is leaving, before its rows go: whoever has a change open there is told how the rest stand. */
+function leaving({ sql }: Tenant.Context, repoId: number): void {
+  const now = Date.now();
+  for (const person of ReviewsSql.headsIn(sql, repoId))
+    ListingSql.tellPerson(sql, person, now);
+}
+
+/** Whom each open pull request of an agent's answers to, for those here before that was kept, and those people told: a migration's, once. */
+function fillHeads(sql: SqlStorage, now: number): void {
+  const entity = TenantSql.select(sql);
+  if (entity?.kind !== "Organization") return;
+  const people = new Set<number>();
+  for (const { repoId, number, authorId } of ReviewsSql.openByAgents(sql)) {
+    const head = headOfAuthor(sql, entity.tenantId, repoId, authorId);
+    if (head === undefined) continue;
+    ReviewsSql.setHead(sql, repoId, number, head);
+    people.add(head);
+  }
+  for (const person of people) ListingSql.tellPerson(sql, person, now);
+}
+
+/**
  * How things stand here for `person`: at most two pages of rows, and the agents whose move it might be. `later`: when
- * the next of those left to its lead is theirs to hear of.
+ * the next of those left to its lead, or of their changes, is theirs to hear of.
  */
 function standing(
   sql: SqlStorage,
   entity: Tenant.Context["entity"],
   person: number,
   now: number,
-): { readonly stands: Needs.Standing; readonly later: number | null } {
+): {
+  readonly stands: Needs.Standing;
+  readonly later: number | null;
+  readonly unheard: number;
+} {
   const most = Needs.MAX_COUNTED + 1;
   const below = NeedsSql.selectBelow(sql, person, most);
   // The chain of one made a moment ago isn't here yet: in a person's own Tenant it's theirs all the same.
@@ -258,6 +383,8 @@ function standing(
   const before = (a: Needs.Agent, b: Needs.Agent): number =>
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
+  const { changes, later: due, unheard } = changesFor(sql, entity, person, now);
+  if (due !== null) later = Math.min(later ?? due, due);
   const stands: Needs.Standing = {
     agents: Needs.NEEDS.flatMap((need) =>
       theirs.filter((a) => a.need === need).slice(0, Needs.MAX_NAMED),
@@ -281,19 +408,25 @@ function standing(
       below.length === most ||
       unplaced.length === most ||
       asking.length === most,
+    ...(changes === undefined ? {} : { changes }),
   };
-  return { stands, later };
+  return { stands, later, unheard };
 }
 
 /** needs/tell: tell `person` how things stand here, unless that's what they were last told. No calls. */
 function tell(context: Tenant.Context, person: number, now: number): void {
   const { sql, entity, storage } = context;
   storage.transactionSync(() => {
-    const { stands, later } = standing(sql, entity, person, now);
+    const { stands, later, unheard } = standing(sql, entity, person, now);
     if (later !== null) ListingSql.tellPerson(sql, person, later);
     const body = Needs.isNone(stands) ? null : JSON.stringify(stands);
     if (body === NeedsSql.selectSent(sql, person)) return;
     NeedsSql.putSent(sql, person, body);
+    // To see how often it happens that a finished change has nobody to hear of it (githost#1207).
+    if (unheard > 0)
+      console.info(
+        `needs: ${String(unheard)} finished changes in t${String(entity.tenantId)} have nobody to hear of them: their agents' person may not merge there`,
+      );
     if (person === entity.tenantId)
       NeedsSql.putTold(sql, person, entity.tenantId, body);
     else ViewsOps.needsTold(context, person, stands, now);
@@ -346,4 +479,23 @@ function told(sql: SqlStorage, accountId: number): Needs.Answer {
   };
 }
 
-export { standing, tell, told };
+/** After the listing's, the reviews' and the queue's: it reads who each agent answers to, and queues a telling. */
+const changesMigrations: readonly Migration[] = [
+  {
+    aspect: "needs",
+    version: 2,
+    name: "changes",
+    run: (storage) => {
+      fillHeads(storage.sql, Date.now());
+    },
+  },
+];
+
+export {
+  changesMigrations as migrations,
+  changing,
+  leaving,
+  standing,
+  tell,
+  told,
+};

@@ -1,10 +1,19 @@
-// What stands still in the reader's own repositories (githost/githost#1197): agents' changes that nobody has moved for an
-// hour, and that wait for an agent that isn't at work, or for nobody. None of it waits for the reader by name, so it isn't
+// What stands still in the reader's own repositories (githost/githost#1197), and of their own agents' in an organization's where they may
+// merge (githost/githost#1207): agents' changes that nobody has moved for an hour, and that wait for an agent that isn't at work, or for nobody. None of it waits for the reader by name, so it isn't
 // among what does; but nobody else would tell them. From what Home has read already. Pure.
-import type { Listing } from "@githost/repo/tenant";
+import { Listing } from "@githost/repo/tenant";
 import { agentShown, pullPath } from "../format.ts";
 import { refKey, type RefsNow } from "../status-refs.ts";
+import { notTheirs } from "./led.ts";
 import { samePull, type WaitingRow } from "./waiting.ts";
+
+/** What stands still, as the reader's own account knows of it, or was told by an organization's (./theirs.ts). */
+export interface ToldStill {
+  readonly pulls: readonly (Listing.Still & {
+    readonly elsewhere?: true | undefined;
+  })[];
+  readonly more: number;
+}
 
 /** One of them, as a row. */
 export interface StillRow {
@@ -43,7 +52,7 @@ function waitsFor(p: Listing.Still, login: (id: number) => string): string {
 
 /** Those the reader can open that are still open, and that no row of what waits for them has already. */
 export function stillOf(
-  { pulls, more }: Listing.StillAll,
+  { pulls, more }: ToldStill,
   from: {
     readonly names: ReadonlyMap<number, string>;
     readonly links: RefsNow;
@@ -56,6 +65,7 @@ export function stillOf(
     if (repo === undefined) return [];
     const now = from.links.get(refKey({ repo, number: p.number }));
     if (now === null || (now !== undefined && now.state !== "open")) return [];
+    if (notTheirs(p, now)) return [];
     const href = pullPath(repo, p.number);
     const said = from.waiting.some((r) =>
       [
@@ -78,7 +88,13 @@ export function stillOf(
         ];
   });
   // Counted only beside one that's shown: a number alone leads nowhere.
-  return { rows, more: rows.length === 0 ? 0 : more };
+  return {
+    rows: rows.slice(0, Listing.MAX_STILL),
+    more:
+      rows.length === 0
+        ? 0
+        : more + Math.max(0, rows.length - Listing.MAX_STILL),
+  };
 }
 
 /** Home's first line of them; "" for none. */

@@ -6,15 +6,20 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
+import { creatorPath } from "@githost/lib/creator-path";
 import { goalMessageId } from "@githost/lib/inbound";
 import { UNHEARD_LATE_MS } from "@githost/lib/unheard";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
 import { policies } from "../src/tenant/needs/needs-actor.ts";
 import * as NeedsOps from "../src/tenant/needs/needs-ops.ts";
 import * as Needs from "../src/tenant/needs/needs.ts";
+import * as Listing from "../src/tenant/listing/listing.ts";
+import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { applyDirectory } from "./directory.ts";
 import { ACCOUNTS } from "./fixtures/fixture.ts";
@@ -244,6 +249,116 @@ const ORG_ENTITY = { tenantId: ORG, kind: "Organization" } as Parameters<
   typeof NeedsOps.standing
 >[1];
 
+const REPO = 71_207;
+const MINUTE = 60_000;
+
+/** An agent's pull request in the organization's repository, as its Repo tells of it: ready, unless `over` says otherwise. */
+async function pulls(
+  number: number,
+  author: number,
+  waitingOn: Reviews.Pull["waitingOn"],
+  at: number,
+  over: Partial<Reviews.Pull> & {
+    readonly state?: Reviews.Entry["state"];
+    readonly updatedAt?: number;
+  } = {},
+): Promise<void> {
+  const { state = "open", updatedAt = at, ...pull } = over;
+  const seq = (seqs.get("repo") ?? 0) + 1;
+  seqs.set("repo", seq);
+  const event: Ingest.StreamEvent = {
+    type: "review/upsert",
+    seq,
+    at,
+    entry: {
+      repoId: REPO,
+      number,
+      kind: "pull",
+      state,
+      title: "Work " + String(number),
+      authorId: author,
+      authorRelation: null,
+      involved: [],
+      assignees: [],
+      requested: [],
+      labelIds: [],
+      parent: null,
+      blocked: null,
+      blocking: null,
+      typeId: null,
+      milestone: null,
+      createdAt: 1,
+      updatedAt,
+      closedAt: state === "open" ? null : updatedAt,
+      mergedAt: state === "merged" ? updatedAt : null,
+      comments: 0,
+      pull: {
+        baseRef: "refs/heads/main",
+        draft: false,
+        reviewState: "none",
+        mergeable: "clean",
+        waitingOn,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+        revision: 1,
+        verdicts: [],
+        failingRequired: [],
+        failingUrls: [],
+        checks: null,
+        ...pull,
+      },
+      queue: null,
+    },
+    text: { body: "", comments: "" },
+    added: { mentioned: [], commenter: null },
+  };
+  await call(
+    ORG,
+    "POST",
+    "/replication/deliver",
+    await service("replication"),
+    { stream: { kind: "repo", id: REPO }, events: [event] },
+  );
+}
+
+/** `act` on the organization's tables, as somebody's act: the audit log's triggers want one. */
+const audited = (act: (sql: SqlStorage) => void): Promise<void> =>
+  within(ORG, ({ storage }) => {
+    AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+      act(storage.sql);
+    });
+  });
+
+/** The organization's repository, with a role for each of `roles`. */
+const repoWith = (roles: Readonly<Record<number, string>>): Promise<void> =>
+  audited((sql) => {
+    sql.exec(
+      "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, 'changes', ?, 'private', 1, 1, 1)",
+      REPO,
+      ORG,
+    );
+    for (const [id, role] of Object.entries(roles))
+      sql.exec(
+        "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, ?)",
+        REPO,
+        Number(id),
+        role,
+      );
+  });
+
+/** Of the organization's changes, what `id`'s own Tenant was told waits for them: those to merge, and those that stand still. */
+async function changesTold(id: number): Promise<string> {
+  const { changes } =
+    (await told(id)).standings.find((s) => s.sourceId === ORG) ?? {};
+  return [
+    ...(changes?.toMerge ?? []).map(
+      (c) => String(c.number) + (c.conflicts === undefined ? "" : "!"),
+    ),
+    ...(changes?.still ?? []).map((c) => `${String(c.number)} ${c.waits}`),
+  ].join(", ");
+}
+
 describe("how a person's agents stand", () => {
   beforeEach(async () => {
     seqs.clear();
@@ -305,6 +420,206 @@ describe("how a person's agents stand", () => {
     expect(await told(BO)).toEqual({ standings: [] });
     await say(ORG, WORKER, run({ state: "running" }));
     expect(await told(ADA)).toEqual({ standings: [] });
+  });
+
+  it("tells the person whose agent opened it of a finished change in an organization's repository, and takes it back once it's moved (githost#1207)", async () => {
+    await made(ORG, WORKER, ADA);
+    await made(ORG, LEAD, ADA);
+    await made(ORG, OTHER, BO);
+    await repoWith({ [ADA]: "write", [BO]: "write" });
+    const approved = { reviewState: "approved" as const };
+    const merger = { kind: "merger" as const, accounts: [LEAD] };
+    const now = Date.now();
+    await pulls(1, WORKER, merger, now - 11 * MINUTE, approved);
+    // It's one person's to hear of, and by ids alone.
+    expect(await changesTold(ADA)).toBe("1");
+    expect(await changesTold(BO)).toBe("");
+    expect((await told(ADA)).standings[0]?.changes).toEqual({
+      toMerge: [
+        {
+          agentId: WORKER,
+          repoId: REPO,
+          number: 1,
+          since: now - 11 * MINUTE,
+          approvers: [LEAD],
+        },
+      ],
+      still: [],
+      stillMore: 0,
+    });
+    // It conflicts since with what went in first: its agent's for a while, and then theirs.
+    const conflicting = { ...approved, mergeable: "conflicting" as const };
+    const author = { kind: "author" as const, accounts: [WORKER] };
+    await pulls(1, WORKER, author, now - 2 * MINUTE, conflicting);
+    expect(await changesTold(ADA)).toBe("");
+    await pulls(1, WORKER, merger, now - 2 * MINUTE + 1, approved);
+    await pulls(1, WORKER, author, now - 11 * MINUTE, {
+      ...conflicting,
+      updatedAt: now,
+    });
+    expect(await changesTold(ADA)).toBe("1!");
+    // Somebody else merged it.
+    await pulls(1, WORKER, { kind: "nobody", accounts: [] }, now, {
+      state: "merged",
+    });
+    expect(await told(ADA)).toEqual({ standings: [] });
+  });
+
+  it("tells of an organization's change that nobody has moved for an hour, while whoever it waits for isn't at work (githost#1207)", async () => {
+    await made(ORG, WORKER, ADA);
+    await made(ORG, LEAD, ADA);
+    await repoWith({ [ADA]: "write" });
+    await say(ORG, LEAD, run({ state: "running" }));
+    const now = Date.now();
+    const asked = { kind: "reviewers" as const, accounts: [LEAD] };
+    await pulls(2, WORKER, asked, now - Listing.STILL_MS - MINUTE);
+    await within(ORG, ({ storage: { sql } }) => {
+      sql.exec(
+        "INSERT INTO review_people (repo_id, number, account_id, roles, waiting_since) VALUES (?, 2, ?, 2, ?)",
+        REPO,
+        LEAD,
+        now - Listing.STILL_MS - MINUTE,
+      );
+    });
+    expect(await changesTold(ADA)).toBe("");
+    // Nothing happens to the change: the agent it waits for stops, and later goes on.
+    await say(ORG, LEAD, run({ state: "asleep" }));
+    expect(await changesTold(ADA)).toBe("2 review");
+    await say(ORG, LEAD, run({ state: "running" }));
+    expect(await changesTold(ADA)).toBe("");
+    // A word on it is something happening.
+    await say(ORG, LEAD, run({ state: "asleep" }));
+    await pulls(2, WORKER, asked, now - Listing.STILL_MS - MINUTE, {
+      updatedAt: now,
+    });
+    expect(await changesTold(ADA)).toBe("");
+  });
+
+  it("wakes to tell of a change as it has waited long enough, though nothing happens, and once however many wait (githost#1207)", async () => {
+    await made(ORG, WORKER, ADA);
+    await repoWith({ [ADA]: "write" });
+    const now = Date.now();
+    const due = (at: number) =>
+      within(
+        ORG,
+        ({ storage: { sql } }) =>
+          NeedsOps.standing(sql, ORG_ENTITY, ADA, at).later,
+      );
+    expect(await due(now)).toBeNull();
+    const merger = { kind: "merger" as const, accounts: [OTHER] };
+    await pulls(1, WORKER, merger, now, { reviewState: "approved" });
+    await pulls(3, WORKER, merger, now + 5, { reviewState: "approved" });
+    for (const [at, next] of [
+      [now + 1, now + Listing.TO_MERGE_AT_REST_MS],
+      [now + 2 * MINUTE, now + Listing.TO_MEND_MS],
+      [now + 6 * MINUTE, now + Listing.TO_MERGE_MS],
+      [now + 11 * MINUTE, now + Listing.STILL_MS],
+      [now + 61 * MINUTE, null],
+    ] as const)
+      expect(await due(at)).toBe(next);
+    await drain(ORG);
+    // Told now, nothing is theirs yet; and the next look is waiting.
+    await pulls(1, WORKER, merger, now, {
+      reviewState: "approved",
+      updatedAt: now + 1,
+    });
+    await within(ORG, async (state, domain) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'needs/tell'",
+      );
+      await domain.alarm();
+      expect(
+        sql
+          .exec("SELECT scheduled FROM actor_queue WHERE type = 'needs/tell'")
+          .toArray(),
+      ).toEqual([
+        { scheduled: expect.closeTo(now + Listing.TO_MERGE_AT_REST_MS, -4) },
+      ]);
+    });
+  });
+
+  it("knows whom a person's own agent answers to from its role, tells nobody without one, and keeps it past a retirement (githost#1207)", async () => {
+    const now = Date.now();
+    const merger = { kind: "merger" as const, accounts: [LEAD] };
+    const approved = { reviewState: "approved" as const };
+    const long = now - 11 * MINUTE;
+    await repoWith({ [ADA]: "write" });
+    // Of a person's own account, which this organization keeps no chain of.
+    await audited((sql) => {
+      sql.exec(
+        "INSERT INTO access (repo_id, account_id, role, creator_path) VALUES (?, ?, 'write', ?)",
+        REPO,
+        OTHER,
+        creatorPath(ADA, [ADA], OTHER, (id) => id >= 2 ** 30),
+      );
+    });
+    await pulls(1, OTHER, merger, long, approved);
+    expect(await changesTold(ADA)).toBe("1");
+    // Nobody knows whose this one is.
+    await pulls(4, WORKER + 900, merger, long, approved);
+    // And Bo has no role there, though the agent is theirs.
+    await made(ORG, WORKER, BO);
+    await pulls(5, WORKER, merger, long, approved);
+    expect(await changesTold(BO)).toBe("");
+    expect(await changesTold(ADA)).toBe("1");
+    // The agent is done and retires. Its change still waits.
+    await made(ORG, LEAD, ADA);
+    await pulls(6, LEAD, merger, long + 1, approved);
+    await within(ORG, ({ storage: { sql } }) => {
+      ListingSql.remove(sql, LEAD);
+      sql.exec("UPDATE accounts SET chain = NULL WHERE account_id = ?", LEAD);
+    });
+    await pulls(6, LEAD, merger, long + 1, { ...approved, updatedAt: now });
+    expect(await changesTold(ADA)).toBe("6, 1");
+    // The repository goes, and every change in it.
+    await within(ORG, (state) => {
+      NeedsOps.leaving(
+        { sql: state.storage.sql } as Parameters<typeof NeedsOps.leaving>[0],
+        REPO,
+      );
+      state.storage.sql.exec("DELETE FROM reviews");
+    });
+    expect(await told(ADA)).toEqual({ standings: [] });
+  });
+
+  it("fills in whom each open change answers to, and tells them, where it was opened before that was kept (githost#1207)", async () => {
+    await made(ORG, WORKER, ADA);
+    await repoWith({ [ADA]: "write" });
+    const long = Date.now() - 11 * MINUTE;
+    await pulls(1, WORKER, { kind: "merger", accounts: [LEAD] }, long, {
+      reviewState: "approved",
+    });
+    await within(ORG, (state) => {
+      const { sql } = state.storage;
+      sql.exec("UPDATE reviews SET author_head = NULL");
+      sql.exec("DELETE FROM actor_queue");
+      const fill = NeedsOps.migrations[0];
+      if (fill === undefined || !("run" in fill)) throw new Error("no fill");
+      fill.run(state.storage);
+    });
+    expect(await changesTold(ADA)).toBe("1");
+  });
+
+  it("reads what it was told of changes, and nothing that isn't that", () => {
+    const change = { agentId: WORKER, repoId: REPO, number: 1, since: 5 };
+    const word = (changes: unknown) =>
+      Needs.standingOf({ agents: [], groups: [], more: false, changes });
+    const good = {
+      toMerge: [{ ...change, approvers: [LEAD], conflicts: "asked" }],
+      still: [{ ...change, waits: "review", on: [] }],
+      stillMore: 2,
+    };
+    expect(word(good)?.changes).toEqual(good);
+    expect(word(undefined)).toEqual({ agents: [], groups: [], more: false });
+    for (const bad of [
+      null,
+      { ...good, stillMore: -1 },
+      { ...good, toMerge: [{ ...change }] },
+      { ...good, still: [{ ...change, waits: "lunch", on: [] }] },
+      { ...good, toMerge: Array.from({ length: 11 }, () => good.toMerge[0]) },
+    ])
+      expect(word(bad)).toBeNull();
   });
 
   it("tells a person of their own agents at their own Tenant", async () => {
@@ -715,10 +1030,48 @@ describe("how a person's agents stand", () => {
         row(LEAD + 1_000 + i, ADA, null);
         row(LEAD + 2_000 + i, BO, ADA);
       }
-      const used = rowsRead(sql, (on) => {
-        const { stands } = NeedsOps.standing(on, ORG_ENTITY, ADA, Date.now());
-        expect(stands.more).toBe(true);
+      // And as many changes of theirs as are looked at, half of them approved, each in a repository of its own.
+      const now = Date.now();
+      AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
+        for (let i = 0; i < 60; i++) {
+          const repo = REPO + i;
+          sql.exec(
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, ?, ?, 'private', 1, 1, 1)",
+            repo,
+            "r" + String(i),
+            ORG,
+          );
+          sql.exec(
+            "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+            repo,
+            ADA,
+          );
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, author_head, involved, updated_at, pull, waiting_since) " +
+              "VALUES (?, 1, 'pull', 'open', 'x', ?, ?, '[]', ?, ?, ?)",
+            repo,
+            LEAD + 1_000 + i,
+            ADA,
+            i % 3 === 0 ? now : 1,
+            JSON.stringify({
+              waitingOn: {
+                kind: i % 2 === 0 ? "merger" : "reviewers",
+                accounts: [LEAD + 1_100 + i],
+              },
+              draft: false,
+              mergeable: "clean",
+            }),
+            now - Listing.STILL_MS - i,
+          );
+        }
       });
+      const used = rowsRead(sql, (on) => {
+        const { stands } = NeedsOps.standing(on, ORG_ENTITY, ADA, now);
+        expect(stands.more).toBe(true);
+        expect(stands.changes?.toMerge).toHaveLength(Needs.MAX_TO_MERGE);
+        expect(stands.changes?.still).toHaveLength(Needs.MAX_STILL);
+      });
+      console.log("NEEDS ROWS", used);
       expect(used).toBeLessThanOrEqual(policies["needs/tell"].rows?.read ?? 0);
     });
   });

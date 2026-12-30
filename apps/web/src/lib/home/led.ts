@@ -648,8 +648,14 @@ export interface Mend {
   readonly wroteAt?: number | undefined;
 }
 
+/** An agent's approved pull request, as the reader's own account knows of it, or was told by an organization's (./theirs.ts). */
+export type ToldToMerge = Listing.ToMerge & {
+  /** In an organization's repository: whether the reader may merge there is that repository's to say. */
+  readonly elsewhere?: true | undefined;
+};
+
 /** An agent's approved pull request, by the name its repository has now. */
-export type ToMerge = Listing.ToMerge & {
+export type ToMerge = ToldToMerge & {
   readonly repo: string;
   readonly mend?: Mend | undefined;
 };
@@ -672,13 +678,20 @@ function conflicting(
   };
 }
 
+/** One in an organization's repository that isn't the reader's to merge, now that its repository has answered. */
+export const notTheirs = (
+  p: { readonly elsewhere?: true | undefined },
+  now: RefNow | undefined,
+): boolean =>
+  p.elsewhere === true && now !== undefined && now.mayMerge !== true;
+
 /**
  * Those that can be merged now, as their repositories say, or that something small is in the way of (githost#1197): what
  * was merged first, most often by the reader. Where one didn't answer, or is working out whether it merges cleanly, what
  * the reader's account was last told stands.
  */
 export function toMergeReadable(
-  pulls: readonly Listing.ToMerge[],
+  pulls: readonly ToldToMerge[],
   names: ReadonlyMap<number, string>,
   links: RefsNow,
   at: number,
@@ -688,6 +701,7 @@ export function toMergeReadable(
     if (repo === undefined) return [];
     const now = links.get(refKey({ repo, number: p.number }));
     if (now === null || (now !== undefined && now.state !== "open")) return [];
+    if (notTheirs(p, now)) return [];
     const change = { ...p, title: now?.title ?? p.title, repo };
     const state = now?.mergeState;
     // Mended, or not yet known to be in its way: its account hears of either in a moment.

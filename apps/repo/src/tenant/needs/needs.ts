@@ -107,6 +107,42 @@ interface NeedsGroup {
   readonly runner: { readonly id: string; readonly of: number } | null;
 }
 
+/** An agent's pull request that waits for the person told: ids alone, since its repository says what it's called and whether they may merge it now. */
+interface NeedsChange {
+  /** Who opened it. */
+  readonly agentId: number;
+  readonly repoId: number;
+  readonly number: number;
+  readonly since: number;
+}
+
+interface NeedsToMerge extends NeedsChange {
+  /** Who approved it: none named with `conflicts`. At most MAX_CHANGE_ACCOUNTS. */
+  readonly approvers: readonly number[];
+  /** It no longer fits what it goes into, since it was approved, or with only this person asked for a review. */
+  readonly conflicts?: "approved" | "asked" | undefined;
+}
+
+interface NeedsStill extends NeedsChange {
+  /** What it waits for: an agent's review, its author, or a merge that nobody in particular would do. */
+  readonly waits: "review" | "author" | "merge";
+  /** Whose review: none where nobody was asked. At most MAX_CHANGE_ACCOUNTS. */
+  readonly on: readonly number[];
+}
+
+/**
+ * The person's agents' changes in an organization's repositories that nobody else will move (githost#1207), by the rules
+ * their own repositories have (listing/changes-ops.ts). Whether the person may merge one isn't here: its repository says so as it's shown.
+ */
+interface NeedsChanges {
+  /** The latest MAX_TO_MERGE. */
+  readonly toMerge: readonly NeedsToMerge[];
+  /** The latest MAX_STILL that nobody has moved for an hour. */
+  readonly still: readonly NeedsStill[];
+  /** How many more of those there are. */
+  readonly stillMore: number;
+}
+
 /** How things stand for one person at one Tenant: whole each time, so the last one told is the truth. */
 interface NeedsStanding {
   /** At most MAX_NAMED of each need, so that many stuck leave none of the others unnamed: those stuck first, then those that ask, and the longest first in each. */
@@ -115,6 +151,8 @@ interface NeedsStanding {
   readonly groups: readonly NeedsGroup[];
   /** There are more than were counted (MAX_COUNTED). */
   readonly more: boolean;
+  /** Absent where no change waits for them there, and in a word told before this was said. */
+  readonly changes?: NeedsChanges | undefined;
 }
 
 /** GET /needs's answer: the last word of each Tenant that lists agents of the reader's. */
@@ -128,6 +166,12 @@ interface NeedsAnswer {
 const MAX_NAMED = 20;
 /** The most agents one telling reads of each kind (theirs, and those that asked them). */
 const MAX_COUNTED = 200;
+
+/** The most changes one telling names that wait to be merged, and that stand still: as Home shows of the person's own. */
+const MAX_TO_MERGE = 10;
+const MAX_STILL = 3;
+/** The most accounts one names as having approved it, or asked to. */
+const MAX_CHANGE_ACCOUNTS = 10;
 
 /** The most groups one telling has: as many as each need with each cause, or none (groupsOf). */
 const MAX_GROUPS = NEEDS.length * (CAUSES.length + 1);
@@ -298,6 +342,68 @@ function groupOf(v: unknown): NeedsGroup | null {
     : null;
 }
 
+const idsOf = (v: unknown): readonly number[] | null =>
+  Array.isArray(v) && v.length <= MAX_CHANGE_ACCOUNTS && v.every(isInt)
+    ? v
+    : null;
+
+function changeOf(v: unknown): NeedsChange | null {
+  if (typeof v !== "object" || v === null) return null;
+  const agentId: unknown = Reflect.get(v, "agentId");
+  const repoId: unknown = Reflect.get(v, "repoId");
+  const number: unknown = Reflect.get(v, "number");
+  const since: unknown = Reflect.get(v, "since");
+  return isInt(agentId) && isInt(repoId) && isInt(number) && isInt(since)
+    ? { agentId, repoId, number, since }
+    : null;
+}
+
+function toMergeOf(v: unknown): NeedsToMerge | null {
+  const change = changeOf(v);
+  if (change === null || typeof v !== "object" || v === null) return null;
+  const approvers = idsOf(Reflect.get(v, "approvers"));
+  const conflicts: unknown = Reflect.get(v, "conflicts");
+  if (approvers === null) return null;
+  if (conflicts === undefined) return { ...change, approvers };
+  return conflicts === "approved" || conflicts === "asked"
+    ? { ...change, approvers, conflicts }
+    : null;
+}
+
+function stillOf(v: unknown): NeedsStill | null {
+  const change = changeOf(v);
+  if (change === null || typeof v !== "object" || v === null) return null;
+  const waits: unknown = Reflect.get(v, "waits");
+  const on = idsOf(Reflect.get(v, "on"));
+  return on !== null &&
+    (waits === "review" || waits === "author" || waits === "merge")
+    ? { ...change, waits, on }
+    : null;
+}
+
+/** The changes as they were told: undefined for none, null for what isn't that. */
+function changesOf(v: unknown): NeedsChanges | undefined | null {
+  if (v === undefined) return undefined;
+  if (typeof v !== "object" || v === null) return null;
+  const merges: unknown = Reflect.get(v, "toMerge");
+  const stills: unknown = Reflect.get(v, "still");
+  const stillMore: unknown = Reflect.get(v, "stillMore");
+  if (
+    !Array.isArray(merges) ||
+    merges.length > MAX_TO_MERGE ||
+    !Array.isArray(stills) ||
+    stills.length > MAX_STILL ||
+    !isInt(stillMore) ||
+    stillMore < 0
+  )
+    return null;
+  const toMerge = merges.map(toMergeOf);
+  const still = stills.map(stillOf);
+  return toMerge.every((c) => c !== null) && still.every((c) => c !== null)
+    ? { toMerge, still, stillMore }
+    : null;
+}
+
 /** A standing as an outbox item or a row carries it; null when it doesn't read as one. */
 function standingOf(v: unknown): NeedsStanding | null {
   if (typeof v !== "object" || v === null) return null;
@@ -324,17 +430,29 @@ function standingOf(v: unknown): NeedsStanding | null {
     if (group === null) return null;
     groups.push(group);
   }
-  return { agents, groups, more };
+  const changes = changesOf(Reflect.get(v, "changes"));
+  if (changes === null) return null;
+  return {
+    agents,
+    groups,
+    more,
+    ...(changes === undefined ? {} : { changes }),
+  };
 }
 
 /** Whether there's nothing to tell. */
-const isNone = (s: NeedsStanding): boolean => s.groups.length === 0;
+const isNone = (s: NeedsStanding): boolean =>
+  s.groups.length === 0 && s.changes === undefined;
 
 export type {
   Need,
   NeedsAgent as Agent,
   NeedsGroup as Group,
   NeedsStanding as Standing,
+  NeedsChange as Change,
+  NeedsChanges as Changes,
+  NeedsStill as Still,
+  NeedsToMerge as ToMerge,
   NeedsAnswer as Answer,
 };
 export {
@@ -343,6 +461,9 @@ export {
   MAX_COUNTED,
   MAX_GROUPS,
   MAX_NAMED,
+  MAX_CHANGE_ACCOUNTS,
+  MAX_STILL,
+  MAX_TO_MERGE,
   NEEDS,
   canAct,
   countOf,

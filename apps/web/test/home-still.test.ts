@@ -58,6 +58,25 @@ void test("it goes once it's merged, out of sight, or waits for the reader by na
   assert.deepEqual(rows({ waiting: [asked] }).rows, []);
 });
 
+void test("of an organization's, only what the reader may merge stands, three by name with their own and the rest counted (githost#1207)", () => {
+  const at = (mayMerge: true | undefined) => {
+    const now = link("open").get("sam/fair#4");
+    assert.ok(now);
+    return new Map([["sam/fair#4", { ...now, mayMerge }]]);
+  };
+  const told = { ...change, elsewhere: true as const };
+  const rows = (over: object) =>
+    stillOf({ pulls: [told], more: 0 }, { ...from, ...over }).rows;
+  assert.equal(rows({ links: at(true) }).length, 1);
+  assert.deepEqual(rows({ links: at(undefined) }), []);
+  // Where the repository didn't answer, what the reader was told stands.
+  assert.equal(rows({}).length, 1);
+  const many = [4, 5, 6, 7, 8].map((number) => ({ ...change, number }));
+  const all = stillOf({ pulls: many, more: 2 }, from);
+  assert.equal(all.rows.length, 3);
+  assert.equal(all.more, 4);
+});
+
 void test("Home's first line says it in place of nothing's waiting", () => {
   const says = (more: number) =>
     stillWords(stillOf({ pulls: [change], more }, from));

@@ -1226,6 +1226,9 @@ async function named(
                       ...(x.changesByYou === undefined
                         ? {}
                         : { changesByYou: x.changesByYou }),
+                      ...(x.mayMerge === undefined
+                        ? {}
+                        : { mayMerge: x.mayMerge }),
                       ...(x.mergeState === undefined
                         ? {}
                         : { mergeState: x.mergeState }),

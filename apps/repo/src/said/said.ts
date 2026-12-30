@@ -162,7 +162,9 @@ interface SaidIssueNow {
   readonly changesByYou?: number | undefined;
   /** Only where that was asked for, of an open pull request that's approved: whether its base's rules let it be merged now, and why not. */
   readonly mergeState?: Merge.MergeableState | undefined;
-  /** With it: the commit it's at, the branch it goes into, and when the caller last commented there, if they did. */
+  /** Only where that was asked for, of an open pull request: the caller may merge there, by their role. Whether it can be merged now is `mergeState`'s. */
+  readonly mayMerge?: true | undefined;
+  /** With `mergeState`: the commit it's at, the branch it goes into, and when the caller last commented there, if they did. */
   readonly mergeOf?: SaidMergeOf | undefined;
   /**
    * Of one merged since then: what its description still leaves for whoever

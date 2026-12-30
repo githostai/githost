@@ -29,6 +29,7 @@ import * as ViewsSql from "../views/views-sql.ts";
 import * as Needs from "../needs/needs.ts";
 import * as NeedsSql from "../needs/needs-sql.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
+import * as ChangesOps from "./changes-ops.ts";
 import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import * as ListingSql from "./listing-sql.ts";
@@ -944,8 +945,13 @@ async function said(
     said: page,
     ...(entity.kind === "User" && caller === entity.tenantId
       ? {
-          toMerge: toMergeOf(access, caller, now),
-          still: stillOf(access, caller, now),
+          toMerge: readableOf(
+            access,
+            ChangesOps.toMerge(sql, caller, now, "all"),
+          ).slice(0, Listing.MAX_TO_MERGE),
+          still: ChangesOps.named(
+            readableOf(access, ChangesOps.still(sql, caller, now, "all")),
+          ),
         }
       : {}),
     led: {
@@ -1030,111 +1036,6 @@ async function said(
         ),
       ),
     },
-  };
-}
-
-/**
- * What waits for `owner` to merge it, in their own repositories: approved, with nobody else about to (githost#1197). A
- * lead that approves and works on for hours says nothing of whether it will, so it's theirs after a while all the same.
- */
-function toMergeOf(
-  access: Tenant.ContextAccess,
-  owner: number,
-  now: number,
-): readonly Listing.ToMerge[] {
-  const { sql } = access.context;
-  const known = new Map<number, boolean>([[owner, true]]);
-  const rows = new Map<number, ReturnType<typeof ListingSql.select>>();
-  const rowOf = (id: number): ReturnType<typeof ListingSql.select> => {
-    if (!rows.has(id)) rows.set(id, ListingSql.select(sql, id));
-    return rows.get(id);
-  };
-  const stopped = (id: number): boolean => {
-    const before = known.get(id);
-    if (before !== undefined) return before;
-    const row = rowOf(id);
-    const is = row !== undefined && Standing.leavesTo(row, owner, now);
-    known.set(id, is);
-    return is;
-  };
-  // One that waits for a review isn't about to mend it either.
-  const leavesConflict = (id: number): boolean => {
-    const row = rowOf(id);
-    return row !== undefined && Standing.leavesTo(row, owner, now, true);
-  };
-  // Those approved too lately to be theirs yet are left out before the most are counted, so they hide none that are.
-  const theirs = ReviewsSql.selectToMerge(
-    sql,
-    owner,
-    now - Listing.TO_MERGE_AT_REST_MS,
-  )
-    .map(({ conflicts, ...p }) => ({
-      ...p,
-      approvers: JSON.parse(p.approvers) as number[],
-      ...(conflicts === 0
-        ? {}
-        : {
-            conflicts:
-              conflicts === 1 ? ("approved" as const) : ("asked" as const),
-          }),
-    }))
-    .filter(
-      (p) =>
-        p.since <= now - Listing.TO_MERGE_MS ||
-        (p.conflicts === undefined
-          ? [p.accountId, ...p.approvers].every(stopped)
-          : p.since <= now - Listing.TO_MEND_MS && leavesConflict(p.accountId)),
-    );
-  return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
-}
-
-/**
- * What stands still in `owner`'s own repositories (githost#1197): an agent's change that's ready, that nothing has happened on for an
- * hour, and whose next step is an agent's that isn't at work, as far as is known here, or nobody's. However it came to that:
- * three ways were found one by one, each with Home saying that nothing waited. A person who was asked has it on their own Home.
- */
-function stillOf(
-  access: Tenant.ContextAccess,
-  owner: number,
-  now: number,
-): Listing.StillAll {
-  const { sql } = access.context;
-  const known = new Map<number, boolean>();
-  const works = (id: number): boolean => {
-    const before = known.get(id);
-    if (before !== undefined) return before;
-    const row = ListingSql.select(sql, id);
-    const is = row !== undefined && Standing.atWork(row, now);
-    known.set(id, is);
-    return is;
-  };
-  const all = readableOf(
-    access,
-    ReviewsSql.selectStill(
-      sql,
-      owner,
-      now - Listing.STILL_FOR_MS,
-      now - Listing.STILL_MS,
-    ).flatMap(({ kind, accounts, ...p }): Listing.Still[] => {
-      const on = JSON.parse(accounts) as number[];
-      if (on.some((id) => !isAgentId(id) || works(id))) return [];
-      return [
-        {
-          ...p,
-          waits:
-            kind === "reviewers"
-              ? "review"
-              : kind === "author"
-                ? "author"
-                : "merge",
-          on: kind === "reviewers" ? on : [],
-        },
-      ];
-    }),
-  );
-  return {
-    pulls: all.slice(0, Listing.MAX_STILL),
-    more: Math.max(0, all.length - Listing.MAX_STILL),
   };
 }
 

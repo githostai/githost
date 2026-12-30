@@ -494,6 +494,11 @@ function issues(
       : {}),
     ...lefts.get(number),
     ...changes.get(number),
+    ...(open.has(number) &&
+    left?.caller.pushes === true &&
+    !entity.settings.archived
+      ? { mayMerge: true as const }
+      : {}),
     ...(open.has(number) && states.has(number)
       ? {
           mergeState: states.get(number),
