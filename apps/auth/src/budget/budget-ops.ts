@@ -452,6 +452,8 @@ function noteTell(
 
 /** How long the start that follows a funding is waited for. It's asked at once, by the same press. */
 const STARTS_WITHIN_MS = 60_000;
+/** And how long, from the money, a restart that isn't over is: one still not over then, as on a computer that's gone, is let go. */
+const RESTARTS_WITHIN_MS = 30 * 60_000;
 
 /** Its funder starts it next: asleep, it's told of the money only if that start doesn't come. False: it isn't asleep. */
 function noteStarts(
@@ -493,7 +495,7 @@ const startsNext = (context: Account.Context, live: Session.Val): boolean =>
 
 /**
  * The budget/starts message: asleep as it was, no start came, so it hears of its money. A restart that isn't over yet
- * may still fail and put it back to sleep, so that's waited for.
+ * may still fail and put it back to sleep, so that's waited for, a minute at a time and half an hour in all.
  */
 function receiveStarts(
   context: Account.Context,
@@ -506,8 +508,9 @@ function receiveStarts(
   if (live !== undefined && sleepsAsFunded(context, live, message))
     noteTell(context, { to, news: "funded", by, title, at });
   else if (
+    Date.now() < at + RESTARTS_WITHIN_MS &&
     SessionSql.select(sql, { accountId: to, id: message.session })?.state ===
-    "stopping"
+      "stopping"
   )
     QueueSql.enqueue<Budget.StartsMessage>(sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
