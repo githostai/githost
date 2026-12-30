@@ -85,6 +85,18 @@ void describe("updateOf", () => {
     });
   });
 
+  void it("says which it made by itself, and only where that's said", () => {
+    const [at, from] = [1_700_000_000_000, "0.1.0"];
+    for (const how of [{ to: "0.2.0" }, { failed: "no room" }]) {
+      const said = { at, from, ...how };
+      assert.deepEqual(updateOf({ ...said, by_itself: true }), {
+        ...said,
+        byItself: true,
+      });
+      assert.deepEqual(updateOf({ ...said, by_itself: "yes" }), said);
+    }
+  });
+
   void it("is none for anything that isn't one", () => {
     for (const v of [
       undefined,

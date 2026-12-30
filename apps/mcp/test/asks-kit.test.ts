@@ -5,6 +5,7 @@ import { goalMessageId, overMessageId } from "@githost/lib/inbound";
 import { goalIn, wroteIn } from "../src/tools/asks-kit.ts";
 
 const SELF = 1_000_000_001;
+const ME = { id: SELF, login: "mona/scout" };
 type Thread = Taken["threads"][number];
 
 const on = (number: number, more: Partial<Thread>): Thread => ({
@@ -25,7 +26,7 @@ const on = (number: number, more: Partial<Thread>): Thread => ({
   text: null,
   ...more,
 });
-const wrote = (by: number, at: number) =>
+const wrote = (by: number, at: number, ...passages: string[]) =>
   ({
     kind: "wrote",
     what: "comment",
@@ -34,14 +35,14 @@ const wrote = (by: number, at: number) =>
     at,
     words: "",
     more: false,
-    passages: [],
+    passages,
   }) as const;
 
 describe("wroteIn", () => {
   it("says each writer's last in each conversation, and never the agent's own", () => {
     const items = [wrote(3, 10), wrote(3, 20), wrote(4, 15), wrote(SELF, 30)];
     expect(
-      wroteIn([on(12, { change: { by: [3], items, text: "" } })], SELF),
+      wroteIn([on(12, { change: { by: [3], items, text: "" } })], ME),
     ).toEqual([
       { by: 3, at: 20, on: { repoId: 7, number: 12 } },
       { by: 4, at: 15, on: { repoId: 7, number: 12 } },
@@ -63,7 +64,7 @@ describe("wroteIn", () => {
             },
           }),
         ],
-        SELF,
+        ME,
       );
     const closed = [{ by: 3, at: 90, on: { repoId: 7, number: 12 } }];
     expect(said("closed")).toEqual(closed);
@@ -80,14 +81,14 @@ describe("wroteIn", () => {
     expect(
       wroteIn(
         [on(12, { reason: "closed_without_answer", change: closed })],
-        SELF,
+        ME,
       ),
     ).toEqual([{ by: 3, at: 90, on: { repoId: 7, number: 12 }, closed: true }]);
     const message = {
       repo: null,
       subject: { type: "Message", title: "", url: "/x", closed: true },
     } as const;
-    expect(wroteIn([on(1, message)], SELF)).toEqual([
+    expect(wroteIn([on(1, message)], ME)).toEqual([
       { by: 3, at: 90, on: null, closed: true },
     ]);
   });
@@ -95,13 +96,14 @@ describe("wroteIn", () => {
   it("says which agents wrote to it by name, and may be asking (githost#1198)", () => {
     const agent = 2 ** 40 + 2;
     const of = (more: Partial<Thread>) =>
-      wroteIn([on(12, more)], SELF).filter((w) => w.named === true).length;
-    const items = [wrote(agent, 10), wrote(3, 20)];
-    const change = { by: [agent], items, text: "" };
+      wroteIn([on(12, more)], ME).filter((w) => w.named === true).length;
+    const change = {
+      by: [agent],
+      items: [wrote(agent, 10, "@mona/scout, look?"), wrote(3, 20)],
+      text: "",
+    };
     expect(of({ change })).toBe(1);
     expect(of({ change, reason: "assign" })).toBe(1);
-    // On an issue it only follows, nobody asks it.
-    expect(of({ change, reason: "subscribed" })).toBe(0);
     const from = { accountId: agent, kind: "Bot", ownerId: 3 } as const;
     const message = (more: object, actor: Thread["actor"] = from) =>
       of({
@@ -122,6 +124,49 @@ describe("wroteIn", () => {
       expect(message(more)).toBe(0);
   });
 
+  it("doesn't count who wrote where another named it, or where it's assigned (githost#1198)", () => {
+    const [asks, thanks, comments] = [2 ** 40 + 2, 2 ** 40 + 3, 2 ** 40 + 4];
+    const items = [
+      wrote(asks, 10, "@Mona/Scout, look?"),
+      wrote(thanks, 20, "@mona, @mona/scout-2 and @mona/lead: thank you."),
+      wrote(comments, 30),
+    ];
+    const named = (more: Partial<Thread>): number[] =>
+      wroteIn([on(12, more)], ME)
+        .filter((w) => w.named === true)
+        .map((w) => w.by);
+    const change = { by: [asks, thanks, comments], items, text: "" };
+    expect(named({ change })).toEqual([asks]);
+    expect(named({ change, reason: "assign" })).toEqual([asks]);
+    // Past the paragraphs kept apart, its name is in the whole of it. Where that's cut, or no longer kept, it may be.
+    const some = ["@mona/a: one.", "@mona/b: two.", "@mona/c: three."];
+    const long = (passages: string[], more: object = {}) =>
+      named({
+        change: {
+          ...change,
+          items: [{ ...wrote(comments, 30, ...passages), more: true, ...more }],
+        },
+      });
+    const whole = (text: string, more: boolean) => ({ whole: { text, more } });
+    expect(long(some, whole("… @mona/scout: four.", false))).toEqual([
+      comments,
+    ]);
+    expect(long(some, whole("… four.", false))).toEqual([]);
+    expect(long(some, whole("… four.", true))).toEqual([comments]);
+    expect(long(some)).toEqual([comments]);
+    // Fewer than are kept: every paragraph that names somebody is here.
+    expect(long(some.slice(1))).toEqual([]);
+    // Its name as code calls nobody.
+    expect(long(["@mona/a: ask `@mona/scout`."])).toEqual([]);
+    // Assigned it meanwhile, by one who wrote there: which of them isn't said.
+    const given = [{ kind: "assigned", on: true }, ...items] as const;
+    expect(
+      named({ reason: "assign", change: { ...change, items: given } }).toSorted(
+        (a, b) => a - b,
+      ),
+    ).toEqual([asks, thanks, comments]);
+  });
+
   it("has a message on no issue, and at most 20, the newest first", () => {
     const message = on(1, {
       repo: null,
@@ -131,7 +176,7 @@ describe("wroteIn", () => {
     const many = Array.from({ length: 30 }, (_, i) =>
       on(i + 1, { change: { by: [3], items: [wrote(3, i)], text: "" } }),
     );
-    const all = wroteIn([...many, message], SELF);
+    const all = wroteIn([...many, message], ME);
     expect(all).toHaveLength(20);
     expect(all[0]).toEqual({ by: 3, at: 500, on: null });
     expect(all[1]?.at).toBe(29);

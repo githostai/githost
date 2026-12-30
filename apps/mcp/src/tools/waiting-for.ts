@@ -20,19 +20,22 @@ interface WaitingFor {
   readonly on: string | null;
   /**
    * The issue or pull request it asked on; else the agent's page, where its messages are and what holds its
-   * start. Null where it asked in a repository the caller can't read.
+   * start. Null where the caller can't open it: it asked in a repository they can't read, or on an issue or a pull
+   * request, and their token doesn't read those.
    */
   readonly url: string | null;
 }
 
-/** The page of the issue or pull request asked on, or null for anything else. */
+/** The page of the issue or pull request asked on, where the caller's token reads that; null otherwise, and for anything else. */
 function askedPage(
-  links: string,
+  { links, principal: { token } }: ToolContext,
   repo: string,
   thing: string | null,
 ): string | null {
   const m = /^(issue|pull)\/(\d+)$/.exec(thing ?? "");
   if (m === null) return null;
+  const kind = m[1] === "pull" ? "pull_requests" : "issues";
+  if (token !== null && token.scopes[kind] === undefined) return null;
   return (
     links +
     "/" +
@@ -61,7 +64,7 @@ function waitingForOf(
         ? ctx.links + "/agents/" + agent
         : repo === undefined
           ? null
-          : askedPage(ctx.links, repo, ask.thing),
+          : askedPage(ctx, repo, ask.thing),
   };
 }
 

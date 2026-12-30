@@ -135,7 +135,7 @@ const get = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: { ...runnerView, keyFound: null },
+  answer: { ...runnerView, keepUpdated: null, keyFound: null },
   match: ["id", "name", "kind", "capacity", "createdBy", "revokedAt"],
 } satisfies Fixture<null, Runner.Detail>;
 
@@ -236,6 +236,19 @@ const update = {
   match: [],
 } satisfies Fixture<null, null>;
 
+const keepUpdated = {
+  name: "a person has their computer keep its githost-runner up to date",
+  method: "PUT",
+  route: "/runners/:id/keep-updated",
+  path: "/runners/r1/keep-updated",
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { on: true },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<{ on: boolean }, null>;
+
 const remove = {
   name: "a person removes their runner",
   method: "DELETE",
@@ -323,6 +336,19 @@ const leave = {
   answer: null,
   match: [],
 } satisfies Fixture<null, null>;
+
+const nextVersion = {
+  name: "a computer that isn't kept up to date asks for a version, and there's none for it",
+  method: "POST",
+  route: "/runner/next-version",
+  path: "/runner/next-version",
+  account: "person",
+  caller: { kind: "raw", as: "person", token: "runner" },
+  body: { version: "0.9.13", target: "aarch64-apple-darwin.tar.gz" },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Runner.Asks, null>;
 
 const leaveRemoved = {
   name: "a removed runner's credential removes nothing",
@@ -557,6 +583,8 @@ const RUNNER_FIXTURES = {
   disallow,
   rename,
   update,
+  keepUpdated,
+  nextVersion,
   remove,
   link,
   said,

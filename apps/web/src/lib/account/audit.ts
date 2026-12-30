@@ -249,6 +249,8 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   computer: "computer",
   "computer-name": "what a computer is called",
   "computer-update": "a computer's githost-runner updated",
+  "computer-keep-updated": "whether a computer keeps itself up to date",
+  "computer-offered-update": "a githost-runner offered to a computer",
   rule: "branch or environment rule",
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
@@ -746,6 +748,8 @@ const SAID = new Set([
   "computer",
   "computer-name",
   "computer-update",
+  "computer-keep-updated",
+  "computer-offered-update",
   "computer-use",
   "computer-workflows",
   "workflow",
@@ -986,6 +990,14 @@ function sentenceOf(
       return `${by} renamed the computer ${quotedName(before)} to ${quotedName(after)}`;
     case "computer-update":
       return `${by} had ${computerNamed(after, r.on)} update githost-runner`;
+    case "computer-keep-updated": {
+      const computer = computerNamed(after ?? before, r.on);
+      return made
+        ? `${by} had ${computer} keep githost-runner up to date by itself`
+        : `${by} stopped ${computer} updating githost-runner by itself`;
+    }
+    case "computer-offered-update":
+      return `${by} offered ${computerNamed(after, r.on)} githost-runner ${String(after?.["version"])}, since ${who} had it keep itself up to date`;
     case "computer-use": {
       const computer = computerNamed(after ?? before, r.on);
       return made

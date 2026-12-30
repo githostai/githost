@@ -883,6 +883,16 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.update,
     call: (sent) => CALLS["POST /runners/:id/update"](RunnerF.update, sent),
   },
+  nextVersion: {
+    f: RunnerF.nextVersion,
+    call: (sent) =>
+      CALLS["POST /runner/next-version"](RunnerF.nextVersion, sent),
+  },
+  keepUpdated: {
+    f: RunnerF.keepUpdated,
+    call: (sent) =>
+      CALLS["PUT /runners/:id/keep-updated"](RunnerF.keepUpdated, sent),
+  },
   remove: {
     f: RunnerF.remove,
     call: (sent) => CALLS["DELETE /runners/:id"](RunnerF.remove, sent),

@@ -52,6 +52,7 @@ import {
 } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
 import { leftFilesWords } from "@githost/lib/held-words";
+import { lacksForWords } from "@githost/lib/words-about";
 import { HttpError } from "@githost/lib/http-error";
 import type { Standing } from "@githost/lib/standing";
 import * as ReadsClient from "@githost/repo/reads";
@@ -86,7 +87,12 @@ import {
 } from "./tool.ts";
 import { namesNow } from "./names-now.ts";
 import { type Ask, type WaitingFor, waitingForOf } from "./waiting-for.ts";
-import { type StandsView, standsView, teamWords } from "./stands-kit.ts";
+import {
+  type StandsView,
+  UNTOLD,
+  standsView,
+  teamWords,
+} from "./stands-kit.ts";
 import {
   PROGRESS_PURPOSES,
   namesIn,
@@ -778,7 +784,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "How your agents are doing, as a person sees it on Home. `says` names whoever is waiting for you first, on this page or not (`elsewhere` has those that aren't), and counts the rest of the page; each row's `stands` has how that one is in words (`says`), since when, and `waits_for_you`. The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it waits to start or wake because as many of its owner's agents run as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); what it last `said` it was on (`text`, its first 300 characters, `cut: true` when there's more, and `at`, when: it may be old), null when it has said nothing; `last_active_at`, when it last did something: used Claude, began or ended a turn, said a status, or did anything on githost (a push, a comment). It can be five minutes behind in the middle of a turn, so a few minutes ago isn't a stall; `goal`, the one it was given (`sentence`, its first 300 characters; `state`: `working`, `idle` when it stopped with the goal not done, or `says_done` when it says it's met and nobody has answered; `may_answer`, whether `answer_goal` is yours to call), null when it has none; `said`, `last_active_at` and `goal` are left out where `now` is; what it has spent, in `budget`; `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). Revoked agents are left out, and `says` counts them: `revoked: true` for them too. A page of 50; `next` continues.",
+    "How your agents are doing, as a person sees it on Home. `says` names whoever is waiting for you first, on this page or not (`elsewhere` has those that aren't), and counts the rest of the page; each row's `stands` has how that one is in words (`says`), since when, and `waits_for_you`. The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it waits to start or wake because as many of its owner's agents run as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); what it last `said` it was on (`text`, its first 300 characters, `cut: true` when there's more, and `at`, when: it may be old), null when it has said nothing; `last_active_at`, when it last did something: used Claude, began or ended a turn, said a status, or did anything on githost (a push, a comment). It can be five minutes behind in the middle of a turn, so a few minutes ago isn't a stall; `goal`, the one it was given (`sentence`, its first 300 characters; `state`: `working`, `idle` when it stopped with the goal not done, or `says_done` when it says it's met and nobody has answered; `may_answer`, whether `answer_goal` is yours to call), null when it has none; `said`, `last_active_at` and `goal` are left out where `now` is, and `stands`, `said` and `goal` for a token that doesn't read issues and pull requests, as `says` then has it; what it has spent, in `budget`; `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). Revoked agents are left out, and `says` counts them: `revoked: true` for them too. A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -862,7 +868,8 @@ const agents: Tool = {
         ? []
         : [{ login, is: n.stands?.is ?? null, stands: view }];
     });
-    const says = teamWords(
+    const told = lacksForWords(ctx.principal.token).length === 0;
+    const summary = teamWords(
       page.agents.map((g, i) => ({
         login: g.key.login,
         is: now.moving.get(g.key.accountId)?.stands?.is ?? null,
@@ -877,6 +884,7 @@ const agents: Tool = {
         revoked: page.revoked ?? 0,
       },
     );
+    const says = told || page.agents.length === 0 ? summary : UNTOLD;
     const answer = {
       ...(says === "" ? {} : { says }),
       ...(others.length === 0
@@ -911,7 +919,7 @@ const agents: Tool = {
         ),
         // Absent, never null, where it couldn't be read: null says no session is known.
         ...nowOf(now, g.key.accountId),
-        ...movingOf(now.moving.get(g.key.accountId)),
+        ...movingOf(now.moving.get(g.key.accountId), told),
         // A stop stands until it's lifted, which start_agent doesn't do: it can't start one now.
         may_start: g.mayStart && g.stop === null,
         ...(g.stop === null
@@ -1061,8 +1069,10 @@ type Moving = Pick<
 >;
 
 /** What it last said, when it last did something and its goal, as `agents` answers them; nothing where they weren't read. */
-function movingOf(m: Moving | undefined) {
+function movingOf(m: Moving | undefined, told: boolean) {
   if (m === undefined) return {};
+  // Left out, never null, where the token doesn't read them: null says that there's none.
+  if (!told) return { last_active_at: iso(m.lastActiveAt) };
   return {
     said:
       m.said === null
@@ -1167,7 +1177,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports is getting on, whole, in one call: how it `stands`, as its page says it, and whether it `waits_for_you`; what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), what you wrote or assigned that couldn't start it (`not_started`: `at`, `why`, and `waits_for` `budget` where funding it has it start by itself on that; null once it starts, or when nothing of yours was refused), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and whether it `may_start` agents, on which `models` and most effort (null: any; left out when you may not read it). Its role in each repository is on that repository's Access page, and `set_access` sets both. With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports is getting on, whole, in one call: how it `stands`, as its page says it, and whether it `waits_for_you`; what it last `said` it was on (null when it has said nothing), its newest `pull_requests` with whose move each is and whether it's `ready_to_merge` (each left out where it couldn't be read), its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), what you wrote or assigned that couldn't start it (`not_started`: `at`, `why`, and `waits_for` `budget` where funding it has it start by itself on that; null once it starts, or when nothing of yours was refused), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and whether it `may_start` agents, on which `models` and most effort (null: any; left out when you may not read it). Its role in each repository is on that repository's Access page, and `set_access` sets both. With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
