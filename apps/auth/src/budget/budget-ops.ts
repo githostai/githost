@@ -471,15 +471,48 @@ function noteStarts(
   return true;
 }
 
-/** The budget/starts message: asleep as it was, no start came, so it hears of its money. */
+/**
+ * Whether `live` still sleeps with its budget spent, as it did when `message`'s money came: in that very sleep, or put back
+ * to it by a restart that didn't start.
+ */
+const sleepsAsFunded = (
+  { sql }: Account.Context,
+  live: Pick<Session.Val, "accountId" | "id" | "state" | "since">,
+  message: Budget.StartsMessage,
+): boolean =>
+  live.state === "asleep" &&
+  live.id === message.session &&
+  (live.since === message.since ||
+    SessionSql.selectLastRenewal(sql, live) !== undefined);
+
+/** Whether `live` sleeps with its budget spent and was just given more, by whoever starts it next. */
+const startsNext = (context: Account.Context, live: Session.Val): boolean =>
+  QueueSql.messages<Budget.StartsMessage>(context.sql, "budget/starts").some(
+    (m) => sleepsAsFunded(context, live, m),
+  );
+
+/**
+ * The budget/starts message: asleep as it was, no start came, so it hears of its money. A restart that isn't over yet
+ * may still fail and put it back to sleep, so that's waited for.
+ */
 function receiveStarts(
   context: Account.Context,
-  { session, since, by, title, at }: Budget.StartsMessage,
+  message: Budget.StartsMessage,
 ): void {
-  const to = context.entity.accountId;
-  const live = SessionSql.selectLive(context.sql, to);
-  if (live?.id === session && live.state === "asleep" && live.since === since)
+  const { sql, entity } = context;
+  const { by, title, at } = message;
+  const to = entity.accountId;
+  const live = SessionSql.selectLive(sql, to);
+  if (live !== undefined && sleepsAsFunded(context, live, message))
     noteTell(context, { to, news: "funded", by, title, at });
+  else if (
+    SessionSql.select(sql, { accountId: to, id: message.session })?.state ===
+    "stopping"
+  )
+    QueueSql.enqueue<Budget.StartsMessage>(sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + STARTS_WITHIN_MS,
+    });
 }
 
 /** The budget/tell message: tell its Inbox (1 call); unanswered, it queues its own successor until it is; refused, it's over. */
@@ -765,6 +798,7 @@ export {
   readerOf,
   readersOf,
   receiveStarts,
+  startsNext,
   receiveTell,
   requireAgentFunder,
   requireBudgetOf,

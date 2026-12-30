@@ -2610,9 +2610,7 @@ async function startSession(
   // Woken for that already, as by a button pressed twice, it isn't woken and told the same words once more.
   const stopped =
     live !== undefined &&
-    (Session.stoppedAsleep(live) ||
-      (live.state === "asleep" &&
-        QueueSql.pending(context.sql, "budget/starts"))) &&
+    (Session.stoppedAsleep(live) || BudgetOps.startsNext(context, live)) &&
     (live.wokenAt === null || live.wokenAt < live.since);
   const again = stopped ? undefined : startedAgain(access, key, live);
   if (again !== undefined) return again;
@@ -2843,7 +2841,7 @@ async function startAs(
     live,
     body,
     now,
-    QueueSql.pending(sql, "budget/starts"),
+    live !== undefined && BudgetOps.startsNext(context, live),
   );
   const decided =
     found.does !== "asks-computer"
