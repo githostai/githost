@@ -15,3 +15,7 @@ If nothing else waits for you, Home begins with it: "1 change hasn't moved for a
 back if nobody moves it for another hour. After a week it's no longer listed.
 
 One that waits for a person isn't there. It's on that person's own Home.
+
+Since December 31, the change's own page says so too when the agent that was asked for a review hasn't come. If the change is your agent's and can be
+merged, look at it and merge it yourself, or press **Ask … again**, which writes to the reviewer by name and wakes it if it sleeps. **Standing still** also
+has a change that another one has put in conflict, where nobody was asked to review it or it was sent back.

@@ -13,6 +13,7 @@ import {
   leadWords,
   ledOf,
   leftOf,
+  calledOffNow,
   movingOf,
   onceDone,
   saidAbove,
@@ -1310,6 +1311,35 @@ void test("how many work is counted of those that don't wait for the viewer, and
     { working: 1, not: 2, last: 90_000, only: null, team: null },
   );
   assert.equal(count({}, run({ state: "none", since: null })), undefined);
+});
+
+void test("a start called off before it began isn't an agent that stopped, and is said at once where they pressed (githost#1156)", () => {
+  const page = {
+    agents: [row(2, 5), row(3, 5)],
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    finished: [],
+    opened: [],
+  };
+  const [one, two] = ledOf([page], "ada", 1, LED_SHOWN, 600_000).agents.map(
+    (a) => ({ ...a, inTurn: false }),
+  );
+  assert.ok(one !== undefined && two !== undefined);
+  const off = calledOffNow(one, 70_000);
+  assert.equal(off.rests?.words, "Called off before it began");
+  assert.equal(off.rests.ended, false);
+  assert.equal(off.working, false);
+  const both = movingOf([off, calledOffNow(two, 80_000)]);
+  assert.equal(both?.not, 2);
+  assert.equal(both.last, null);
+  // Nobody called it off, it has begun, or it was given something since.
+  assert.equal(calledOffNow(one, null), one);
+  const begun = { ...one, inTurn: true };
+  assert.equal(calledOffNow(begun, 70_000), begun);
 });
 
 void test("what an old status waits for is said to be done, once it is (githost#157)", () => {

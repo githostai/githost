@@ -190,7 +190,8 @@ export default async function walk(w: Walk): Promise<void> {
     repo: REPO,
     number: pull.number,
   });
-  await page.locator("#merge.mb-ok").waitFor();
+  // Its color stays quiet: no check and nobody else has said yes to it here (githost#1099).
+  await page.locator("#merge .btn-merge").waitFor();
   check(
     "once lead has read it, the open page says it's their turn",
     (await page.locator("#merge .mb-title").innerText()).includes(
@@ -212,7 +213,7 @@ export default async function walk(w: Walk): Promise<void> {
   await box(
     "pushed",
     "lead has pushed since you asked for changes See what's new. If it's right, merge it. If it isn't, say what to change.",
-    "mb-ok",
+    "mb-idle",
   );
   check(
     "beside their name, it isn't said as if it stood",

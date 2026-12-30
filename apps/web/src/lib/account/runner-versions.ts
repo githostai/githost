@@ -6,6 +6,7 @@ import type * as Service from "@githost/auth/service";
 import {
   CLAUDE_CODE_OLDEST,
   olderThan,
+  UPDATE_AGAIN_MS,
   type RunnerUpdate,
 } from "@githost/lib/runner-versions";
 import { INSTALL_SCRIPT, INSTALL_WINDOWS, UPGRADE_HOMEBREW } from "./join.ts";
@@ -87,11 +88,15 @@ export function updateNotice(
   };
 }
 
-/** The last update, where it failed: why, in githost-runner's own sentence. */
-export function failedUpdate(updates: readonly RunnerUpdate[]): {
+/** The last update, where it failed: why, in githost-runner's own sentence, and whether it's too soon to try another. */
+export function failedUpdate(
+  updates: readonly RunnerUpdate[],
+  now: number,
+): {
   readonly at: number;
   readonly why: string;
   readonly byItself: boolean;
+  readonly tooSoon: boolean;
 } | null {
   const last = updates[0];
   if (last?.failed === undefined) return null;
@@ -99,6 +104,7 @@ export function failedUpdate(updates: readonly RunnerUpdate[]): {
     at: last.at,
     why: last.failed.replace(/\.?$/, "."),
     byItself: last.by_itself === true,
+    tooSoon: now - last.at < UPDATE_AGAIN_MS,
   };
 }
 
