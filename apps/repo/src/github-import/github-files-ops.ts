@@ -305,7 +305,11 @@ async function step(
         ),
       Date.now(),
     );
-  write(context, run, (k) => ({ ...k, stepAt: Date.now() }));
+  write(context, run, (k) => {
+    // Named still where the last step ended with its alarm: this one may take others.
+    dropExpected(context, k.begun, Date.now());
+    return { ...k, begun: [], stepAt: Date.now() };
+  });
   const batch = await GithubLfsRead.readBatch(
     send,
     repository,
