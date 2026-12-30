@@ -58,6 +58,7 @@ import listingAnswered0001 from "../../../migrations/listing-answered/0001-index
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
+import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as Standing from "./standing.ts";
 import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
@@ -774,11 +775,17 @@ const toldOf = (r: Needing): string =>
         r.needs === "idle" && r.runState === "asleep" ? r.runWindow : null,
       ]);
 
+/** Whether it may move a change of its own, or one it was asked about: it's in a turn or starting, and nobody stopped it. */
+const mayMove = (r: Needing | null): boolean =>
+  r !== null &&
+  r.stoppedAt === null &&
+  (r.runState === "starting" || Needs.inTurn(r));
+
 /**
  * An agent's row went from `before` to `after` (null: it has none now): whoever would be told something else is
  * marked. That's the person at the head of its chain and whoever it asked, for what it needs itself; and where it
  * can act no more, or can again, the people of those whose move it was: its own head, for the agents it made, and
- * the heads of those that asked it.
+ * the heads of those that asked it. And as it starts or stops work, whoever hears of an organization's changes that rest on it (githost#1207).
  */
 function needsMoved(
   sql: SqlStorage,
@@ -800,6 +807,9 @@ function needsMoved(
     for (const r of [before, after]) if (r !== null) people.add(headOf(r));
     for (const head of askersHeads(sql, accountId)) people.add(head);
   }
+  if (mayMove(before) !== mayMove(after))
+    for (const head of ReviewsSql.headsRestingOn(sql, accountId))
+      people.add(head);
   if (people.size === 0) return;
   const now = Date.now();
   for (const person of people) tellPerson(sql, person, now);

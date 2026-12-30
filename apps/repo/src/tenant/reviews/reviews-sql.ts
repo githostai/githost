@@ -8,6 +8,7 @@ import migration0015 from "../../../migrations/reviews/0015-author.sql";
 import migration0016 from "../../../migrations/reviews/0016-author-relation.sql";
 import migration0017 from "../../../migrations/reviews/0017-blocked.sql";
 import migration0018 from "../../../migrations/reviews/0018-words.sql";
+import migration0019 from "../../../migrations/reviews/0019-author-head.sql";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
@@ -32,6 +33,7 @@ const reviewsMigrations: readonly Migration[] = [
   },
   { aspect: "reviews", version: 17, name: "blocked", sql: migration0017 },
   { aspect: "reviews", version: 18, name: "words", sql: migration0018 },
+  { aspect: "reviews", version: 19, name: "author-head", sql: migration0019 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -1808,6 +1810,19 @@ function newestUnasked(
     .toArray()[0];
 }
 
+/**
+ * Whose open pull requests a person hears of: all there are, in their own repositories, or in an organization's those whose
+ * agents answer to them (`author_head`).
+ */
+type Whose = "all" | "head";
+
+const OPEN_OF: Readonly<Record<Whose, string>> = {
+  all: "FROM reviews INDEXED BY reviews_waiting WHERE kind = 'pull' AND state = 'open' ",
+  head:
+    "FROM reviews INDEXED BY reviews_head_waiting " +
+    "WHERE author_head = ? AND kind = 'pull' AND state = 'open' ",
+};
+
 /** A pull request that waits only to be merged, as SQL answers it: a row type, as exec wants one. */
 type ToMergeRow = UnaskedRow & {
   /** Whoever approved it, by account id, as JSON; none named for one in conflict, which waits on its author. */
@@ -1846,6 +1861,7 @@ function selectToMerge(
   sql: SqlStorage,
   owner: number,
   before: number,
+  of: Whose = "all",
 ): readonly ToMergeRow[] {
   return sql
     .exec<ToMergeRow>(
@@ -1855,8 +1871,8 @@ function selectToMerge(
         "json_extract(pull, '$.waitingOn') AS waits, " +
         HANDED_OVER_IN_CONFLICT +
         "AS conflicts " +
-        "FROM reviews INDEXED BY reviews_waiting " +
-        "WHERE kind = 'pull' AND state = 'open' AND waiting_since <= ? " +
+        OPEN_OF[of] +
+        "AND waiting_since <= ? " +
         "ORDER BY waiting_since DESC LIMIT ?) AS v " +
         "WHERE accountId >= ? AND (conflicts > 0 OR (json_extract(waits, '$.kind') = 'merger' " +
         "AND json_array_length(waits, '$.accounts') > 0)) " +
@@ -1864,6 +1880,7 @@ function selectToMerge(
         "ORDER BY since DESC",
       owner,
       REQUESTED,
+      ...(of === "head" ? [owner] : []),
       before,
       TO_MERGE_LOOK,
       AGENT_IDS,
@@ -1892,6 +1909,7 @@ function selectStill(
   owner: number,
   after: number,
   before: number,
+  of: Whose = "all",
 ): readonly StillRow[] {
   return sql
     .exec<StillRow>(
@@ -1903,8 +1921,8 @@ function selectStill(
         "json_extract(pull, '$.mergeable') AS mergeable, json_extract(pull, '$.reviewState') AS review, " +
         HANDED_OVER_IN_CONFLICT +
         "AS conflicts " +
-        "FROM reviews INDEXED BY reviews_waiting " +
-        "WHERE kind = 'pull' AND state = 'open' AND waiting_since <= ? AND waiting_since > ? " +
+        OPEN_OF[of] +
+        "AND waiting_since <= ? AND waiting_since > ? " +
         "ORDER BY waiting_since DESC LIMIT ?) AS v " +
         "WHERE accountId >= ? AND updated_at <= ? AND draft = 0 " +
         "AND coalesce(json_extract(waits, '$.teams'), 0) = 0 " +
@@ -1916,6 +1934,7 @@ function selectStill(
         "ORDER BY since DESC",
       owner,
       REQUESTED,
+      ...(of === "head" ? [owner] : []),
       before,
       after,
       TO_MERGE_LOOK,
@@ -1925,6 +1944,164 @@ function selectStill(
     )
     .toArray();
 }
+
+/** Whom an entry's author answers to, while it's an open pull request: undefined for any other, null where it isn't known. */
+function selectOpenHead(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): { readonly authorId: number; readonly head: number | null } | undefined {
+  return sql
+    .exec<{ readonly authorId: number; readonly head: number | null }>(
+      "SELECT author_id AS authorId, author_head AS head FROM reviews " +
+        "WHERE repo_id = ? AND number = ? AND kind = 'pull' AND state = 'open'",
+      repoId,
+      number,
+    )
+    .toArray()[0];
+}
+
+function setHead(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  head: number,
+): void {
+  sql
+    .exec(
+      "UPDATE reviews SET author_head = ? WHERE repo_id = ? AND number = ? RETURNING number",
+      head,
+      repoId,
+      number,
+    )
+    .toArray();
+}
+
+/**
+ * `authorId`'s open pull requests answer to `head` from now on: whom those that answered to somebody else did. An author has few
+ * open at once.
+ */
+function moveHead(
+  sql: SqlStorage,
+  authorId: number,
+  head: number,
+): ReadonlySet<number | null> {
+  const open =
+    "WHERE author_id = ? AND kind = 'pull' AND state = 'open' AND author_head IS NOT ?";
+  const before = sql
+    .exec<{ readonly head: number | null }>(
+      "SELECT author_head AS head FROM reviews INDEXED BY reviews_author_open " +
+        open,
+      authorId,
+      head,
+    )
+    .toArray();
+  if (before.length > 0)
+    sql
+      .exec(
+        "UPDATE reviews INDEXED BY reviews_author_open SET author_head = ? " +
+          open +
+          " RETURNING number",
+        head,
+        authorId,
+        head,
+      )
+      .toArray();
+  return new Set(before.map((r) => r.head));
+}
+
+/** The agents' open pull requests, for filling in whom each answers to. */
+function openByAgents(sql: SqlStorage): readonly {
+  readonly repoId: number;
+  readonly number: number;
+  readonly authorId: number;
+}[] {
+  return sql
+    .exec<{ repoId: number; number: number; authorId: number }>(
+      "SELECT repo_id AS repoId, number, author_id AS authorId FROM reviews INDEXED BY reviews_waiting " +
+        "WHERE kind = 'pull' AND state = 'open' AND author_id >= ?",
+      AGENT_IDS,
+    )
+    .toArray();
+}
+
+/** Each of them once: told apart here, since DISTINCT would sort them in SQL. */
+const distinct = (
+  rows: readonly { readonly head: number }[],
+): ReadonlySet<number> => new Set(rows.map((r) => r.head));
+
+/** The people whose agents have a pull request open in a repository. */
+const headsIn = (sql: SqlStorage, repoId: number): ReadonlySet<number> =>
+  distinct(
+    sql
+      .exec<{ readonly head: number }>(
+        "SELECT author_head AS head FROM reviews INDEXED BY reviews_repo_updated " +
+          "WHERE repo_id = ? AND kind = 'pull' AND state = 'open' AND author_head IS NOT NULL",
+        repoId,
+      )
+      .toArray(),
+  );
+
+/** The most open pull requests of one agent's looked at for whom they answer to, and of those it was asked about. */
+const RESTS_LOOK = 20;
+
+/** The people told of a change that `agentId` opened, or was asked about or wrote on: whether it's at work decides whether theirs waits. */
+const headsRestingOn = (
+  sql: SqlStorage,
+  agentId: number,
+): ReadonlySet<number> =>
+  distinct(
+    sql
+      .exec<{ readonly head: number }>(
+        "SELECT head FROM (SELECT * FROM (SELECT author_head AS head FROM reviews INDEXED BY reviews_author_open " +
+          "WHERE author_id = ?1 AND kind = 'pull' AND state = 'open' ORDER BY updated_at DESC LIMIT ?2) " +
+          "UNION ALL SELECT * FROM (SELECT r.author_head AS head FROM review_people AS p INDEXED BY review_people_waiting " +
+          "CROSS JOIN reviews AS r ON r.repo_id = p.repo_id AND r.number = p.number " +
+          "WHERE p.account_id = ?1 AND p.waiting_since IS NOT NULL ORDER BY p.waiting_since DESC LIMIT ?2)) " +
+          "WHERE head IS NOT NULL",
+        agentId,
+        RESTS_LOOK,
+      )
+      .toArray(),
+  );
+
+/** When the next of `head`'s began waiting after `after`; null: none did. */
+const nextWaiting = (
+  sql: SqlStorage,
+  head: number,
+  after: number,
+): number | null =>
+  sql
+    .exec<{ readonly since: number | null }>(
+      "SELECT MIN(waiting_since) AS since FROM reviews INDEXED BY reviews_head_waiting " +
+        "WHERE author_head = ? AND kind = 'pull' AND state = 'open' AND waiting_since > ?",
+      head,
+      after,
+    )
+    .one().since;
+
+/**
+ * Of those of `head`'s that began waiting by `before`, when the first that something happened on after `before` last had
+ * that happen; null: nothing did. Of as many as selectStill looks at.
+ */
+const nextQuiet = (
+  sql: SqlStorage,
+  head: number,
+  after: number,
+  before: number,
+): number | null =>
+  sql
+    .exec<{ readonly at: number | null }>(
+      "SELECT MIN(updated_at) AS at FROM (SELECT updated_at " +
+        OPEN_OF.head +
+        "AND waiting_since <= ? AND waiting_since > ? ORDER BY waiting_since DESC LIMIT ?) WHERE updated_at > ?",
+      head,
+      before,
+      after,
+      TO_MERGE_LOOK,
+      before,
+    )
+    .one().at;
 
 /** Whether any closed or merged entry is held. */
 function anyClosed(sql: SqlStorage): boolean {
@@ -1936,6 +2113,7 @@ function anyClosed(sql: SqlStorage): boolean {
 }
 
 export type {
+  Whose,
   PruneWalk,
   ReviewFilters,
   ReviewKeyset,
@@ -1946,6 +2124,7 @@ export type {
   ReviewWalked,
 };
 export {
+  moveHead,
   addedPeople,
   keptPeople,
   putBlocks,
@@ -1956,8 +2135,15 @@ export {
   anyClosed,
   newestOpenedBy,
   newestUnasked,
+  headsIn,
+  headsRestingOn,
+  nextQuiet,
+  nextWaiting,
+  openByAgents,
+  selectOpenHead,
   selectStill,
   selectToMerge,
+  setHead,
   matchOf,
   pruneClosed,
   pullsOnly,

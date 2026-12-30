@@ -73,6 +73,7 @@ import {
   type WaitingRow,
 } from "./waiting.ts";
 import { stillOf, type Still } from "./still.ts";
+import { withTheirs } from "./theirs.ts";
 import type { Services } from "../services/request";
 
 /** A read that failed, where the viewer should have had it: its section says so (githost#135). */
@@ -255,6 +256,11 @@ export async function readHome(
       ),
     ]);
   const told = saying.agents;
+  /** What waits for the viewer to merge, and what stands still: in their own repositories, and of their agents' in organizations'. */
+  const changes = withTheirs(
+    saying,
+    needs === null || needs === UNREAD ? undefined : needs.changes,
+  );
   const named = orderRepos(told);
   const answering = (await teams).owners;
   const owners =
@@ -308,8 +314,8 @@ export async function readHome(
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.asked.map((a) => a.agentId),
-        ...saying.toMerge.flatMap((p) => [p.accountId, ...p.approvers]),
-        ...saying.still.pulls.flatMap((p) => [p.accountId, ...p.on]),
+        ...changes.toMerge.flatMap((p) => [p.accountId, ...p.approvers]),
+        ...changes.still.pulls.flatMap((p) => [p.accountId, ...p.on]),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -326,8 +332,8 @@ export async function readHome(
               ? []
               : totals.failing.repository_ids),
             // What waits for them to merge it.
-            ...saying.toMerge.map((p) => p.repoId),
-            ...saying.still.pulls.map((p) => p.repoId),
+            ...changes.toMerge.map((p) => p.repoId),
+            ...changes.still.pulls.map((p) => p.repoId),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // What one that has said nothing opened: its row says so in place of words.
             ...[...saying.led.agents, ...saying.led.asked].flatMap(
@@ -379,7 +385,7 @@ export async function readHome(
           leftSince: Date.now() - LEFT_SHOWN_MS,
           ids: [
             // Whether it can be merged now is its repository's to say.
-            ...[...saying.toMerge, ...saying.still.pulls].map(
+            ...[...changes.toMerge, ...changes.still.pulls].map(
               ({ repoId, number }) => ({ repoId, number }),
             ),
             ...offers.flatMap((o) => {
@@ -509,7 +515,7 @@ export async function readHome(
         );
   const waiting = waitingOf({
     led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
-    toMerge: toMergeReadable(saying.toMerge, names, links, Date.now()).map(
+    toMerge: toMergeReadable(changes.toMerge, names, links, Date.now()).map(
       (p) => ({
         ...p,
         who: who(p.accountId).login,
@@ -549,7 +555,7 @@ export async function readHome(
     totals,
     needs: needing,
     waiting,
-    still: stillOf(saying.still, {
+    still: stillOf(changes.still, {
       names,
       links,
       login: (id) => who(id).login,

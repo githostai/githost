@@ -54,4 +54,11 @@ void test("an approved pull request in the reader's own repository is theirs to 
     waitOf({ ...theirs, repoOwner: "harbor" })?.text,
     "Ready for lead to merge",
   );
+  // In an organization's, theirs too where they may merge and only agents are named, as Home says (githost#1207).
+  const org = { ...theirs, repoOwner: "harbor", mayMerge: true };
+  assert.equal(waitOf(org)?.text, "You can merge");
+  assert.equal(
+    waitOf({ ...org, waitingOn: { kind: "merger", logins: ["bo"] } })?.text,
+    "Ready for bo to merge",
+  );
 });

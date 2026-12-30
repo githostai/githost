@@ -35,6 +35,8 @@ export async function playComputer(
   name: string,
   /** How many of them it runs at once. */
   capacity = 4,
+  /** Whose computer it is: the signed-in person's own, or the organization's that `me` names. */
+  of: "person" | "organization" = "person",
 ): Promise<PlayedComputer> {
   const must = async (path: string, body: unknown): Promise<unknown> => {
     const r = await api("POST", path, body);
@@ -59,7 +61,9 @@ export async function playComputer(
     if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
     return text === "" ? undefined : JSON.parse(text);
   };
-  const code = await must("/user/runners/joins", {});
+  const joins =
+    of === "person" ? "/user/runners/joins" : `/orgs/${me}/runners/joins`;
+  const code = await must(joins, {});
   const secret = randomBytes(32).toString("hex");
   const offer = await computer("/join", {
     code: field(code, "code"),
@@ -70,7 +74,7 @@ export async function playComputer(
   });
   const joining = { join: field(offer, "join"), secret };
   await computer("/join/answer", { ...joining, yes: true });
-  await must(`/user/runners/joins/${String(field(code, "id"))}/add`, {
+  await must(`${joins}/${String(field(code, "id"))}/add`, {
     words: field(offer, "words"),
   });
   const got = await computer("/join/collect", joining);
@@ -122,7 +126,25 @@ export async function playComputer(
   let pinging: ReturnType<typeof setInterval> | undefined;
   const drop = (): void => {
     clearInterval(pinging);
-    socket?.close();
+    const was = socket;
+    // Closed on purpose, so it isn't brought back.
+    socket = undefined;
+    was?.close();
+  };
+  const again = async (was: WebSocket): Promise<void> => {
+    let last: WebSocket | undefined = was;
+    // Until it's back, or dropped or taken away meanwhile.
+    while (socket !== undefined && socket === last) {
+      await nap(5_000);
+      if (socket !== last) return;
+      try {
+        await connect();
+        console.log("the made-up computer is back on the network");
+        return;
+      } catch {
+        last = socket;
+      }
+    }
   };
   const connect = async (): Promise<void> => {
     const ws = new WebSocket(
@@ -148,6 +170,10 @@ export async function playComputer(
       ws.addEventListener("open", () => done());
       ws.addEventListener("error", () => fail(new Error("no socket")));
     });
+    // A deploy closes it, and it comes back by itself, as a real computer's does.
+    ws.addEventListener("close", () => {
+      if (socket === ws) void again(ws);
+    });
     clearInterval(pinging);
     pinging = setInterval(() => {
       if (ws.readyState === 1) ws.send("ping");
@@ -157,7 +183,7 @@ export async function playComputer(
   const remove = async (): Promise<void> => {
     clearInterval(pinging);
     await nap(10_000);
-    socket?.close();
+    drop();
     await computer("", undefined, credential, "DELETE");
   };
   try {

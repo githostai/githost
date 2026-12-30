@@ -57,6 +57,7 @@ const needs = (...agents: Agent[]): Needs => ({
   more: false,
   groups: [],
   agents,
+  changes: { to_merge: [], still: [], still_more_count: 0 },
 });
 const led = (login: string, over: Partial<Led> = {}): Led => ({
   login,

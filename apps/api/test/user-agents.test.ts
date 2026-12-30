@@ -242,6 +242,18 @@ describe("GET /api/v3/user/home/stops", () => {
         },
         { need: "stuck", why: "limit", until: "2023-11-14T22:16:40Z" },
       ],
+      changes: {
+        to_merge: [
+          {
+            repository_id: 90,
+            number: 4,
+            since: "2023-11-14T22:13:20Z",
+            conflicts_since: null,
+          },
+        ],
+        still: [],
+        still_more_count: 0,
+      },
     });
     expect(calls(w.sent, "tenant")).toEqual(["GET /views/needs"]);
     // Of one group alone, its own agents are named, and the counts stay everybody's.
