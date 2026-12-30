@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
-import { tool, turn } from "./play-agent.ts";
+import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer } from "./play-computer.ts";
 
 export const minutes = 20;
@@ -30,20 +30,28 @@ function hourPasses(state: string): number {
     if (!name.endsWith(".sqlite")) continue;
     const db = new DatabaseSync(join(state, name));
     try {
-      // A repository has a table by that name too, of what reviewers said.
-      const has = db
-        .prepare(
-          "SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'waiting_since'",
-        )
-        .get();
-      if (has === undefined) continue;
-      moved += Number(
+      const holds = (table: string, column: string): boolean =>
         db
-          .prepare(
-            "UPDATE reviews SET waiting_since = waiting_since - ?1, updated_at = updated_at - ?1 WHERE title = ?2 AND state = 'open'",
-          )
-          .run(61 * MINUTE, PLACE).changes,
-      );
+          .prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?")
+          .get(table, column) !== undefined;
+      // Home's own list of what waits for whom (a repository has a table by that name too, of what reviewers said).
+      if (holds("reviews", "waiting_since"))
+        moved += Number(
+          db
+            .prepare(
+              "UPDATE reviews SET waiting_since = waiting_since - ?1, updated_at = updated_at - ?1 WHERE title = ?2 AND state = 'open'",
+            )
+            .run(61 * MINUTE, PLACE).changes,
+        );
+      // The change itself, in its repository, which its page reads.
+      if (holds("issues", "title") && holds("issues", "updated_at"))
+        moved += Number(
+          db
+            .prepare(
+              "UPDATE issues SET updated_at = updated_at - ?1 WHERE title = ?2",
+            )
+            .run(61 * MINUTE, PLACE).changes,
+        );
     } finally {
       db.close();
     }
@@ -199,7 +207,11 @@ export default async function walk(w: Walk): Promise<void> {
   await w.whileDown((state) => {
     moved = hourPasses(state);
   });
-  check("an hour has passed for it", moved > 0, moved);
+  check(
+    "an hour has passed for it, on Home and in its repository",
+    moved > 1,
+    moved,
+  );
   await computer.connect();
   let said = await home();
   for (let i = 0; i < 10 && (await row.count()) === 0; i++) {
@@ -230,13 +242,91 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await row.getByRole("link", { name: /^Look at it/ }).click();
   await page.waitForURL(`**/pull/${String(place)}`);
-  await must(
-    ines,
-    "POST",
-    `/api/v3/repos/${REPO}/issues/${String(place)}/comments`,
-    { body: "I'll look at it tonight." },
+  const next = page.locator(".next");
+  // At work, fair-lead may be on this very review: the page doesn't call it late, as Home doesn't.
+  await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "working");
+  await nap(3_000);
+  await page.reload();
+  const meanwhile = flat(await next.innerText());
+  check(
+    "while fair-lead is at work, the page waits for it",
+    !/nothing has happened|Ask fair-lead again/.test(meanwhile) &&
+      /fair-lead/.test(meanwhile),
+    meanwhile,
+  );
+  // It hears that it was asked, says nothing of it, and sleeps: so only being asked again can wake it.
+  await hear(computer.team, token["fair-lead"] ?? "");
+  await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "over");
+  await computer.sleep("fair-lead");
+  const wakes = (): number =>
+    computer.told("fair-lead").filter((kind) => kind === "wake").length;
+  // That it rests reaches the account's list of agents a little later, and the page's two lines ask in the browser.
+  const main = page.locator("main");
+  const settled = async (): Promise<boolean> =>
+    (await next.innerText()).includes("nothing has happened here") &&
+    !/fair-lead is working|It is working/.test(flat(await main.innerText()));
+  const since = Date.now();
+  for (let i = 0; i < 12; i++) {
+    await page.reload();
+    await nap(5_000);
+    if (await settled()) break;
+  }
+  console.log(
+    `the page knew that fair-lead rests after ${String(Math.round((Date.now() - since) / 1000))} s`,
+  );
+  // Told that nobody's coming, she finds there what she can do about it: look and merge it herself, or ask once more.
+  const told = flat(await next.innerText());
+  check(
+    "its page says that the review hasn't come, and that she can merge it",
+    /Look at what changed\. If it's right, merge it\. If it isn't, say what to change\. fair-lead was asked for a review, and nothing has happened here for 1 hour\./.test(
+      told.replaceAll("’", "'"),
+    ),
+    told,
+  );
+  const all = flat(await main.innerText());
+  check(
+    "and nothing on the page says that fair-lead is working",
+    !/fair-lead is working|It is working/.test(all),
+    /.{0,80}is working.{0,80}/.exec(all)?.[0],
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate("scrollTo(0, 0)");
+      await page.waitForTimeout(400);
+      await shot(`page-${String(width)}-${colorScheme}`);
+      await shot(`page-whole-${String(width)}-${colorScheme}`, true);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`its page fits ${String(width)}`, over <= 0, over);
+    }
+  check(
+    "until then nothing wakes it",
+    wakes() === 0,
+    computer.told("fair-lead"),
+  );
+  await next.getByRole("button", { name: "Ask fair-lead again" }).click();
+  await page.waitForLoadState("domcontentloaded");
+  await page
+    .getByText("This still waits for your review.")
+    .first()
+    .waitFor({ timeout: 30_000 });
+  const after = flat(await next.innerText());
+  check(
+    "asked again, it's fair-lead's turn once more",
+    /Ready for fair-lead to review/.test(after),
+    after,
+  );
+  await shot("asked-again-390");
+  for (let i = 0; i < 30 && wakes() === 0; i++) await nap(1_000);
+  check(
+    "and fair-lead, asleep, is woken for it",
+    wakes() === 1,
+    computer.told("fair-lead"),
   );
   await nap(5_000);
   said = await home();
-  check("she wrote there, so it has moved", (await row.count()) === 0, said);
+  check("she asked again, so it has moved", (await row.count()) === 0, said);
 }

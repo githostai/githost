@@ -144,7 +144,7 @@ async function made(
 /** The seal auth gives the agent for its own token, as a front's verify gets it. */
 async function ownSeal(id: number, token: string): Promise<string> {
   const verified = await call(id, token, "POST", "/verify", {
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     rid: "test",
     meter: null,
   });

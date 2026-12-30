@@ -890,8 +890,9 @@ export function listedShape(
     // What it's on, for whoever may read its repository; withheld otherwise.
     goal: a.goal,
     goal_withheld: a.goalWithheld,
-    // The goal it was set, for whoever answers for it (null with spend_withheld).
+    // The goal it was set, for whoever answers for it and may read such words; withheld otherwise.
     held_goal: heldGoalOf(names, a),
+    held_goal_withheld: a.heldWithheld === true,
     // What was chosen for it, null where nobody chose; what runs is its session's to say.
     model: a.choice.model,
     effort: a.choice.effort,

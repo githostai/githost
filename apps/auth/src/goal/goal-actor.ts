@@ -20,6 +20,8 @@ interface GoalMessage {
   readonly text: string;
   /** Its last status, added where who it's for may read that as it's sent (githost#1157). */
   readonly said?: string | undefined;
+  /** It comes with what begins their next turn, and begins none. */
+  readonly waits?: true | undefined;
   readonly attempt?: number | undefined;
 }
 
@@ -61,6 +63,8 @@ interface GoalOverTell {
   readonly asked: number;
   readonly at: number;
   readonly how: string;
+  /** As its GoalAsker row has it. */
+  readonly waits?: true | undefined;
   readonly attempt?: number | undefined;
 }
 
