@@ -371,7 +371,13 @@ const repo = changed.some((f) =>
   /^apps\/repo\/(?:src|migrations)\/.*\.(?:ts|sql)$/.test(f),
 );
 if (repo && !noTests)
-  for (const t of ["alarms", "auth-calls", "export", "queued-limits"])
+  for (const t of [
+    "alarms",
+    "auth-calls",
+    "export",
+    "port-calls",
+    "queued-limits",
+  ])
     chosen.add(`apps/repo/test/${t}.test.ts`);
 // The tests that read a Worker's whole route table: its clients, contract, declared rows, and lists of routes. A route table is near
 // so many tests that bearing keeps only those named for it: auth's stop routes landed with no client case, and the
