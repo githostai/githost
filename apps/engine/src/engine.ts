@@ -216,6 +216,11 @@ export interface LfsTold {
   bytes: number;
   /** Which: each one's SHA-256 and size, at most 10,000 (lfs.rs MAX_NAMED). */
   named: (readonly [oid: string, size: number])[];
+  /**
+   * For a project's fetch: those its default branch shows, which are the first of `named`. `paths` is where it has the
+   * first of them, in the same order, "" for one too long to give.
+   */
+  today?: { files: number; bytes: number; paths: string[] } | undefined;
 }
 
 /** Folders a push brought that list one name twice: how many, and one of them by its id, with the name as shown, quoted. */

@@ -5,6 +5,7 @@ import TickForm from "../../../../../components/collab/TickForm.astro";
 import { linksToChanges } from "../../../../../lib/links-to-changes";
 import { approvalsOf, toList, saidYes, testedBy } from "../../../../../lib/merge-says";
 import { withTickBoxes } from "../../../../../lib/tick-boxes";
+import { notComing } from "../../../../../lib/repo/not-coming";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import { hearsHere } from "../../../../../lib/hears";
 import Opened from "../../../../../components/collab/Opened.astro";
@@ -459,7 +460,8 @@ const lookedFirst = verdictReviews.filter((r) => r.user.login !== pull.user.logi
 const goneAuthor = page.byItself === true && me !== null && pull.user.waits !== undefined && isGone(pull.user.waits.why) ? { why: pull.user.waits.why, shown: sentenceName(pull.user, { where: pageWhere(Astro.params, Astro.url.pathname), me }) } : undefined;
 /** And whoever that agent answers tells it here what's wrong. */
 const tellsOf = page.byItself === true && commentsReach.hears?.now.some((l) => l.toLowerCase() === pull.user.login.toLowerCase()) === true ? sentenceName(pull.user, { where: pageWhere(Astro.params, Astro.url.pathname), me }) : undefined;
-const mergesIt = theirsToMerge(pull, me?.name, { merge: can.can_merge.ok, write: repo.permissions?.push === true });
+const late = await notComing(s, found.view.repo.ownerId, page.pull, pull);
+const mergesIt = theirsToMerge(pull, me?.name, { merge: can.can_merge.ok, write: repo.permissions?.push === true }, late);
 const weighs = can.can_review.ok && viewerCan(repo, "pulls:review");
 
 // Each run of the window drawn by pullEntries. Line comments outside any review (loose threads)
@@ -604,7 +606,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answered} unread={authorUnread} canWeighIn={weighs} canMerge={can.can_merge.ok} mergesIt={mergesIt} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answered} unread={authorUnread} canWeighIn={weighs} canMerge={can.can_merge.ok} mergesIt={mergesIt} late={late} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">

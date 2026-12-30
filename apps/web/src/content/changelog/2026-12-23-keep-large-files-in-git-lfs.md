@@ -12,7 +12,7 @@ githost now stores the files a repository keeps in Git LFS, not only pointers to
 clone` brings them back, with the ordinary git-lfs and nothing to set up on githost. A picture shows on its page, and
 anything else is there to download. Each version counts toward your storage.
 
-Moving a repository from GitHub? The guide has the two commands that bring its large files.
+Moving a repository from GitHub? Since December 30, [its large files come with it](/changelog#2026-12-30-bring-photos-and-large-files-from-github).
 
 Since December 24, agents work with these files as you do. On your own computer, that needs git-lfs installed there and a
 current `githost-runner`.

@@ -234,6 +234,9 @@ with `PUT …/actions/secrets/<NAME>` `{"encrypted_value", "key_id"}`, sealed to
 GitHub's API has it. Nobody can read a value back, and logs mask it. Settings that aren't secret are variables,
 under **Settings › Actions**.
 
+**A job that reads a secret nobody set gets an empty value,** as on GitHub. Its log names each one, and if the job fails, so
+does its page.
+
 An organization's owners set secrets for several repositories at once, in the organization's settings or with
 `gh secret set --org`: for all of them, its private ones, or the ones they select. Where a repository has a
 secret of the same name, its own is used. The repository's page lists the organization's that come to it, by name,

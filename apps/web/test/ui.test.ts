@@ -5015,6 +5015,9 @@ void describe("server rendering", () => {
     assert.match(removed, /removed them/);
     assert.doesNotMatch(removed, /An administrator removed/);
     assert.doesNotMatch(removed, /removals\/file/);
+    const coming = await (await get("blob?path=assets%2Fboat.mov")).text();
+    assert.match(coming, /still on its way from GitHub/);
+    assert.doesNotMatch(coming, /git lfs push/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);
   });

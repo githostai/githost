@@ -1,5 +1,6 @@
 // A walk of githost.ai for githost/githost#1180: a test account brings a public project from GitHub at /new/import, on a
-// phone's screen, with no GitHub token. It says what the page said and when, and compares each branch and tag with GitHub's.
+// phone's screen, with no GitHub token. It says what the page said and when, and compares each branch and tag with GitHub's,
+// and each file that its default branch keeps in Git LFS with its SHA-256 (githost/githost#1193).
 //
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-bring-from-github-live.ts
 //
@@ -13,6 +14,7 @@
 // - LEAVE=1 leaves the copy to go on by itself once the code is here. HERE=<that repository> looks at it later, and deletes
 //   it once all of it came.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +43,14 @@ function field(body: unknown, key: string): string {
   throw new Error("no " + key);
 }
 
+/** The headers a Git LFS answer names for a file. */
+const headersOf = (named: unknown): Record<string, string> =>
+  typeof named === "object" && named !== null
+    ? Object.fromEntries(
+        Object.keys(named).map((k) => [k, String(at(named, k))]),
+      )
+    : {};
+
 /** Each branch and tag `git ls-remote` listed, with what it's at. */
 const refsIn = (listed: string): Map<string, string> =>
   new Map(
@@ -64,6 +74,7 @@ export default async function walk({
   const name = "walk-bring-" + Date.now().toString(36);
   let repo = process.env["HERE"];
   let key: string | undefined;
+  let secret = "";
   let keep = false;
   try {
     if (repo !== undefined) {
@@ -178,7 +189,7 @@ export default async function walk({
         config,
         '[credential]\n\thelper = "!f() { echo username=x; echo \\"password=$BRING_WALK_TOKEN\\"; }; f"\n',
       );
-      const secret = field(token.body, "token");
+      secret = field(token.body, "token");
       // githost's own times, since the page is also as slow as this machine's way to it.
       const told = await fetch(
         `${base}/api/repos/${repo ?? ""}/github-import`,
@@ -251,6 +262,75 @@ export default async function walk({
         check("a whole clone of it is complete", false);
       }
     };
+    /** The files in Git LFS that the clone's default branch points to, each asked of githost as git-lfs does. */
+    const compareFiles = async (): Promise<void> => {
+      const { stdout } = await run(
+        "git",
+        [
+          "-C",
+          join(dir, "clone"),
+          "grep",
+          "-h",
+          "-E",
+          "^(oid sha256:|size )",
+          "HEAD",
+        ],
+        { maxBuffer: 1 << 28 },
+      ).catch(() => ({ stdout: "" }));
+      const pointers = new Map(
+        [...stdout.matchAll(/^oid sha256:([0-9a-f]{64})\nsize (\d+)$/gm)].map(
+          ([, oid = "", size = ""]) => [oid, Number(size)] as const,
+        ),
+      );
+      const stands: unknown = await (
+        await fetch(`${base}/api/repos/${repo ?? ""}/github-import`, {
+          headers: { authorization: `Bearer ${secret}` },
+        })
+      ).json();
+      console.log(`  files in Git LFS: ${JSON.stringify(at(stands, "files"))}`);
+      const asked = [...pointers].slice(0, 100);
+      if (asked.length === 0) return;
+      const batch = await fetch(
+        `${base}/${repo ?? ""}.git/info/lfs/objects/batch`,
+        {
+          method: "POST",
+          headers: {
+            accept: "application/vnd.git-lfs+json",
+            "content-type": "application/vnd.git-lfs+json",
+            authorization: `Basic ${btoa(`x:${secret}`)}`,
+          },
+          body: JSON.stringify({
+            operation: "download",
+            transfers: ["basic"],
+            objects: asked.map(([oid, size]) => ({ oid, size })),
+          }),
+        },
+      );
+      const objects = at(await batch.json(), "objects");
+      let right = 0;
+      for (const object of Array.isArray(objects) ? objects : []) {
+        const download = at(at(object, "actions"), "download");
+        const href = at(download, "href");
+        if (typeof href !== "string") continue;
+        const got = await fetch(href, {
+          headers: {
+            ...headersOf(at(download, "header")),
+            // Where storage can't be read directly it's githost's own address, which git-lfs signs in to as well.
+            ...(new URL(href).origin === new URL(base).origin
+              ? { authorization: `Basic ${btoa(`x:${secret}`)}` }
+              : {}),
+          },
+        });
+        const hash = createHash("sha256");
+        hash.update(new Uint8Array(await got.arrayBuffer()));
+        if (hash.digest("hex") === at(object, "oid")) right++;
+      }
+      check(
+        "each file its default branch keeps in Git LFS is here, and is what its pointer says",
+        right === asked.length,
+        `${String(right)} of ${String(asked.length)}`,
+      );
+    };
     let last = "";
     let shares = 0;
     let compared = false;
@@ -299,6 +379,7 @@ export default async function walk({
       );
     if (!CODE_ONLY && !LEAVE)
       check("it all came", heading === "Copied from GitHub", heading);
+    if (compared && !CODE_ONLY && !LEAVE) await compareFiles();
     // What it says of a copy that failed is what there is to learn from it, so the repository stays then.
     keep = LEAVE || !compared;
     if (!compared)

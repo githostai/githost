@@ -308,8 +308,10 @@ void describe("ContainerEgress", () => {
     );
     assert.ok(paths.size >= 10, [...paths].join("\n"));
     for (const path of paths) {
-      // Only a person's own computer joins githost, or takes the jobs of a repository's workflows.
-      if (/^\/api\/runner\/(?:join|ci)(?:\/|$)/.test(path)) continue;
+      // Only a person's own computer joins githost, takes the jobs of a repository's workflows, or keeps its
+      // githost-runner up to date by itself: a container is replaced instead.
+      if (/^\/api\/runner\/(?:join|ci|next-version)(?:\/|$)/.test(path))
+        continue;
       const answers: number[] = [];
       for (const method of ["GET", "POST", "PUT"])
         answers.push((await call(method, path, {}, "Own")).status);

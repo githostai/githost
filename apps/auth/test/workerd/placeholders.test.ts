@@ -115,7 +115,7 @@ async function real(
 /** The seal auth gives for `agent`'s token. */
 async function sealOf(agent: Agent): Promise<string> {
   const answer = await send(agent.id, agent.token, "POST", "/verify", {
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     rid: "t",
     meter: null,
   });

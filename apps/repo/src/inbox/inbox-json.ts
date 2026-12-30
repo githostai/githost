@@ -229,8 +229,10 @@ function onceOf(v: unknown): Inbox.WatchOnceCopy | undefined {
 function changeOf(v: unknown): Inbox.Change | undefined {
   if (!isObject(v)) return undefined;
   const on = typeof v.on === "boolean" ? v.on : undefined;
+  const whose = isInt(v.by) ? { by: v.by } : {};
   switch (v.kind) {
     case "assigned":
+      return on === undefined ? undefined : { kind: v.kind, on, ...whose };
     case "review_requested":
     case "draft":
     case "next":
@@ -265,7 +267,11 @@ function changeOf(v: unknown): Inbox.Change | undefined {
           }
         : undefined;
     case "mentioned":
-      return { kind: "mentioned" };
+      return {
+        kind: "mentioned",
+        ...whose,
+        ...(isInt(v.asker) ? { asker: v.asker } : {}),
+      };
     case "approval_requested":
       return { kind: "approval_requested" };
     case "wrote":

@@ -77,7 +77,7 @@ async function ofOrg(name: string): Promise<Agent> {
 
 async function sealOf(agent: Agent): Promise<string> {
   const response = await send(agent.id, agent.token, "POST", "/verify", {
-    aud: ["auth"],
+    aud: ["repo", "auth"],
     rid: "t",
     meter: null,
   });

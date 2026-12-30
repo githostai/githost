@@ -7,6 +7,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
+import { signService } from "../../src/sign.ts";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { makeWorld, matched, resetWorld, send, sentTo } from "./replay.ts";
@@ -39,7 +40,20 @@ describe("construction", () => {
     await makeWorld(f);
     await env.TenantDomain.getByName("t" + ACCOUNTS.person).fetch(
       "https://tenant/",
-      { method: "POST" },
+      {
+        method: "POST",
+        headers: {
+          authorization:
+            "Bearer " +
+            (await signService({
+              keys: env.SERVICE_KEYS,
+              purpose: "construct",
+              aud: ["repo"],
+              acting: { for: ACCOUNTS.person },
+              rid: "crashed",
+            })),
+        },
+      },
     );
     expect((await send(f)).status).toBe(201);
   });

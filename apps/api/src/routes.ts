@@ -3863,7 +3863,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The repository's webhooks (hooks:admin; Not Found to anyone else, signed out too): the repository (1), the Repo's GET /webhooks (1) (rest listHooks).",
+      "The repository's webhooks (hooks:admin; Not Found to anyone else; signed out, 401 where the repository is public): the repository (1), the Repo's GET /webhooks (1) (rest listHooks).",
   },
   {
     aspect: "rest",

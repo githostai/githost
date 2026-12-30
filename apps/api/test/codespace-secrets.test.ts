@@ -2,13 +2,28 @@
 // repository come from auth alone, on the engine's claim for that container; each level's keys object is
 // asked on api's own `codespaces-start` claim; the nearer level's name wins; a secret with a place carries
 // no box. What each keys object answers is repo's (apps/repo/src/codespaces).
-import { describe, expect, it } from "vitest";
-import { claimAt, fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  claimAt,
+  engineClaim,
+  fakeWorld,
+  runnerSeal,
+  type Answer,
+  type Sent,
+} from "./fakes.ts";
 import { call } from "./http.ts";
 
-const CLAIM = "Bearer v2.engine-claim.signature";
 const OWNER = 9;
 const AGENT = 2 ** 40 + 77;
+/** The engine's claims, for the agent's container and for a person's codespace, and the seal auth answers the second with: made for each test, as each lasts a minute. */
+let CLAIM = "";
+let MACHINE = "";
+let SEAL = "";
+beforeEach(async () => {
+  CLAIM = "Bearer " + (await engineClaim("container", AGENT));
+  MACHINE = "Bearer " + (await engineClaim("codespace-machine", 101));
+  SEAL = await runnerSeal("runner-c", 101);
+});
 const PATH = "/api/runner/secrets";
 const HEADERS = { "x-githost-owner": String(OWNER) };
 const PLACE = {
@@ -139,7 +154,7 @@ const CODESPACE = "runner-c";
 const codespaceWorld = (start: unknown, given = true, mayWrite = true) =>
   fakeWorld({
     account: (s) =>
-      s.authorization !== CLAIM
+      s.authorization !== MACHINE
         ? { status: 401, body: { type: "claims-invalid", message: "No" } }
         : s.path === "/codespaces/start-secrets"
           ? { status: 200, body: { start } }
@@ -149,10 +164,10 @@ const codespaceWorld = (start: unknown, given = true, mayWrite = true) =>
     keys,
     repo: repo({ repo: null, mayWrite }),
   });
-const OWN = {
-  auth: CLAIM,
+const own = () => ({
+  auth: MACHINE,
   headers: { "x-githost-owner": "101", "x-githost-codespace": CODESPACE },
-};
+});
 const namesOf = (body: unknown): unknown =>
   (Reflect.get(Object(body), "secrets") as { name: string }[]).map(
     (s) => s.name,
@@ -161,7 +176,7 @@ const namesOf = (body: unknown): unknown =>
 describe("a person's own codespace's secrets", () => {
   it("are theirs, whichever agents they're for, with its repository's and organization's, which is kept first", async () => {
     const w = codespaceWorld({ personId: 101, repoId: 501 });
-    const r = await call(w, "POST", PATH, OWN);
+    const r = await call(w, "POST", PATH, own());
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(namesOf(r.body)).toEqual([
@@ -208,21 +223,21 @@ describe("a person's own codespace's secrets", () => {
         },
       }),
     });
-    const r = await call(w, "POST", PATH, OWN);
+    const r = await call(w, "POST", PATH, own());
     expect(namesOf(r.body)).toEqual(["MINE"]);
   });
 
   it("are only the person's where they may not write the repository, and none once their access to it ended", async () => {
     const reader = codespaceWorld({ personId: 101, repoId: 501 }, true, false);
-    await call(reader, "POST", PATH, OWN);
+    await call(reader, "POST", PATH, own());
     expect(reader.sent.filter(ofLevel).map((s) => s.name)).toEqual(["a101"]);
     const ended = codespaceWorld(null);
-    const none = await call(ended, "POST", PATH, OWN);
+    const none = await call(ended, "POST", PATH, own());
     expect(none.body).toMatchObject({ secrets: [] });
     expect(ended.sent.filter(ofLevel)).toEqual([]);
     // Ended while the levels were asked: auth keeps no organization's secret as given, so nothing is.
     const meanwhile = codespaceWorld({ personId: 101, repoId: 501 }, false);
-    expect((await call(meanwhile, "POST", PATH, OWN)).body).toMatchObject({
+    expect((await call(meanwhile, "POST", PATH, own())).body).toMatchObject({
       secrets: [],
     });
   });
@@ -231,7 +246,7 @@ describe("a person's own codespace's secrets", () => {
     const w = codespaceWorld({ personId: 101, repoId: 501 });
     const use = (from: typeof w) =>
       call(from, "POST", PATH + "/use", {
-        ...OWN,
+        ...own(),
         body: { secret: "r501:NPM_TOKEN" },
       });
     expect((await use(w)).body).toMatchObject({ may: true, box: "b1.held" });
@@ -257,12 +272,12 @@ describe("an agent's secrets in a person's own codespace", () => {
   ) =>
     fakeWorld({
       account: (s) =>
-        s.authorization !== CLAIM
+        s.authorization !== MACHINE
           ? undefined
           : s.path === "/codespaces/machine"
             ? {
                 status: 200,
-                body: { seal: "v2.seal.x", runner: CODESPACE, ownerId: 101 },
+                body: { seal: SEAL, runner: CODESPACE, ownerId: 101 },
               }
             : s.path === "/codespaces/agent-secrets"
               ? {
@@ -297,7 +312,7 @@ describe("an agent's secrets in a person's own codespace", () => {
       repo: repo({ repo: null, mayWrite }),
     });
   const ask = (w: ReturnType<typeof there>, session: unknown = SESSION) =>
-    call(w, "POST", PATH, { ...OWN, body: { session } });
+    call(w, "POST", PATH, { ...own(), body: { session } });
 
   it("are what its own container would start with, a held-back one with its stand-in's id and no box", async () => {
     const w = there({});
@@ -414,7 +429,7 @@ describe("an agent's secrets in a person's own codespace", () => {
   it("asks each use of a held-back one about that session, never the codespace's person", async () => {
     const use = (w: ReturnType<typeof world>, body: object) =>
       call(w, "POST", PATH + "/use", {
-        ...OWN,
+        ...own(),
         body: { secret: "r501:NPM_TOKEN", session: SESSION, ...body },
       });
     const w = there({});
@@ -968,7 +983,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
         if (s.path === "/codespaces/machine")
           return {
             status: 200,
-            body: { seal: "v2.seal.x", runner: CODESPACE, ownerId: 101 },
+            body: { seal: SEAL, runner: CODESPACE, ownerId: 101 },
           };
         if (s.path === "/codespaces/agent-secrets")
           return {
@@ -1032,7 +1047,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
       PATH,
       g.there === undefined
         ? { auth: CLAIM, headers: HEADERS }
-        : { ...OWN, body: { session: SESSION } },
+        : { ...own(), body: { session: SESSION } },
     );
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const { keys: got, ...rest } = r.body as {
@@ -1178,7 +1193,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
     const use = async (g: Given, key: string) => {
       const w = started(g);
       const r = await call(w, "POST", "/api/runner/session-keys/use", {
-        ...OWN,
+        ...own(),
         body: {
           session: SESSION,
           repoId: PIN,
@@ -1222,7 +1237,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
     const ask = async (g: Given, body: Record<string, unknown>) => {
       const w = started(g);
       const r = await call(w, "POST", PATH + "/key", {
-        ...(g.there === undefined ? { auth: CLAIM, headers: HEADERS } : OWN),
+        ...(g.there === undefined ? { auth: CLAIM, headers: HEADERS } : own()),
         body: {
           repoId: PIN,
           instead: null,
@@ -1236,12 +1251,12 @@ describe("an agent's saved keys at its start (githost#757)", () => {
       return { body: r.body, asked: asked.map((s) => [s.name, s.path]) };
     };
     const held = { a1: ["A", "B"], r501: ["C"], a9: ["D"] };
-    const own = await ask({ held }, { key: "a1.2" });
-    expect(own.body).toMatchObject({
+    const one = await ask({ held }, { key: "a1.2" });
+    expect(one.body).toMatchObject({
       key: { key: "a1.2", name: "B", scope: "a1" },
       kept: false,
     });
-    expect(own.asked).toEqual([["a1", "/held?repoId=501&homeId=9"]]);
+    expect(one.asked).toEqual([["a1", "/held?repoId=501&homeId=9"]]);
     // Not the agent's, or no longer: nothing of it is said.
     expect((await ask({ held }, { key: "a1.3" })).body).toEqual({
       key: null,
