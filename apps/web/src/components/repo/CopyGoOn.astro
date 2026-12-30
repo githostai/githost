@@ -22,9 +22,14 @@ interface Props {
   isPublic?: boolean | undefined;
 }
 const { action, open, why, another, older = false, isPublic = false } = Astro.props;
+// The press alone needs no panel of its own: it stands under the list it's about.
+const alone = isPublic && why === undefined;
 ---
-<form method="post" action={action} class="set-sheet" aria-label="Go on">
+<form method="post" action={action} class={alone ? "go-alone" : "set-sheet"} aria-label={older ? "Bring the older files" : "Go on"}>
   {older && <input type="hidden" name="older" value="1" />}
-  {(!isPublic || why !== undefined) && <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>}
-  <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start"><slot /></Button></div>
+  {!alone && <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>}
+  {alone ? <Button type="submit" variant={older ? "default" : "primary"} name="action" value="start"><slot /></Button> : <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start"><slot /></Button></div>}
 </form>
+<style>
+  .go-alone { display: flex; justify-content: flex-end; }
+</style>
