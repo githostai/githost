@@ -411,6 +411,38 @@ describe("git-lfs", () => {
     expect(asked.credential).toHaveLength(5);
   });
 
+  it("says of a file on its way from GitHub that it's coming, and of any other who can send it", async () => {
+    const res = await serveLfs(
+      lfsRequest("objects/batch", {
+        body: { ...upload(OID, OTHER), operation: "download" },
+        auth: alice,
+      }),
+      world({}).deps,
+      {
+        ...NONE,
+        batch: async () => ({
+          most: 5_000_000_000,
+          files: [
+            { oid: OID, bytes: 7, is: "missing", coming: true },
+            { oid: OTHER, bytes: 7, is: "missing" },
+          ],
+        }),
+      },
+      "rid",
+    );
+    expect(await toldLfs(res)).toMatchObject({
+      objects: [
+        { error: { code: 404, message: /still bringing this file/ } },
+        { error: { code: 404, message: /Whoever has it can send it/ } },
+      ].map(({ error }) => ({
+        error: {
+          code: error.code,
+          message: expect.stringMatching(error.message),
+        },
+      })),
+    });
+  });
+
   it("says every refusal in JSON, which is all that git-lfs prints", async () => {
     const batch = lfsRequest("objects/batch", {
       body: upload(OID),

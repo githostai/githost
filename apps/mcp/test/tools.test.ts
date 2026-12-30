@@ -11310,7 +11310,7 @@ describe("the code tools", () => {
 
   it("read_file says where a Git LFS pointer's contents are, or that they aren't here, and nothing of LFS for any other file", async () => {
     const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a1".repeat(32)}\nsize 4404019\n`;
-    const read = async (text: string, is = "missing") => {
+    const read = async (text: string, is = "missing", coming?: true) => {
       const w = fakeWorld({
         reads: (s) =>
           s.path === "/lfs/batch"
@@ -11318,7 +11318,7 @@ describe("the code tools", () => {
                 status: 200,
                 body: {
                   most: 5e9,
-                  files: [{ oid: "a1".repeat(32), bytes: 4404019, is }],
+                  files: [{ oid: "a1".repeat(32), bytes: 4404019, is, coming }],
                 },
               }
             : s.path === "/code/blob"
@@ -11343,6 +11343,9 @@ describe("the code tools", () => {
     expect(at(out, "git_lfs", "size")).toBe(4404019);
     expect(at(out, "git_lfs", "note")).toContain("aren't on githost");
     expect(at(out, "git_lfs", "url")).toBeUndefined();
+    expect(
+      at(await read(pointer, "missing", true), "git_lfs", "note"),
+    ).toContain("still bringing its contents from GitHub");
     const here = await read(pointer, "here");
     expect(at(here, "git_lfs", "url")).toMatch(
       /\/mona\/kiosk\/raw\?path=film\.mp4$/,

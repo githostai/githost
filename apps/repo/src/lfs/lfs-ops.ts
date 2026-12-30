@@ -22,6 +22,7 @@ import type * as Repo from "../repo/repo.ts";
 import { roleOnce } from "../git/git-receive.ts";
 import * as LfsActor from "./lfs-actor.ts";
 import { answerOf, expectAll, once } from "./lfs-expect.ts";
+import * as GithubFiles from "../github-import/github-files.ts";
 import * as LfsSql from "./lfs-sql.ts";
 import { useOf } from "./lfs-use.ts";
 import type * as Lfs from "./lfs.ts";
@@ -105,6 +106,7 @@ async function batch(
         };
   }
   await allows(access, "contents:read");
+  const isComing = GithubFiles.comingOf(sql);
   return {
     most: mostBytes(access.context),
     files: once(asked.files).map((file) => {
@@ -115,6 +117,7 @@ async function batch(
             ...file,
             is: "missing",
             removed: LfsSql.selectRemoved(sql, file.oid)?.at,
+            coming: isComing(file.oid) ? true : undefined,
           };
     }),
   };

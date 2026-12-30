@@ -1,7 +1,9 @@
 // The files of a copy's project that GitHub keeps in Git LFS (githost#1193), as the copy's row keeps how far they are.
 // github-files-ops.ts brings them.
 import type * as GithubImport from "./github-import.ts";
-import type * as GithubImportSql from "./github-import-sql.ts";
+import type { SqlStorage } from "@cloudflare/workers-types";
+import * as GithubFilesSql from "./github-files-sql.ts";
+import * as GithubImportSql from "./github-import-sql.ts";
 
 /** As the row has it: what's shown, and how the next step goes. */
 interface GithubFilesKept extends GithubImport.Files {
@@ -50,5 +52,14 @@ const canGoOn = (kept: GithubFilesKept, older: boolean): boolean =>
   RETRIED.some((why) => kept.left[why] !== undefined) ||
   (older && !kept.older.wanted && kept.older.files > 0);
 
+/** Whether a file that isn't here is to come from GitHub, with the copy that's running. */
+function comingOf(sql: SqlStorage): (oid: string) => boolean {
+  const row = GithubImportSql.select(sql);
+  const kept = row?.state === "running" ? keptOf(row) : undefined;
+  return kept?.state === "coming"
+    ? (oid) => GithubFilesSql.isToCome(sql, oid, kept.older.wanted)
+    : () => false;
+}
+
 export type { GithubFilesKept as Kept };
-export { canGoOn, keptOf, RETRIED, shownOf };
+export { canGoOn, comingOf, keptOf, RETRIED, shownOf };

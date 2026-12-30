@@ -346,6 +346,7 @@ async function lfsNote(
   const stands = "files" in told ? told.files[0] : undefined;
   const here = stands?.is === "here";
   const removed = stands?.is === "missing" && stands.removed !== undefined;
+  const coming = stands?.is === "missing" && stands.coming === true;
   return {
     git_lfs: {
       size: file.size,
@@ -355,9 +356,11 @@ async function lfsNote(
             note: "This is a pointer to a file kept in Git LFS. Its contents are on githost: `url` serves them, with the credential you use here, and so does `git lfs pull` in a clone.",
           }
         : {
-            note: removed
-              ? "An administrator of the repository removed this file's contents. What's here is the pointer Git LFS keeps to them."
-              : "This file's contents aren't on githost. They're kept in Git LFS, and what's here is a pointer to them. In a clone of where they are now, `git lfs fetch --all`, then `git lfs push --all` with this repository's address, sends them.",
+            note: coming
+              ? "This is a pointer to a file kept in Git LFS. githost is still bringing its contents from GitHub: read it again in a few minutes."
+              : removed
+                ? "An administrator of the repository removed this file's contents. What's here is the pointer Git LFS keeps to them."
+                : "This file's contents aren't on githost. They're kept in Git LFS, and what's here is a pointer to them. In a clone of where they are now, `git lfs fetch --all`, then `git lfs push --all` with this repository's address, sends them.",
           }),
     },
   };

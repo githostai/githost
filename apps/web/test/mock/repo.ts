@@ -967,6 +967,8 @@ size 4200000
 
 /** One an administrator removed. */
 const LFS_REMOVED = "0badf11e".repeat(8);
+/** One that a copy from GitHub is still to bring. */
+const LFS_COMING = "c0319e55".repeat(8);
 /** Another, a picture whose contents are here. */
 const LFS_HERE = "5e0c91b3".repeat(8);
 
@@ -998,6 +1000,7 @@ function blob(p: Record<string, unknown>): Response {
     p.path !== "assets/photo.png" &&
     p.path !== "assets/set.csv" &&
     p.path !== "assets/keys.zip" &&
+    p.path !== "assets/boat.mov" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -1016,7 +1019,9 @@ function blob(p: Record<string, unknown>): Response {
                 ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
                 : p.path === "assets/keys.zip"
                   ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_REMOVED)
-                  : README,
+                  : p.path === "assets/boat.mov"
+                    ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_COMING)
+                    : README,
         );
   return new Response(bytes, {
     headers: {
@@ -1383,6 +1388,7 @@ export default {
                 ...f,
                 is: "missing",
                 ...(f.oid === LFS_REMOVED ? { removed: now - 2 * H } : {}),
+                ...(f.oid === LFS_COMING ? { coming: true } : {}),
               },
         ),
       });
